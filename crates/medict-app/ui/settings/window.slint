@@ -23,6 +23,11 @@ export component SettingsWindow inherits Window {
 
     in property <string> version;
     in-out property <int> page: 0;
+    changed page => {
+        if (root.page != 3) {
+            SettingsState.leave-devices();
+        }
+    }
 
     HorizontalLayout {
         Rectangle {

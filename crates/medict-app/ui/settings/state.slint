@@ -148,6 +148,8 @@ export global SettingsState {
     callback set-diagnostic(bool);
     callback test-led(string);
     callback clear-diagnostic();
+    /// The Devices page was left: stop the raw report stream.
+    callback leave-devices();
 
     // Advanced
     in-out property <int> chunk-target: 30;

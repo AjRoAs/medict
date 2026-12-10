@@ -61,6 +61,9 @@ pub struct Ctl {
     progress: Mutex<HashMap<String, f32>>,
     /// Last raw report per device, to mark the bytes that changed.
     last_report: Mutex<HashMap<String, Vec<u8>>>,
+    /// Raw reports not yet shown, and whether a flush is already planned.
+    pending: Mutex<bridge::Coalescer<Report>>,
+    flush_planned: AtomicBool,
 }
 
 /// State that only the UI thread touches.
@@ -125,6 +128,8 @@ pub fn install(
         jobs: Mutex::new(tx),
         progress: Mutex::new(HashMap::new()),
         last_report: Mutex::new(HashMap::new()),
+        pending: Mutex::new(bridge::Coalescer::new(DIAGNOSTIC_LINES)),
+        flush_planned: AtomicBool::new(false),
     });
 
     let ui = Ui {
@@ -172,6 +177,13 @@ pub fn install(
     connect_profiles(&ctl, &state);
     connect_devices(&ctl, &state);
     connect_advanced(&ctl, &state);
+    window.window().on_close_requested({
+        let ctl = Arc::clone(&ctl);
+        move || {
+            ctl.stop_diagnostic();
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
 
     ctl.refresh_all();
     ctl
@@ -312,25 +324,27 @@ impl Ctl {
                     .unwrap_or_else(|e| e.into_inner())
                     .insert(device.clone(), bytes.clone());
                 let cells = bridge::diagnostic_bytes(previous.as_deref(), bytes);
-                let device = device.clone();
-                self.on_ui(move |_| {
-                    with_ui(|ui| {
-                        let bytes: Vec<DiagByte> = cells
-                            .into_iter()
-                            .map(|(text, changed)| DiagByte {
-                                text: text.into(),
-                                changed,
-                            })
-                            .collect();
-                        ui.diag.push(DiagLine {
-                            device: device.into(),
-                            bytes: ModelRc::new(VecModel::from(bytes)),
-                        });
-                        while ui.diag.row_count() > DIAGNOSTIC_LINES {
-                            ui.diag.remove(0);
+                self.pending
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push((device.clone(), cells));
+                // One UI update per 100 ms at most, however chatty the device.
+                if !self.flush_planned.swap(true, Ordering::AcqRel) {
+                    let ctl = Arc::clone(self);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        ctl.flush_planned.store(false, Ordering::Release);
+                        let batch = ctl
+                            .pending
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .drain();
+                        if batch.is_empty() {
+                            return;
                         }
+                        ctl.on_ui(move |_| with_ui(|ui| show_reports(ui, batch)).unwrap_or(()));
                     });
-                });
+                }
             }
         }
     }
@@ -529,6 +543,43 @@ fn device_row(info: &medict_devices::DeviceInfo) -> DeviceRow {
         name: info.name.as_str().into(),
         profile: info.profile.as_str().into(),
         verified: info.verified,
+    }
+}
+
+type Report = (String, Vec<(String, bool)>);
+
+fn show_reports(ui: &Ui, batch: Vec<Report>) {
+    for (device, cells) in batch {
+        let bytes: Vec<DiagByte> = cells
+            .into_iter()
+            .map(|(text, changed)| DiagByte {
+                text: text.into(),
+                changed,
+            })
+            .collect();
+        ui.diag.push(DiagLine {
+            device: device.into(),
+            bytes: ModelRc::new(VecModel::from(bytes)),
+        });
+    }
+    while ui.diag.row_count() > DIAGNOSTIC_LINES {
+        ui.diag.remove(0);
+    }
+}
+
+impl Ctl {
+    /// Turns the raw-report stream off (leaving the page, closing the window).
+    fn stop_diagnostic(&self) {
+        self.diagnostic.store(false, Ordering::Relaxed);
+        self.last_report
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain();
+        self.on_ui(|w| w.global::<SettingsState>().set_diagnostic(false));
     }
 }
 
@@ -932,12 +983,16 @@ fn connect_devices(ctl: &Handle, state: &SettingsState<'_>) {
     state.on_set_diagnostic({
         let ctl = Arc::clone(ctl);
         move |on| {
-            ctl.diagnostic.store(on, Ordering::Relaxed);
-            ctl.last_report
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clear();
+            if on {
+                ctl.diagnostic.store(true, Ordering::Relaxed);
+            } else {
+                ctl.stop_diagnostic();
+            }
         }
+    });
+    state.on_leave_devices({
+        let ctl = Arc::clone(ctl);
+        move || ctl.stop_diagnostic()
     });
     state.on_clear_diagnostic(|| {
         with_ui(|u| u.diag.set_vec(Vec::new()));

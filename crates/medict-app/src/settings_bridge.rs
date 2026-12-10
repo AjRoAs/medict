@@ -418,6 +418,35 @@ pub fn diagnostic_bytes(previous: Option<&[u8]>, bytes: &[u8]) -> Vec<(String, b
         .collect()
 }
 
+/// Raw reports waiting for the UI: keeps the newest `cap` lines so a chatty
+/// device cannot grow it, and hands them over as one batch.
+#[derive(Debug)]
+pub struct Coalescer<T> {
+    lines: std::collections::VecDeque<T>,
+    cap: usize,
+}
+
+impl<T> Coalescer<T> {
+    pub fn new(cap: usize) -> Self {
+        Coalescer {
+            lines: std::collections::VecDeque::new(),
+            cap,
+        }
+    }
+
+    pub fn push(&mut self, line: T) {
+        if self.lines.len() == self.cap {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
+
+    /// Everything waiting, oldest first; the buffer is empty afterwards.
+    pub fn drain(&mut self) -> Vec<T> {
+        self.lines.drain(..).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,6 +692,20 @@ mod tests {
         assert_eq!(editable_profile(&list, "b").unwrap().id, "b");
         assert_eq!(editable_profile(&list, "gone").unwrap().id, "a");
         assert!(editable_profile(&[], "a").is_none());
+    }
+
+    #[test]
+    fn coalescer_caps_and_drains_one_batch() {
+        let mut c = Coalescer::new(50);
+        for i in 0..1000 {
+            c.push(i);
+        }
+        let batch = c.drain();
+        assert_eq!(batch.len(), 50);
+        assert_eq!((batch[0], batch[49]), (950, 999));
+        assert!(c.drain().is_empty());
+        c.push(1);
+        assert_eq!(c.drain(), vec![1]);
     }
 
     #[test]
