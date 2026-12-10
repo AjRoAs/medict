@@ -31,6 +31,9 @@ pub enum NoticeCode {
     InvalidConfig,
     /// The global shortcut could not be registered (detail: shortcut and error).
     ShortcutUnavailable,
+    /// A progressive dictation's final text did not extend what was already
+    /// pasted: only part of it was pasted, the whole text is on the clipboard.
+    ProgressiveIncomplete,
 }
 
 impl NoticeCode {
@@ -38,9 +41,17 @@ impl NoticeCode {
         match self {
             NoticeCode::MicrophoneSilent
             | NoticeCode::FocusChangedDuringProgressive
-            | NoticeCode::ShortcutUnavailable => NoticeLevel::Warning,
+            | NoticeCode::ShortcutUnavailable
+            | NoticeCode::ProgressiveIncomplete => NoticeLevel::Warning,
+            NoticeCode::NoModelSelected
+            | NoticeCode::ModelLoadFailed
+            | NoticeCode::MicrophoneUnavailable
+            | NoticeCode::TranscriptionFailed
+            | NoticeCode::PasteFailed
+            | NoticeCode::DownloadFailed
             // A disconnect cancels the dictation: nothing came out.
-            _ => NoticeLevel::Error,
+            | NoticeCode::DeviceDisconnected
+            | NoticeCode::InvalidConfig => NoticeLevel::Error,
         }
     }
 }

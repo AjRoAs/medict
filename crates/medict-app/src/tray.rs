@@ -80,6 +80,7 @@ pub fn notice_kind(code: NoticeCode) -> NoticeKind {
         NoticeCode::FocusChangedDuringProgressive => NoticeKind::FocusChangedDuringProgressive,
         NoticeCode::InvalidConfig => NoticeKind::InvalidConfig,
         NoticeCode::ShortcutUnavailable => NoticeKind::ShortcutUnavailable,
+        NoticeCode::ProgressiveIncomplete => NoticeKind::ProgressiveIncomplete,
     }
 }
 

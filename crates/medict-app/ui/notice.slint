@@ -16,6 +16,7 @@ export enum NoticeKind {
     focus-changed-during-progressive,
     invalid-config,
     shortcut-unavailable,
+    progressive-incomplete,
 }
 
 export global NoticeText {
@@ -31,6 +32,7 @@ export global NoticeText {
         if kind == NoticeKind.focus-changed-during-progressive { return @tr("Window Changed While Typing"); }
         if kind == NoticeKind.invalid-config { return @tr("Invalid Configuration File"); }
         if kind == NoticeKind.shortcut-unavailable { return @tr("Shortcut Unavailable"); }
+        if kind == NoticeKind.progressive-incomplete { return @tr("Partly Typed, Full Text Copied"); }
         return "";
     }
 }

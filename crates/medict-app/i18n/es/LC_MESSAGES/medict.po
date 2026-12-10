@@ -38,6 +38,9 @@ msgstr "Archivo de configuración no válido"
 msgid "Shortcut Unavailable"
 msgstr "Atajo no disponible"
 
+msgid "Partly Typed, Full Text Copied"
+msgstr "Escrito en parte, texto copiado"
+
 msgid "Start Dictation"
 msgstr "Empezar dictado"
 

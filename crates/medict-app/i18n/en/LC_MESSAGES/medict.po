@@ -38,6 +38,9 @@ msgstr "Invalid Configuration File"
 msgid "Shortcut Unavailable"
 msgstr "Shortcut Unavailable"
 
+msgid "Partly Typed, Full Text Copied"
+msgstr "Partly Typed, Full Text Copied"
+
 msgid "Start Dictation"
 msgstr "Start Dictation"
 

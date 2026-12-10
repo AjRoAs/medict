@@ -1096,16 +1096,17 @@ fn engine_error(e: EngineError) -> anyhow::Error {
 
 /// One transcription's text from its chunks, in order, and the model's
 /// detected language (Whisper's audio-based LID, auto mode only; `None` when a
-/// language hint was passed). Chunks that disagree leave it unknown. A single
-/// transcript passes through untouched.
+/// language hint was passed). Chunks that disagree leave it unknown. One
+/// transcript goes through the same join (trimmed), so the final text always
+/// matches the live `committed` text, which is that join too.
 fn join_chunks(transcripts: Vec<Transcript>) -> (String, Option<String>) {
     let language = agreed_language(&transcripts);
-    let text = match <[Transcript; 1]>::try_from(transcripts) {
-        Ok([one]) => one.text,
-        Err(many) => {
-            chunking::join_transcripts(&many.iter().map(|t| t.text.as_str()).collect::<Vec<_>>())
-        }
-    };
+    let text = chunking::join_transcripts(
+        &transcripts
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>(),
+    );
     (text, language)
 }
 
@@ -1822,9 +1823,10 @@ mod tests {
     }
 
     #[test]
-    fn one_chunk_passes_through_untouched() {
+    fn one_chunk_is_trimmed_like_the_live_text() {
         let (text, language) = join_chunks(vec![transcript(" Hola. ", Some("es"))]);
-        assert_eq!(text, " Hola. ");
+        assert_eq!(text, "Hola.");
+        assert_eq!(text, chunking::join_transcripts(&[" Hola. "]));
         assert_eq!(language.as_deref(), Some("es"));
     }
 

@@ -99,6 +99,7 @@ fn is_dictation_notice(code: NoticeCode) -> bool {
             | NoticeCode::PasteFailed
             | NoticeCode::DeviceDisconnected
             | NoticeCode::FocusChangedDuringProgressive
+            | NoticeCode::ProgressiveIncomplete
     )
 }
 
@@ -432,6 +433,11 @@ impl Inner {
         if report.focus_changed {
             self.raise(Notice::new(NoticeCode::FocusChangedDuringProgressive));
         }
+        if report.unmatched_final.is_some() {
+            // Only part of the dictation was typed: the user has to paste
+            // the whole text from the clipboard.
+            self.raise(Notice::new(NoticeCode::ProgressiveIncomplete));
+        }
         if let Some(e) = report.paste_error {
             self.raise(Notice::new(NoticeCode::PasteFailed).with_detail(e));
         }
@@ -640,7 +646,7 @@ impl Progressive {
         let mut unmatched_final = None;
         {
             let mut state = lock(&self.state);
-            let extra = match raw.strip_prefix(state.fed.as_str()) {
+            let extra = match strip_prefix_ignoring_whitespace(raw, &state.fed) {
                 Some(extra) => extra.to_string(),
                 None => {
                     info!(
@@ -676,10 +682,32 @@ impl Progressive {
     }
 }
 
+/// `text` without its start `prefix`, comparing words only: whitespace runs
+/// match whatever whitespace (including none at either end), so a final text
+/// trimmed or spaced differently from the live text still continues it. The
+/// rest keeps the whitespace that follows the prefix.
+fn strip_prefix_ignoring_whitespace<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let mut rest = text;
+    for word in prefix.split_whitespace() {
+        rest = rest.trim_start().strip_prefix(word)?;
+    }
+    Some(rest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::host::Paths;
+
+    #[test]
+    fn prefix_match_ignores_whitespace() {
+        let strip = strip_prefix_ignoring_whitespace;
+        assert_eq!(strip(" la dosis  es de", "la dosis es"), Some(" de"));
+        assert_eq!(strip("la dosis es", "la dosis es"), Some(""));
+        assert_eq!(strip(" hola", ""), Some(" hola"));
+        assert_eq!(strip("la dosis", "la dosis es"), None);
+        assert_eq!(strip("otra cosa", "la dosis"), None);
+    }
 
     fn stores() -> (tempfile::TempDir, SettingsStore, ProfileStore) {
         let tmp = tempfile::tempdir().unwrap();

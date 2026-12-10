@@ -4,8 +4,8 @@
 use crossbeam_channel::Receiver;
 use medict_core::dictation::{active_profile, Dictation, DictationError, Pipeline};
 use medict_core::{
-    Activation, CoreEvent, DictationInput, DictationState, Host, InputSource, NoticeCode, Paths,
-    ProfileStore, SettingsStore, StreamingOutput,
+    Activation, CoreEvent, DictationInput, DictationState, Host, InputSource, NoticeCode,
+    NoticeLevel, Paths, ProfileStore, SettingsStore, StreamingOutput,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -509,7 +509,7 @@ fn progressive_final_that_does_not_extend_committed_pastes_nothing_more() {
     rig.live(&format!("{first} desde"));
     rig.wait_pasted(1);
     rig.input(DictationInput::Toggle(InputSource::Keyboard));
-    rig.events_until_done();
+    let events = rig.events_until_done();
 
     // Only what was fed (the committed words) comes out, once; the final
     // text is not lost: it goes to the clipboard, processed, unpasted.
@@ -519,6 +519,40 @@ fn progressive_final_that_does_not_extend_committed_pastes_nothing_more() {
         *rig.fake.clipboard.lock().unwrap(),
         [rig.processed("otra cosa distinta")]
     );
+    // The user is told the rest is on the clipboard.
+    let notice = events
+        .iter()
+        .find_map(|e| match e {
+            CoreEvent::Notice(n) if n.code == NoticeCode::ProgressiveIncomplete => Some(n),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no ProgressiveIncomplete notice: {events:?}"));
+    assert_eq!(notice.level, NoticeLevel::Warning);
+}
+
+/// The final text differs from the committed live text only in whitespace
+/// (a single-chunk transcript with a leading space; the live text trimmed):
+/// everything is pasted, nothing goes to the clipboard, no notice.
+#[test]
+fn progressive_final_with_extra_whitespace_still_pastes_everything() {
+    let first = "el paciente refiere dolor torácico intenso";
+    let full = format!("{first} desde ayer  por la tarde");
+    let raw = format!(" {full} ");
+    let rig = progressive_rig(|f| *f.raw.lock().unwrap() = raw.clone());
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    rig.live(&format!("{first} desde"));
+    rig.wait_pasted(1);
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    let events = rig.events_until_done();
+
+    let pastes = rig.fake.pasted.lock().unwrap().concat();
+    assert_eq!(pastes, rig.processed(&full));
+    assert!(
+        rig.fake.clipboard.lock().unwrap().is_empty(),
+        "{:?}",
+        rig.fake.clipboard.lock().unwrap()
+    );
+    assert!(notices(&events).is_empty(), "{events:?}");
 }
 
 #[test]
