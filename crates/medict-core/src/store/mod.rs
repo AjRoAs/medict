@@ -55,21 +55,72 @@ pub struct WordTiming {
     pub p: Option<f32>,
 }
 
-/// Where a dictation was inserted. Phase 1 placeholder: anchoring (§5.2)
-/// adds the control's identity; `serde(default)` keeps old rows readable.
+/// Where a dictation was inserted: the identity of the control that had the
+/// focus (spec §5.2). Lives in the (encrypted) payload; `serde(default)`
+/// keeps rows written before a field existed readable.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TargetInfo {
     /// Executable name, e.g. `RIS.exe`. Indexed for [`DictationStore::find_by_target`].
     pub process_name: String,
+    pub process_id: u32,
+    /// The top-level window (`HWND` as an integer).
+    pub top_hwnd: Option<u64>,
+    /// The focused control's own window, when it has one (Win32 controls).
+    pub control_hwnd: Option<u64>,
+    pub uia_runtime_id: Option<Vec<i32>>,
+    /// UI Automation properties; empty when not reported.
+    pub automation_id: String,
+    pub name: String,
+    pub class_name: String,
+    /// UIA control type id (`UIA_EditControlTypeId`...), 0 when unknown.
+    pub control_type: i32,
+    pub backend: TargetBackend,
+}
+
+impl TargetInfo {
+    /// Whether `other` looks like the same control (same process name
+    /// assumed): same window handle or runtime id, else same automation id,
+    /// else same class and control type. Handles change across restarts of
+    /// the target app, so the weaker keys keep old dictations findable.
+    pub fn same_control(&self, other: &TargetInfo) -> bool {
+        if self.control_hwnd.is_some() && self.control_hwnd == other.control_hwnd {
+            return true;
+        }
+        if self.uia_runtime_id.is_some() && self.uia_runtime_id == other.uia_runtime_id {
+            return true;
+        }
+        if !self.automation_id.is_empty() && !other.automation_id.is_empty() {
+            return self.automation_id == other.automation_id
+                && self.class_name == other.class_name;
+        }
+        self.class_name == other.class_name && self.control_type == other.control_type
+    }
+}
+
+/// How a control's text is read (and, from phase 5, written).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TargetBackend {
+    /// Not known / not readable.
+    #[default]
+    Unknown,
+    /// Win32 Edit or RichEdit: window messages.
+    Win32Edit,
+    /// UI Automation `TextPattern`.
+    UiaText,
+    /// UI Automation `ValuePattern` (text only, no caret).
+    UiaValue,
 }
 
 /// Position of the inserted text in its field and a few words around it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Insertion {
-    /// Character offset of the insertion in the field's text.
+    /// Byte offset of the inserted text in the field's text (UTF-8) as read
+    /// back right after inserting.
     pub offset: usize,
+    /// Up to [`CONTEXT_WORDS`](crate::target::locate::CONTEXT_WORDS) words
+    /// before and after it.
     pub before: String,
     pub after: String,
 }
@@ -335,16 +386,27 @@ impl DictationStore {
         )
     }
 
-    /// The `limit` most recent dictations inserted into `process_name`,
-    /// newest first. Placeholder until anchoring (§5.2) records the control.
-    pub fn find_by_target(&self, process_name: &str, limit: usize) -> Result<Vec<DictationRecord>> {
-        self.query(
+    /// Up to `limit` dictations inserted into the control `target` (same
+    /// process name, [`TargetInfo::same_control`]) since `since`, newest first.
+    pub fn find_by_target(
+        &self,
+        target: &TargetInfo,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<DictationRecord>> {
+        // The control's identity is in the sealed payload: filter after decoding.
+        let rows = self.query(
             &format!(
                 "SELECT {COLUMNS} FROM dictations WHERE target_process = ?1 \
-                 ORDER BY started_at DESC LIMIT ?2"
+                 AND started_at >= ?2 ORDER BY started_at DESC"
             ),
-            params![process_name, limit as i64],
-        )
+            params![target.process_name, since.timestamp_millis()],
+        )?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| r.target.as_ref().is_some_and(|t| t.same_control(target)))
+            .take(limit)
+            .collect())
     }
 
     /// A stored dictation's audio as 16 kHz mono samples in -1..1.

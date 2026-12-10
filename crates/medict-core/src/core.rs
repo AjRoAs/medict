@@ -16,15 +16,18 @@ use crate::output::{
 use crate::profiles::{Profile, ProfileStore};
 use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
-use crate::store::{AudioRef, DictationRecord, DictationStore, RecordStatus, WordTiming};
-use crate::target::{Target, TextTarget};
+use crate::store::{
+    AudioRef, DictationRecord, DictationStore, RecordStatus, TargetInfo, WordTiming,
+};
+use crate::target::focus::{FocusReader, Snapshot};
+use crate::target::{locate, Target, TargetError, TextTarget};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
     report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
 };
 use crate::DictationInput;
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use crossbeam_channel::Receiver;
 use log::{debug, error, info, warn};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -105,7 +108,19 @@ struct CorePipeline {
     captured: Mutex<Option<Captured>>,
     destination: Arc<Destination>,
     playback: Arc<Playback>,
+    /// Reads the focused control of other apps (spec §5.3, §7.2).
+    focus: Arc<FocusReader>,
+    /// The control the current dictation was pasted into (store enabled).
+    pasted_into: Mutex<Option<TargetInfo>>,
 }
+
+/// How long after pasting the field is read back for the insertion's
+/// context: the target app processes the paste asynchronously.
+const SETTLE_AFTER_PASTE: Duration = Duration::from_millis(400);
+/// Playback outside the notepad looks at dictations this recent...
+const PLAY_LOOKBACK_DAYS: i64 = 30;
+/// ...and at most this many of them, newest first.
+const PLAY_CANDIDATES: usize = 50;
 
 /// What the dictation store needs from a transcription besides its texts.
 struct Captured {
@@ -125,6 +140,7 @@ impl Pipeline for CorePipeline {
     fn start(&self) -> Result<(), DictationError> {
         // Recording stops any playback (spec §7.3).
         self.playback.stop();
+        *lock(&self.pasted_into) = None;
         let tm = &self.tm;
         // Load the model in the background (and the VAD) while the
         // microphone opens.
@@ -314,7 +330,7 @@ impl Pipeline for CorePipeline {
                 self.store.save(record, c.samples);
             }
             (Some(notepad), false) => notepad.dictation_finished(&record, Arc::from(c.samples)),
-            (None, _) => self.store.save(record, c.samples),
+            (None, _) => self.save_external(record, c.samples),
         }
     }
 }
@@ -322,6 +338,9 @@ impl Pipeline for CorePipeline {
 impl CorePipeline {
     /// Pastes into the focused window with the paste path.
     fn paste_active(&self, text: &str) -> Result<()> {
+        if self.settings.get().recording_store.enabled {
+            self.note_paste_target();
+        }
         let cfg = PasteConfig {
             method: self.settings.get().paste_method,
             ..PasteConfig::default()
@@ -332,6 +351,50 @@ impl CorePipeline {
                 "the focused window does not accept input from Medict"
             )),
             Err(e) => Err(e.into()),
+        }
+    }
+}
+
+impl CorePipeline {
+    /// Remembers the focused control before the dictation's first paste.
+    fn note_paste_target(&self) {
+        let mut into = lock(&self.pasted_into);
+        if into.is_some() {
+            return;
+        }
+        match self.focus.focused(false) {
+            Ok(s) if s.info.process_id != std::process::id() => *into = Some(s.info),
+            Ok(_) => {}
+            Err(e) => debug!("Not recording the paste target: {e}"),
+        }
+    }
+
+    /// Saves a dictation pasted into another app: once the paste has
+    /// settled, reads the field back for the insertion's position and
+    /// context (spec §4.1), off the dictation's thread.
+    fn save_external(&self, mut record: DictationRecord, samples: Vec<f32>) {
+        let Some(info) = lock(&self.pasted_into).take() else {
+            self.store.save(record, samples);
+            return;
+        };
+        let focus = Arc::clone(&self.focus);
+        let store = Arc::clone(&self.store);
+        let spawned = std::thread::Builder::new()
+            .name("insertion-context".into())
+            .spawn(move || {
+                std::thread::sleep(SETTLE_AFTER_PASTE);
+                record.insertion = match focus.read(&info) {
+                    Ok((text, caret)) => locate::insertion(&text, &record.inserted_text, caret),
+                    Err(e) => {
+                        debug!("Reading the field back after pasting: {e}");
+                        None
+                    }
+                };
+                record.target = Some(info);
+                store.save(record, samples);
+            });
+        if let Err(e) = spawned {
+            error!("Saving a dictation: no thread for it: {e}");
         }
     }
 }
@@ -455,6 +518,8 @@ impl Core {
             captured: Mutex::new(None),
             destination: Arc::clone(&destination),
             playback: Arc::clone(&playback),
+            focus: Arc::new(FocusReader::new()),
+            pasted_into: Mutex::new(None),
         });
         let dictation = Arc::new(Dictation::new(
             host.clone(),
@@ -538,6 +603,79 @@ impl Core {
 
     pub fn settings(&self) -> Settings {
         self.settings.get()
+    }
+
+    /// The Play action outside the notepad (spec §7.2): plays the stored
+    /// dictation under the caret of the focused control of another app, or
+    /// pauses/resumes the playback in progress. `false` when the focus is
+    /// in one of medict's own windows or the platform can't read it: the
+    /// caller then lets the notepad handle Play. Waits on the focused app
+    /// (with timeouts): call it off the UI thread.
+    pub fn play_at_focus(&self) -> bool {
+        let own = |r: &Result<Snapshot, TargetError>| {
+            matches!(r, Ok(s) if s.info.process_id == std::process::id())
+                || matches!(r, Err(TargetError::Unsupported))
+        };
+        if self.playback.is_active() {
+            if own(&self.pipeline.focus.focused(false)) {
+                return false;
+            }
+            self.playback.toggle_pause();
+            return true;
+        }
+        let snap = self.pipeline.focus.focused(true);
+        if own(&snap) {
+            return false;
+        }
+        if !self.settings.get().recording_store.enabled {
+            info!("Play outside the notepad needs the dictation store, which is off");
+            return true;
+        }
+        let found = snap
+            .map_err(|e| anyhow!(e))
+            .and_then(|s| self.dictation_at_caret(&s));
+        let found = match found {
+            Ok(found) => found,
+            Err(e) => {
+                info!("Play: no dictation under the caret: {e:#}");
+                None
+            }
+        };
+        let Some((id, from_ms)) = found else {
+            self.notice(Notice::new(NoticeCode::NoAudioForText));
+            return true;
+        };
+        let played = self
+            .store
+            .audio(id)
+            .and_then(|s| self.playback.play(Arc::from(s), from_ms, |_| {}));
+        if let Err(e) = played {
+            warn!("Playing dictation {id}: {e:#}");
+            self.notice(Notice::new(NoticeCode::NoAudioForText));
+        }
+        true
+    }
+
+    /// The stored dictation whose text, located in the focused field,
+    /// contains the caret, and the time of the word there.
+    fn dictation_at_caret(&self, snap: &Snapshot) -> Result<Option<(uuid::Uuid, u64)>> {
+        let (Some(text), Some(caret)) = (&snap.text, snap.caret) else {
+            bail!("the focused control's text or caret is not readable");
+        };
+        let since = Utc::now() - TimeDelta::days(PLAY_LOOKBACK_DAYS);
+        for rec in self
+            .store
+            .find_by_target(&snap.info, since, PLAY_CANDIDATES)?
+        {
+            let Some(found) = locate::locate(text, &rec.inserted_text, rec.insertion.as_ref())
+            else {
+                continue;
+            };
+            if found.contains(caret) {
+                return Ok(Some((rec.id, rec.time_at(found.to_inserted(caret)))));
+            }
+        }
+        Ok(None)
     }
 
     /// The dictation store (spec §4). Saving is gated on

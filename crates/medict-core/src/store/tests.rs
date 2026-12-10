@@ -37,8 +37,21 @@ fn record(started_at: DateTime<Utc>) -> DictationRecord {
         raw_to_inserted: crate::text::trace("tome cinco miligramos", "Tome 5 mg"),
         target: Some(TargetInfo {
             process_name: "RIS.exe".into(),
+            process_id: 4242,
+            top_hwnd: Some(0x1001),
+            control_hwnd: Some(0x2002),
+            uia_runtime_id: Some(vec![42, 0x2002]),
+            automation_id: "txtReport".into(),
+            name: "Report".into(),
+            class_name: "RichEdit20W".into(),
+            control_type: 50004,
+            backend: TargetBackend::Win32Edit,
         }),
-        insertion: None,
+        insertion: Some(Insertion {
+            offset: 12,
+            before: "Hallazgos:".into(),
+            after: "Fin.".into(),
+        }),
         status: RecordStatus::Fresh,
         for_training: false,
     }
@@ -88,9 +101,47 @@ fn round_trip(encrypt: bool) {
         .all(|(a, b)| (a - b).abs() < 1e-3));
 
     assert_eq!(store.recent(10).expect("recent").len(), 1);
-    assert_eq!(store.find_by_target("RIS.exe", 10).expect("find").len(), 1);
+    let since = Utc::now() - TimeDelta::days(1);
+    let target = rec.target.clone().expect("target");
+    assert_eq!(
+        store
+            .find_by_target(&target, since, 10)
+            .expect("find")
+            .len(),
+        1
+    );
+    // After a restart of the app: new handles, same automation id.
+    let restarted = TargetInfo {
+        process_id: 1,
+        control_hwnd: Some(0x3003),
+        uia_runtime_id: None,
+        ..target.clone()
+    };
+    assert_eq!(
+        store
+            .find_by_target(&restarted, since, 10)
+            .expect("find")
+            .len(),
+        1
+    );
+    let other_field = TargetInfo {
+        automation_id: "txtNotes".into(),
+        ..restarted.clone()
+    };
     assert!(store
-        .find_by_target("other.exe", 10)
+        .find_by_target(&other_field, since, 10)
+        .expect("find")
+        .is_empty());
+    let other_app = TargetInfo {
+        process_name: "other.exe".into(),
+        ..target.clone()
+    };
+    assert!(store
+        .find_by_target(&other_app, since, 10)
+        .expect("find")
+        .is_empty());
+    assert!(store
+        .find_by_target(&target, Utc::now() + TimeDelta::days(1), 10)
         .expect("find")
         .is_empty());
 
@@ -198,4 +249,45 @@ fn time_at_follows_the_trace_to_the_word() {
     assert_eq!(rec.time_at(13), 1700);
     rec.words.clear();
     assert_eq!(rec.time_at(13), 0);
+}
+
+#[test]
+fn caret_in_an_edited_field_maps_to_the_word_time() {
+    let mut rec = record(Utc::now());
+    rec.raw_text = "tome cinco miligramos al día".into();
+    rec.inserted_text = "Tome 5 mg al día".into();
+    rec.raw_to_inserted = crate::text::trace(&rec.raw_text, &rec.inserted_text);
+    rec.words = ["tome", "cinco", "miligramos", "al", "día"]
+        .iter()
+        .zip([0, 400, 800, 1500, 1700])
+        .map(|(t, t0)| WordTiming {
+            text: format!(" {t}"),
+            t0_ms: t0,
+            t1_ms: t0 + 300,
+            p: None,
+        })
+        .collect();
+    // The user typed before the dictation and fixed "mg" to "mg." after it.
+    let field = "Tratamiento indicado:\r\nTome 5 mg. al día\r\nFirmado.";
+    let found = crate::target::locate::locate(field, &rec.inserted_text, rec.insertion.as_ref())
+        .expect("located");
+    let caret = field.find("día").expect("día");
+    assert!(found.contains(caret));
+    assert_eq!(rec.time_at(found.to_inserted(caret)), 1700);
+    let caret = field.find("5 mg").expect("5");
+    assert_eq!(rec.time_at(found.to_inserted(caret)), 400);
+}
+
+#[test]
+fn payload_from_before_the_control_identity_still_reads() {
+    // Phase 1 wrote a target with only the process name.
+    let old = r#"{"raw_text":"a","inserted_text":"A","words":[],"raw_to_inserted":[],
+        "target":{"process_name":"RIS.exe"},"insertion":{"offset":3,"before":"x","after":""},
+        "status":"Fresh"}"#;
+    let p: Payload = serde_json::from_str(old).expect("old payload");
+    let target = p.target.expect("target");
+    assert_eq!(target.process_name, "RIS.exe");
+    assert_eq!(target.backend, TargetBackend::Unknown);
+    assert_eq!(target.control_hwnd, None);
+    assert_eq!(p.insertion.expect("insertion").offset, 3);
 }

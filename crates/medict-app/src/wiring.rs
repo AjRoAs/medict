@@ -292,7 +292,15 @@ fn device_event_loop(
                     }
                     Some(ButtonCommand::SetProfile(id)) => set_profile(&core, &id),
                     Some(ButtonCommand::ToggleNotepad) => notepad::toggle(),
-                    Some(ButtonCommand::Play) => notepad::play(),
+                    Some(ButtonCommand::Play) => {
+                        // Reading another app's field may wait on it: off this loop.
+                        let core = Arc::downgrade(&core);
+                        std::thread::spawn(move || {
+                            if core.upgrade().is_some_and(|c| !c.play_at_focus()) {
+                                notepad::play();
+                            }
+                        });
+                    }
                     Some(ButtonCommand::StopPlayback) => core.playback().stop(),
                     Some(ButtonCommand::Seek { back }) => {
                         let ms = i64::from(core.settings().playback.seek_ms);

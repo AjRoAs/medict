@@ -8,7 +8,7 @@
 //! stays on the clipboard (never restored), so the user can paste it by hand.
 
 pub(crate) mod clipboard;
-mod elevated;
+pub(crate) mod elevated;
 mod input;
 mod paste_tx;
 

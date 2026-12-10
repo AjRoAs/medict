@@ -8,6 +8,11 @@
 
 use crate::store::DictationRecord;
 use std::fmt;
+
+pub mod focus;
+pub mod locate;
+#[cfg(windows)]
+mod win;
 use std::sync::Arc;
 
 /// Where dictated text goes now.
@@ -32,6 +37,8 @@ pub struct InsertReport {
 pub enum TargetError {
     /// The target no longer exists (window closed).
     Gone,
+    /// The control or platform doesn't offer this operation.
+    Unsupported,
     /// Any other failure, with a description.
     Failed(String),
 }
@@ -40,6 +47,7 @@ impl fmt::Display for TargetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TargetError::Gone => write!(f, "the text target is gone"),
+            TargetError::Unsupported => write!(f, "not supported by this text target"),
             TargetError::Failed(e) => write!(f, "{e}"),
         }
     }

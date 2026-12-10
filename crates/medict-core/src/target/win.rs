@@ -1,0 +1,419 @@
+//! Windows backends of the focus reader (spec §5.3): Win32 Edit/RichEdit
+//! through window messages (works with the window covered or unfocused),
+//! anything else through UI Automation (`TextPattern`, then `ValuePattern`).
+//! Runs only on the focus reader thread.
+
+use super::focus::{utf16_to_byte, Snapshot};
+use super::TargetError;
+use crate::output::elevated::foreground_window_is_elevated;
+use crate::store::{TargetBackend, TargetInfo};
+use log::debug;
+use std::ffi::c_void;
+use windows::core::Interface;
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
+use windows::Win32::System::Ole::{
+    SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement,
+    IUIAutomationTextPattern, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
+    UIA_TextPatternId, UIA_ValuePatternId,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, IsWindow,
+    SendMessageTimeoutW, GUITHREADINFO, SMTO_ABORTIFHUNG, SMTO_BLOCK, WM_GETTEXT,
+};
+
+const WM_GETTEXTLENGTH: u32 = 0x000E;
+const EM_GETSEL: u32 = 0x00B0;
+/// Per window message; `SMTO_ABORTIFHUNG` returns at once for a hung window.
+const MESSAGE_TIMEOUT_MS: u32 = 1000;
+/// UIA connection and transaction timeouts.
+const UIA_TIMEOUT_MS: u32 = 1500;
+
+/// The reader thread's state: COM initialised, UIA created on first use.
+pub(crate) struct Session {
+    com: bool,
+    uia: Option<IUIAutomation>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.uia = None;
+        if self.com {
+            // SAFETY: balances the successful CoInitializeEx in `new` on this thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+fn failed(what: &str, e: impl std::fmt::Display) -> TargetError {
+    TargetError::Failed(format!("{what}: {e}"))
+}
+
+fn to_u64(hwnd: HWND) -> u64 {
+    hwnd.0 as usize as u64
+}
+
+fn to_hwnd(v: u64) -> HWND {
+    HWND(v as usize as *mut c_void)
+}
+
+impl Session {
+    pub(crate) fn new() -> Self {
+        // SAFETY: called once at the start of the reader thread.
+        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        Session { com, uia: None }
+    }
+
+    fn uia(&mut self) -> Result<&IUIAutomation, TargetError> {
+        if self.uia.is_none() {
+            // SAFETY: COM is initialised on this thread.
+            let uia = unsafe {
+                match CoCreateInstance::<_, IUIAutomation>(
+                    &CUIAutomation8,
+                    None,
+                    CLSCTX_INPROC_SERVER,
+                ) {
+                    Ok(uia) => {
+                        if let Ok(uia2) = uia.cast::<IUIAutomation2>() {
+                            let _ = uia2.SetConnectionTimeout(UIA_TIMEOUT_MS);
+                            let _ = uia2.SetTransactionTimeout(UIA_TIMEOUT_MS);
+                        }
+                        uia
+                    }
+                    Err(_) => CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                        .map_err(|e| failed("creating UI Automation", e))?,
+                }
+            };
+            self.uia = Some(uia);
+        }
+        self.uia
+            .as_ref()
+            .ok_or_else(|| TargetError::Failed("no UI Automation".into()))
+    }
+
+    pub(crate) fn focused(&mut self, with_text: bool) -> Result<Snapshot, TargetError> {
+        if foreground_window_is_elevated() {
+            return Err(TargetError::Failed(
+                "the focused window runs elevated; Windows blocks reading it".into(),
+            ));
+        }
+        // SAFETY: plain Win32 queries on handles checked before use.
+        let (top, pid, focus) = unsafe {
+            let top = GetForegroundWindow();
+            if top.is_invalid() {
+                return Err(TargetError::Gone);
+            }
+            let mut pid = 0u32;
+            let thread = GetWindowThreadProcessId(top, Some(&mut pid));
+            let mut gui = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            let focus = GetGUIThreadInfo(thread, &mut gui)
+                .ok()
+                .map(|()| gui.hwndFocus)
+                .filter(|h| !h.is_invalid());
+            (top, pid, focus)
+        };
+        let mut snap = Snapshot {
+            info: TargetInfo {
+                process_name: process_name(pid).unwrap_or_default(),
+                process_id: pid,
+                top_hwnd: Some(to_u64(top)),
+                control_hwnd: focus.map(to_u64),
+                ..TargetInfo::default()
+            },
+            ..Snapshot::default()
+        };
+        if pid == std::process::id() {
+            // One of medict's own windows (the notepad): never UIA into ourselves.
+            return Ok(snap);
+        }
+        let class = focus.map(class_name).unwrap_or_default();
+        let edit = focus.filter(|_| is_edit_class(&class));
+        if edit.is_some() {
+            // Otherwise the UIA element's class name says more.
+            snap.info.class_name = class;
+        }
+
+        let element = {
+            let uia = self.uia()?;
+            // SAFETY: UIA calls on this COM thread; failures are errors.
+            unsafe {
+                match edit {
+                    Some(h) => uia.ElementFromHandle(h),
+                    None => uia.GetFocusedElement(),
+                }
+            }
+        };
+        let element = match element {
+            Ok(e) => Some(e),
+            Err(e) => {
+                debug!("No UIA element for the focused control: {e}");
+                None
+            }
+        };
+        if let Some(el) = &element {
+            describe(el, &mut snap.info);
+        }
+
+        if let Some(h) = edit {
+            snap.info.backend = TargetBackend::Win32Edit;
+            if with_text {
+                let (text, caret) = read_edit(h, &snap.info.class_name)?;
+                snap.text = Some(text);
+                snap.caret = caret;
+            }
+        } else if let Some(el) = &element {
+            snap.info.backend = uia_backend(el);
+            if with_text {
+                if let Ok((text, caret)) = read_uia(el, snap.info.backend) {
+                    snap.text = Some(text);
+                    snap.caret = caret;
+                }
+            }
+        }
+        Ok(snap)
+    }
+
+    pub(crate) fn read(
+        &mut self,
+        info: &TargetInfo,
+    ) -> Result<(String, Option<usize>), TargetError> {
+        match info.backend {
+            TargetBackend::Win32Edit => {
+                let h = to_hwnd(info.control_hwnd.ok_or(TargetError::Gone)?);
+                // SAFETY: IsWindow accepts any handle value.
+                if !unsafe { IsWindow(Some(h)) }.as_bool() {
+                    return Err(TargetError::Gone);
+                }
+                read_edit(h, &info.class_name)
+            }
+            TargetBackend::UiaText | TargetBackend::UiaValue => {
+                let uia = self.uia()?;
+                // SAFETY: UIA call on this COM thread.
+                let el = unsafe { uia.GetFocusedElement() }
+                    .map_err(|e| failed("the focused element", e))?;
+                if info.uia_runtime_id.is_some() && runtime_id(&el) != info.uia_runtime_id {
+                    return Err(TargetError::Failed("the control lost the focus".into()));
+                }
+                read_uia(&el, info.backend)
+            }
+            TargetBackend::Unknown => Err(TargetError::Unsupported),
+        }
+    }
+
+    pub(crate) fn is_alive(&mut self, info: &TargetInfo) -> bool {
+        info.control_hwnd
+            .or(info.top_hwnd)
+            // SAFETY: IsWindow accepts any handle value.
+            .is_some_and(|h| unsafe { IsWindow(Some(to_hwnd(h))) }.as_bool())
+    }
+}
+
+/// Edit, RichEdit and their WinForms/Delphi/MFC variants.
+fn is_edit_class(class: &str) -> bool {
+    let c = class.to_ascii_lowercase();
+    c.contains("edit") || c == "tmemo"
+}
+
+fn class_name(h: HWND) -> String {
+    let mut buf = [0u16; 256];
+    // SAFETY: the buffer outlives the call; the length is clamped below.
+    let n = unsafe { GetClassNameW(h, &mut buf) };
+    String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0).min(buf.len())])
+}
+
+fn process_name(pid: u32) -> Option<String> {
+    // SAFETY: the handle is checked and closed; the buffer outlives the call.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        );
+        let _ = CloseHandle(process);
+        ok.ok()?;
+        let path = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+        path.rsplit(['\\', '/']).next().map(str::to_string)
+    }
+}
+
+/// Sends `msg` with a timeout. `None` when it failed (hung, blocked by
+/// UIPI, gone).
+fn send(h: HWND, msg: u32, w: usize, l: isize) -> Option<usize> {
+    let mut out = 0usize;
+    // SAFETY: `out` outlives the call; pointer arguments are the caller's.
+    let r = unsafe {
+        SendMessageTimeoutW(
+            h,
+            msg,
+            WPARAM(w),
+            LPARAM(l),
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            MESSAGE_TIMEOUT_MS,
+            Some(&mut out),
+        )
+    };
+    (r.0 != 0).then_some(out)
+}
+
+/// Text and caret of a Win32 Edit/RichEdit.
+fn read_edit(h: HWND, class: &str) -> Result<(String, Option<usize>), TargetError> {
+    let no_answer = || TargetError::Failed("the edit control did not answer".into());
+    let len = send(h, WM_GETTEXTLENGTH, 0, 0).ok_or_else(no_answer)?;
+    let mut buf = vec![0u16; len + 1];
+    let n = send(h, WM_GETTEXT, buf.len(), buf.as_mut_ptr() as isize).ok_or_else(no_answer)?;
+    let text = String::from_utf16_lossy(&buf[..n.min(len)]);
+    // Windows marshals EM_GETSEL's pointers across processes; the return
+    // value (16-bit halves) is the fallback.
+    let (mut start, mut end) = (u32::MAX, u32::MAX);
+    let packed = send(
+        h,
+        EM_GETSEL,
+        &mut start as *mut u32 as usize,
+        &mut end as *mut u32 as isize,
+    );
+    let caret = match (end, packed) {
+        (u32::MAX, Some(p)) if p as u32 != u32::MAX => Some((p >> 16) & 0xFFFF),
+        (u32::MAX, _) => None,
+        (end, _) => Some(end as usize),
+    };
+    let crlf_as_one = class.to_ascii_lowercase().contains("richedit");
+    let caret = caret.map(|u| utf16_to_byte(&text, u, crlf_as_one));
+    Ok((text, caret))
+}
+
+/// Fills `info` with the element's UIA properties.
+fn describe(el: &IUIAutomationElement, info: &mut TargetInfo) {
+    // SAFETY: property getters on this COM thread; failures leave defaults.
+    unsafe {
+        info.uia_runtime_id = runtime_id(el);
+        info.automation_id = el
+            .CurrentAutomationId()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        info.name = el.CurrentName().map(|s| s.to_string()).unwrap_or_default();
+        if info.class_name.is_empty() {
+            info.class_name = el
+                .CurrentClassName()
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+        }
+        info.control_type = el.CurrentControlType().map(|t| t.0).unwrap_or(0);
+        if info.control_hwnd.is_none() {
+            info.control_hwnd = el
+                .CurrentNativeWindowHandle()
+                .ok()
+                .filter(|h| !h.is_invalid())
+                .map(to_u64);
+        }
+    }
+}
+
+fn runtime_id(el: &IUIAutomationElement) -> Option<Vec<i32>> {
+    // SAFETY: the SAFEARRAY UIA returns is read within its bounds and destroyed.
+    unsafe {
+        let sa = el.GetRuntimeId().ok()?;
+        if sa.is_null() {
+            return None;
+        }
+        let ids = (|| {
+            let lo = SafeArrayGetLBound(sa, 1).ok()?;
+            let hi = SafeArrayGetUBound(sa, 1).ok()?;
+            (lo..=hi)
+                .map(|i| {
+                    let mut v = 0i32;
+                    SafeArrayGetElement(sa, &i, &mut v as *mut i32 as *mut c_void)
+                        .ok()
+                        .map(|()| v)
+                })
+                .collect::<Option<Vec<i32>>>()
+        })();
+        let _ = SafeArrayDestroy(sa);
+        ids
+    }
+}
+
+fn uia_backend(el: &IUIAutomationElement) -> TargetBackend {
+    // SAFETY: pattern queries on this COM thread.
+    unsafe {
+        if el
+            .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            .is_ok()
+        {
+            TargetBackend::UiaText
+        } else if el
+            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            .is_ok()
+        {
+            TargetBackend::UiaValue
+        } else {
+            TargetBackend::Unknown
+        }
+    }
+}
+
+/// Text (and, with `TextPattern`, the caret) of a UIA element.
+fn read_uia(
+    el: &IUIAutomationElement,
+    backend: TargetBackend,
+) -> Result<(String, Option<usize>), TargetError> {
+    // SAFETY: UIA calls on this COM thread; every failure is an error.
+    unsafe {
+        match backend {
+            TargetBackend::UiaText => {
+                let tp: IUIAutomationTextPattern = el
+                    .GetCurrentPatternAs(UIA_TextPatternId)
+                    .map_err(|e| failed("TextPattern", e))?;
+                let doc = tp.DocumentRange().map_err(|e| failed("DocumentRange", e))?;
+                let text = doc
+                    .GetText(-1)
+                    .map_err(|e| failed("reading the text", e))?
+                    .to_string();
+                // The caret: the length of the text from the start to the
+                // selection's end.
+                let caret = (|| {
+                    let sel = tp.GetSelection().ok()?;
+                    if sel.Length().ok()? < 1 {
+                        return None;
+                    }
+                    let range = sel.GetElement(0).ok()?;
+                    let head = doc.Clone().ok()?;
+                    head.MoveEndpointByRange(
+                        TextPatternRangeEndpoint_End,
+                        &range,
+                        TextPatternRangeEndpoint_End,
+                    )
+                    .ok()?;
+                    Some(head.GetText(-1).ok()?.len())
+                })();
+                let caret = caret.map(|u| utf16_to_byte(&text, u, false));
+                Ok((text, caret))
+            }
+            TargetBackend::UiaValue => {
+                let vp: IUIAutomationValuePattern = el
+                    .GetCurrentPatternAs(UIA_ValuePatternId)
+                    .map_err(|e| failed("ValuePattern", e))?;
+                let text = vp
+                    .CurrentValue()
+                    .map_err(|e| failed("reading the value", e))?
+                    .to_string();
+                Ok((text, None))
+            }
+            _ => Err(TargetError::Unsupported),
+        }
+    }
+}
