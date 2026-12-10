@@ -179,6 +179,15 @@ trait TextTarget {
 - **macOS:** `AXUIElement` del campo; `AXValue`/`kAXSelectedTextAttribute` para insertar sin foco donde la aplicación lo permita; si no, salto de foco.
 - **Linux:** AT-SPI `EditableText.InsertText`, bien soportado en GTK/Qt; en X11/Wayland sin AT-SPI, salto de foco solo en X11.
 
+**Soporte actual por plataforma.** Lo que depende del campo (lectura del control con foco, diagnóstico, anclaje, reproducción fuera del bloc, revisión de correcciones fuera del bloc) solo existe en Windows; todo el código Win32/UIA/DPAPI está tras `#[cfg(windows)]`. En macOS y Linux:
+
+- `FocusReader` y el diagnóstico responden `TargetError::Unsupported` (`--inspect-target` lo dice y sale con error).
+- Anclar emite `AnchorUnavailable`; el destino sigue siendo la ventana activa o el bloc.
+- Play fuera del bloc no hace nada (`play_at_focus` devuelve `false`) y el bloc reproduce como siempre.
+- Las correcciones solo se registran desde el bloc; la exportación funciona igual.
+- El envío del bloc a la ventana anterior no puede traerla al frente: el texto queda en el portapapeles con `NotepadSendFailed`.
+- El almacén se guarda sin cifrar (se registra una vez en el log).
+
 ### 5.7 Herramienta de diagnóstico
 
 Antes de prometer el anclaje en una aplicación concreta, una opción oculta (`--inspect-target` o un botón en Avanzado) que, con el foco en un campo, escribe en el log qué expone: clase, patrones UIA, si acepta `EM_REPLACESEL`, si es elevado. Sirve para responder D1 con datos.

@@ -191,6 +191,8 @@ impl TextTarget for ControlTarget {
 /// Byte offset in `text` of the UTF-16 offset `units`. With `crlf_as_one`
 /// a `\r\n` counts as one unit: RichEdit's selection counts a paragraph
 /// break as one character while `WM_GETTEXT` returns CRLF.
+// Only the Windows backends (and the tests) convert UTF-16 offsets.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn utf16_to_byte(text: &str, units: usize, crlf_as_one: bool) -> usize {
     let mut n = 0;
     let mut prev_cr = false;
