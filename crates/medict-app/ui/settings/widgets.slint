@@ -1,0 +1,96 @@
+// Small building blocks shared by the settings pages.
+
+import { Palette, Button } from "std-widgets.slint";
+import { SettingsState, SettingsError } from "state.slint";
+
+export component PageTitle inherits Text {
+    font-size: 20px;
+    font-weight: 700;
+    color: Palette.foreground;
+}
+
+export component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+export component Hint inherits Text {
+    font-size: 12px;
+    wrap: word-wrap;
+    color: Palette.foreground.with-alpha(0.65);
+}
+
+/// A label on the left and the control (the children) on the right.
+export component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    min-height: 40px;
+    HorizontalLayout {
+        spacing: 16px;
+        alignment: stretch;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.label;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+            if root.hint != "": Hint {
+                text: root.hint;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            min-width: 220px;
+            @children
+        }
+    }
+}
+
+export component Separator inherits Rectangle {
+    height: 1px;
+    background: Palette.foreground.with-alpha(0.12);
+}
+
+/// The last failed action: a translated title plus the detail from Rust.
+export component ErrorBar inherits Rectangle {
+    private property <string> title: SettingsState.error == SettingsError.shortcut ? @tr("The shortcut could not be changed")
+        : SettingsState.error == SettingsError.setting ? @tr("The setting could not be saved")
+        : SettingsState.error == SettingsError.model ? @tr("The model action failed")
+        : SettingsState.error == SettingsError.profile ? @tr("The profile could not be saved")
+        : SettingsState.error == SettingsError.autostart ? @tr("Start at login could not be changed")
+        : "";
+    visible: SettingsState.error != SettingsError.none;
+    height: self.visible ? layout.preferred-height : 0px;
+    background: #b3261e;
+    border-radius: 6px;
+    layout := HorizontalLayout {
+        padding: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: white;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Text {
+                text: SettingsState.error-detail;
+                color: white;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        Button {
+            text: @tr("Dismiss");
+            clicked => {
+                SettingsState.error = SettingsError.none;
+                SettingsState.error-detail = "";
+            }
+        }
+    }
+}

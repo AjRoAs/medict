@@ -10,6 +10,7 @@
 //! `Arc<Core>` and can call `Core::shutdown` at exit.
 
 use crate::overlay::OverlayHandle;
+use crate::settings_ui;
 use crate::tray::{self, TrayModel};
 use crate::Tray;
 use log::{debug, info, warn};
@@ -123,19 +124,23 @@ pub fn run(
     device_events: mpsc::Receiver<DeviceEvent>,
     tray: slint::Weak<Tray>,
     overlay: OverlayHandle,
+    settings: settings_ui::Handle,
 ) {
     let session = Arc::new(Mutex::new(DeviceSession::default()));
 
     {
         let (core, monitor, session) = (core.clone(), monitor.clone(), Arc::clone(&session));
+        let settings = Arc::clone(&settings);
         std::thread::Builder::new()
             .name("core-events".into())
-            .spawn(move || core_event_loop(core, core_events, monitor, session, tray, overlay))
+            .spawn(move || {
+                core_event_loop(core, core_events, monitor, session, tray, overlay, settings)
+            })
             .expect("spawning the core event thread");
     }
     std::thread::Builder::new()
         .name("device-events".into())
-        .spawn(move || device_event_loop(core, device_events, monitor, session))
+        .spawn(move || device_event_loop(core, device_events, monitor, session, settings))
         .expect("spawning the device event thread");
 }
 
@@ -150,10 +155,12 @@ fn core_event_loop(
     session: Arc<Mutex<DeviceSession>>,
     tray: slint::Weak<Tray>,
     overlay: OverlayHandle,
+    settings: settings_ui::Handle,
 ) {
     let mut model = TrayModel::default();
     for event in events {
         overlay.event(&event);
+        settings.core_event(&event);
         match &event {
             CoreEvent::State(state) => {
                 info!("Dictation state: {state:?}");
@@ -200,8 +207,10 @@ fn device_event_loop(
     events: mpsc::Receiver<DeviceEvent>,
     monitor: Weak<DeviceMonitor>,
     session: Arc<Mutex<DeviceSession>>,
+    settings: settings_ui::Handle,
 ) {
     for event in events {
+        settings.device_event(&event);
         let Some(core) = core.upgrade() else { break };
         match event {
             DeviceEvent::Connected(info) => {

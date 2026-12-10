@@ -1,0 +1,88 @@
+import { ComboBox, SpinBox } from "std-widgets.slint";
+import { SettingsState } from "state.slint";
+import { PageTitle, SectionTitle, SettingRow, Separator, Hint } from "widgets.slint";
+
+export component AdvancedPage inherits VerticalLayout {
+    spacing: 4px;
+    PageTitle {
+        text: @tr("Advanced");
+    }
+
+    SectionTitle {
+        text: @tr("Chunking of long dictations");
+    }
+    Hint {
+        text: @tr("Long audio is cut into pieces before transcription. Changing these values can reduce accuracy; the defaults suit most voices.");
+    }
+    SettingRow {
+        label: @tr("Target length (seconds)");
+        SpinBox {
+            minimum: SettingsState.target-min;
+            maximum: SettingsState.target-max;
+            value <=> SettingsState.chunk-target;
+            edited => {
+                SettingsState.set-chunk-target(self.value);
+            }
+        }
+    }
+    SettingRow {
+        label: @tr("Minimum length (seconds)");
+        SpinBox {
+            minimum: SettingsState.min-min;
+            maximum: SettingsState.min-max;
+            value <=> SettingsState.chunk-min;
+            edited => {
+                SettingsState.set-chunk-min(self.value);
+            }
+        }
+    }
+    SettingRow {
+        label: @tr("Maximum length (seconds)");
+        SpinBox {
+            minimum: SettingsState.max-min;
+            maximum: SettingsState.max-max;
+            value <=> SettingsState.chunk-max;
+            edited => {
+                SettingsState.set-chunk-max(self.value);
+            }
+        }
+    }
+    SettingRow {
+        label: @tr("Minimum pause to cut (ms)");
+        SpinBox {
+            minimum: SettingsState.pause-min;
+            maximum: SettingsState.pause-max;
+            step-size: 10;
+            value <=> SettingsState.chunk-pause;
+            edited => {
+                SettingsState.set-chunk-pause(self.value);
+            }
+        }
+    }
+
+    Separator { }
+    SettingRow {
+        label: @tr("Streaming output");
+        hint: @tr("For streaming models: preview the text first, or type it as it is recognised.");
+        ComboBox {
+            min-width: 240px;
+            model: [@tr("Preview, then paste"), @tr("Progressive (type as you speak)")];
+            current-index <=> SettingsState.streaming-output;
+            selected => {
+                SettingsState.set-streaming-output(self.current-index);
+            }
+        }
+    }
+    SettingRow {
+        label: @tr("Paste method");
+        hint: @tr("Use the clipboard if a program ignores the simulated keys.");
+        ComboBox {
+            min-width: 240px;
+            model: [@tr("Clipboard"), @tr("Reliable (simulated keys)")];
+            current-index <=> SettingsState.paste-method;
+            selected => {
+                SettingsState.set-paste-method(self.current-index);
+            }
+        }
+    }
+}

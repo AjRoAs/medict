@@ -6,6 +6,8 @@
 
 mod overlay;
 mod overlay_native;
+mod settings_bridge;
+mod settings_ui;
 mod single_instance;
 mod tray;
 mod wiring;
@@ -242,8 +244,15 @@ fn run(
         profiles.len(),
         devices_dir.display()
     );
-    let (monitor, device_events) = DeviceMonitor::start(profiles, Arc::new(AtomicBool::new(false)));
+    let diagnostic = Arc::new(AtomicBool::new(false));
+    let (monitor, device_events) = DeviceMonitor::start(profiles, Arc::clone(&diagnostic));
     let monitor = Arc::new(monitor);
+    let settings = settings_ui::install(
+        &settings_window,
+        Arc::downgrade(&core),
+        Arc::downgrade(&monitor),
+        diagnostic,
+    );
 
     // Tray: initial contents, then the menu's callbacks.
     tray::apply(&tray, &tray::TrayModel::default());
@@ -271,7 +280,8 @@ fn run(
     }
     {
         let window = settings_window.as_weak();
-        tray.on_open_settings(move || show_settings(&window));
+        let settings = Arc::clone(&settings);
+        tray.on_open_settings(move || show_settings(&window, &settings));
     }
     let core_slot = Arc::new(Mutex::new(Some(Arc::clone(&core))));
     {
@@ -300,11 +310,13 @@ fn run(
         device_events,
         tray.as_weak(),
         overlay,
+        Arc::clone(&settings),
     );
 
     if let Some(commands) = commands {
         let core = Arc::downgrade(&core);
         let window = settings_window.as_weak();
+        let settings = Arc::clone(&settings);
         std::thread::Builder::new()
             .name("cli-commands".into())
             .spawn(move || {
@@ -315,8 +327,10 @@ fn run(
                         CliCommand::Toggle => core.input(DictationInput::Toggle(InputSource::Cli)),
                         CliCommand::Cancel => core.input(DictationInput::Cancel(InputSource::Cli)),
                         CliCommand::ShowSettings => {
-                            let window = window.clone();
-                            let _ = slint::invoke_from_event_loop(move || show_settings(&window));
+                            let (window, settings) = (window.clone(), Arc::clone(&settings));
+                            let _ = slint::invoke_from_event_loop(move || {
+                                show_settings(&window, &settings)
+                            });
                         }
                     }
                 }
@@ -328,7 +342,7 @@ fn run(
         core.input(DictationInput::Toggle(InputSource::Cli));
     }
     if !(cli.start_hidden || core.settings().start_hidden) {
-        settings_window.show()?;
+        show_settings(&settings_window.as_weak(), &settings);
     }
     tray.show()?;
     info!("Tray created; entering the event loop");
@@ -352,8 +366,9 @@ fn run(
     Ok(())
 }
 
-fn show_settings(window: &slint::Weak<SettingsWindow>) {
+fn show_settings(window: &slint::Weak<SettingsWindow>, settings: &settings_ui::Handle) {
     if let Some(w) = window.upgrade() {
+        settings_ui::on_show(settings);
         if let Err(e) = w.show() {
             warn!("Showing the settings window: {e}");
         }

@@ -1,0 +1,173 @@
+// Everything the settings pages show and every action they can request.
+//
+// Rust (`src/settings_ui.rs`) owns the logic: it fills these properties from
+// `Core` and `DeviceMonitor` and implements the callbacks, so the pages are
+// plain views. Controls use two-way bindings (`<=>`) on the in-out
+// properties, so a Rust update still reaches a control the user has touched.
+
+export struct ModelRow {
+    id: string,
+    name: string,
+    description: string,
+    size-mb: int,
+    streaming: bool,
+    languages: string,
+    downloaded: bool,
+    downloading: bool,
+    /// The model chosen in the settings.
+    selected: bool,
+    /// The model the engine has loaded right now.
+    loaded: bool,
+    /// Download progress, 0..1.
+    progress: float,
+}
+
+export struct ProfileRow {
+    id: string,
+    name: string,
+    active: bool,
+}
+
+export struct ReplRow {
+    from: string,
+    to: string,
+    case-sensitive: bool,
+}
+
+export struct ButtonRow {
+    name: string,
+    /// Index into `SettingsState.action-options`.
+    action: int,
+}
+
+export struct Chip {
+    name: string,
+    down: bool,
+}
+
+export struct DeviceRow {
+    id: string,
+    name: string,
+    profile: string,
+    verified: bool,
+}
+
+export struct DiagByte {
+    text: string,
+    changed: bool,
+}
+
+export struct DiagLine {
+    device: string,
+    bytes: [DiagByte],
+}
+
+/// What went wrong, shown inline as a translated title plus Rust's detail.
+export enum SettingsError {
+    none,
+    shortcut,
+    setting,
+    model,
+    profile,
+    autostart,
+}
+
+export global SettingsState {
+    // Texts Rust needs in the user's language.
+    out property <string> default-mic-label: @tr("System default");
+    out property <string> profile-prefix: @tr("Profile");
+    out property <string> new-profile-name: @tr("New profile");
+    out property <[string]> fixed-action-labels: [
+        @tr("Start / stop recording"),
+        @tr("Hold to record"),
+        @tr("Stop and paste"),
+        @tr("Cancel"),
+        @tr("Next profile"),
+        @tr("Nothing"),
+    ];
+
+    in-out property <SettingsError> error: SettingsError.none;
+    in-out property <string> error-detail;
+
+    // General
+    in property <[string]> microphones: [];
+    in-out property <int> microphone-index: 0;
+    in-out property <string> shortcut;
+    in-out property <bool> capturing: false;
+    in-out property <int> activation: 2;
+    in-out property <int> language: 0;
+    in-out property <bool> autostart: false;
+    in-out property <bool> start-hidden: false;
+    in-out property <bool> mute-while-recording: false;
+    in-out property <bool> use-device-microphone: false;
+    callback set-microphone(int);
+    callback capture-shortcut();
+    callback set-activation(int);
+    callback set-language(int);
+    callback set-autostart(bool);
+    callback set-start-hidden(bool);
+    callback set-mute-while-recording(bool);
+    callback set-use-device-microphone(bool);
+
+    // Models
+    in property <[ModelRow]> models: [];
+    callback download-model(string);
+    callback cancel-download(string);
+    callback select-model(string);
+    callback delete-model(string);
+
+    // Text and profiles
+    in property <[ProfileRow]> profiles: [];
+    in-out property <string> editing-id;
+    in-out property <string> edit-name;
+    in-out property <int> edit-language: 1;
+    in-out property <int> edit-punctuation: 0;
+    in-out property <bool> edit-numbers: true;
+    in property <[string]> vocabulary: [];
+    in property <[ReplRow]> replacements: [];
+    callback activate-profile(string);
+    callback edit-profile(string);
+    callback new-profile();
+    callback save-profile();
+    callback delete-profile();
+    callback add-vocabulary();
+    callback edit-vocabulary(int, string);
+    callback remove-vocabulary(int);
+    callback add-replacement();
+    callback edit-replacement(int, string, string, bool);
+    callback remove-replacement(int);
+
+    // Dictation devices
+    in property <[DeviceRow]> devices: [];
+    in property <[Chip]> chips: [];
+    in property <[ButtonRow]> button-rows: [];
+    in property <[string]> action-options: [];
+    in-out property <bool> diagnostic: false;
+    in property <[DiagLine]> diag-lines: [];
+    callback set-button-action(string, int);
+    callback set-diagnostic(bool);
+    callback test-led(string);
+    callback clear-diagnostic();
+
+    // Advanced
+    in-out property <int> chunk-target: 30;
+    in-out property <int> chunk-min: 5;
+    in-out property <int> chunk-max: 40;
+    in-out property <int> chunk-pause: 100;
+    in property <int> target-min: 5;
+    in property <int> target-max: 30;
+    in property <int> min-min: 2;
+    in property <int> min-max: 30;
+    in property <int> max-min: 30;
+    in property <int> max-max: 60;
+    in property <int> pause-min: 50;
+    in property <int> pause-max: 1000;
+    in-out property <int> streaming-output: 0;
+    in-out property <int> paste-method: 1;
+    callback set-chunk-target(int);
+    callback set-chunk-min(int);
+    callback set-chunk-max(int);
+    callback set-chunk-pause(int);
+    callback set-streaming-output(int);
+    callback set-paste-method(int);
+}

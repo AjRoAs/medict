@@ -23,6 +23,7 @@ medict-devices = { path = "../medict-devices" }
 slint = { version = "1.19.1", features = ["unstable-winit-030"] }
 raw-window-handle = "0.6"
 anyhow = "1.0.95"
+auto-launch = "0.6.1"
 clap = { version = "4", features = ["derive"] }
 crossbeam-channel = "0.5"
 flexi_logger = "0.32"

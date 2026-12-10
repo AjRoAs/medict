@@ -1,0 +1,35 @@
+import { AboutSlint, Palette } from "std-widgets.slint";
+import { PageTitle, Hint } from "widgets.slint";
+
+export component AboutPage inherits VerticalLayout {
+    in property <string> version;
+    spacing: 8px;
+    PageTitle {
+        text: @tr("About");
+    }
+    Text {
+        text: "medict " + root.version;
+        font-size: 16px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+    Text {
+        text: @tr("Offline dictation to text for doctors and anyone who writes by voice.");
+        wrap: word-wrap;
+        color: Palette.foreground;
+    }
+    Text {
+        text: @tr("Licence: MIT");
+        color: Palette.foreground;
+    }
+    Text {
+        text: @tr("Based on Handy by CJ Pais");
+        color: Palette.foreground;
+    }
+    Hint {
+        text: @tr("The interface is built with Slint, used under its royalty-free licence.");
+    }
+    AboutSlint {
+        height: 180px;
+    }
+}

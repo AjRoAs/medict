@@ -53,6 +53,309 @@ msgstr "Ajustes"
 msgid "Quit"
 msgstr "Salir"
 
-msgid "The settings window is coming soon."
-msgstr "La ventana de ajustes llegará pronto."
 
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Offline dictation to text for doctors and anyone who writes by voice."
+msgstr "Dictado a texto sin conexión para médicos y para cualquiera que escriba con la voz."
+
+msgid "Licence: MIT"
+msgstr "Licencia: MIT"
+
+msgid "Based on Handy by CJ Pais"
+msgstr "Basado en Handy de CJ Pais"
+
+msgid "The interface is built with Slint, used under its royalty-free licence."
+msgstr "La interfaz está hecha con Slint, usado bajo su licencia libre de regalías."
+
+msgid "Advanced"
+msgstr "Avanzado"
+
+msgid "Chunking of long dictations"
+msgstr "Troceado de dictados largos"
+
+msgid "Long audio is cut into pieces before transcription. Changing these values can reduce accuracy; the defaults suit most voices."
+msgstr "El audio largo se corta en trozos antes de transcribirlo. Cambiar estos valores puede reducir la precisión; los valores por defecto sirven para la mayoría de las voces."
+
+msgid "Target length (seconds)"
+msgstr "Duración objetivo (segundos)"
+
+msgid "Minimum length (seconds)"
+msgstr "Duración mínima (segundos)"
+
+msgid "Maximum length (seconds)"
+msgstr "Duración máxima (segundos)"
+
+msgid "Minimum pause to cut (ms)"
+msgstr "Pausa mínima para cortar (ms)"
+
+msgid "Streaming output"
+msgstr "Salida en streaming"
+
+msgid "For streaming models: preview the text first, or type it as it is recognised."
+msgstr "Para modelos de streaming: mostrar el texto antes de pegarlo, o escribirlo según se reconoce."
+
+msgid "Preview, then paste"
+msgstr "Vista previa y luego pegar"
+
+msgid "Progressive (type as you speak)"
+msgstr "Progresiva (escribe mientras hablas)"
+
+msgid "Paste method"
+msgstr "Método de pegado"
+
+msgid "Use the clipboard if a program ignores the simulated keys."
+msgstr "Usa el portapapeles si un programa ignora las teclas simuladas."
+
+msgid "Clipboard"
+msgstr "Portapapeles"
+
+msgid "Reliable (simulated keys)"
+msgstr "Fiable (teclas simuladas)"
+
+msgid "Dictation microphones"
+msgstr "Dictáfonos"
+
+msgid "The Record button starts and stops dictation (like Dragon). Reassign it here if you prefer to hold it down."
+msgstr "El botón Grabar inicia/detiene el dictado (como Dragon). Reasígnalo aquí si prefieres mantener pulsado."
+
+msgid "Connected"
+msgstr "Conectados"
+
+msgid "No dictation microphone is connected."
+msgstr "No hay ningún dictáfono conectado."
+
+msgid "Not verified"
+msgstr "No verificado"
+
+msgid "Live test"
+msgstr "Prueba en vivo"
+
+msgid "Press a button on the microphone: its chip lights up."
+msgstr "Pulsa un botón del dictáfono: su indicador se ilumina."
+
+msgid "LEDs"
+msgstr "LED"
+
+msgid "Off"
+msgstr "Apagado"
+
+msgid "Record"
+msgstr "Grabar"
+
+msgid "Standby"
+msgstr "En espera"
+
+msgid "Insert"
+msgstr "Insertar"
+
+msgid "Button actions"
+msgstr "Acciones de los botones"
+
+msgid "Diagnostic mode"
+msgstr "Modo de diagnóstico"
+
+msgid "Shows the raw reports the microphone sends. Changed bytes are highlighted."
+msgstr "Muestra los informes en bruto que envía el dictáfono. Los bytes que cambian se resaltan."
+
+msgid "Clear"
+msgstr "Borrar"
+
+msgid "General"
+msgstr "General"
+
+msgid "Microphone"
+msgstr "Micrófono"
+
+msgid "Use the dictation microphone when it connects"
+msgstr "Usar el micrófono del dictáfono al conectarlo"
+
+msgid "Shortcut"
+msgstr "Atajo"
+
+msgid "Press the new shortcut..."
+msgstr "Pulsa el nuevo atajo..."
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Activation"
+msgstr "Activación"
+
+msgid "Hold to talk"
+msgstr "Mantener pulsado para hablar"
+
+msgid "Press to start and stop"
+msgstr "Pulsar para iniciar y detener"
+
+msgid "Hold or press (automatic)"
+msgstr "Mantener o pulsar (automático)"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Language the model listens for."
+msgstr "Idioma que escucha el modelo."
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Start at login"
+msgstr "Iniciar con el sistema"
+
+msgid "Start hidden"
+msgstr "Iniciar oculto"
+
+msgid "Do not open this window at launch."
+msgstr "No abrir esta ventana al iniciar."
+
+msgid "Mute other sound while recording"
+msgstr "Silenciar el resto del sonido al grabar"
+
+msgid "Loaded"
+msgstr "Cargado"
+
+msgid "Selected"
+msgstr "Seleccionado"
+
+msgid "{} MB"
+msgstr "{} MB"
+
+msgid "Streaming: yes"
+msgstr "Streaming: sí"
+
+msgid "Streaming: no"
+msgstr "Streaming: no"
+
+msgid "Languages: {}"
+msgstr "Idiomas: {}"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Use this model"
+msgstr "Usar este modelo"
+
+msgid "Delete"
+msgstr "Borrar"
+
+msgid "Delete files?"
+msgstr "¿Borrar archivos?"
+
+msgid "Keep"
+msgstr "Conservar"
+
+msgid "Models"
+msgstr "Modelos"
+
+msgid "Models run on this computer. Streaming models show the text while you speak."
+msgstr "Los modelos se ejecutan en este equipo. Los modelos de streaming muestran el texto mientras hablas."
+
+msgid "System default"
+msgstr "Predeterminado del sistema"
+
+msgid "New profile"
+msgstr "Perfil nuevo"
+
+msgid "Start / stop recording"
+msgstr "Iniciar / detener grabación"
+
+msgid "Hold to record"
+msgstr "Mantener para grabar"
+
+msgid "Stop and paste"
+msgstr "Detener y pegar"
+
+msgid "Next profile"
+msgstr "Perfil siguiente"
+
+msgid "Nothing"
+msgstr "Nada"
+
+msgid "Active"
+msgstr "Activo"
+
+msgid "Make active"
+msgstr "Activar"
+
+msgid "Text and profiles"
+msgstr "Texto y perfiles"
+
+msgid "A profile sets the language, punctuation, vocabulary and replacements applied to each dictation."
+msgstr "Un perfil define el idioma, la puntuación, el vocabulario y los reemplazos que se aplican a cada dictado."
+
+msgid "Edit profile"
+msgstr "Editar perfil"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Profile language"
+msgstr "Idioma del perfil"
+
+msgid "Punctuation"
+msgstr "Puntuación"
+
+msgid "Dictated"
+msgstr "Dictada"
+
+msgid "Hybrid"
+msgstr "Híbrida"
+
+msgid "Numbers as digits"
+msgstr "Números en cifras"
+
+msgid "Vocabulary"
+msgstr "Vocabulario"
+
+msgid "Words and names the model should spell correctly."
+msgstr "Palabras y nombres que el modelo debe escribir bien."
+
+msgid "Add word"
+msgstr "Añadir palabra"
+
+msgid "Replacements"
+msgstr "Reemplazos"
+
+msgid "Text that is swapped after transcription."
+msgstr "Texto que se sustituye después de transcribir."
+
+msgid "From"
+msgstr "Desde"
+
+msgid "To"
+msgstr "Hacia"
+
+msgid "Match case"
+msgstr "Mayúsculas"
+
+msgid "Add replacement"
+msgstr "Añadir reemplazo"
+
+msgid "Delete profile"
+msgstr "Borrar perfil"
+
+msgid "Save profile"
+msgstr "Guardar perfil"
+
+msgid "The shortcut could not be changed"
+msgstr "No se pudo cambiar el atajo"
+
+msgid "The setting could not be saved"
+msgstr "No se pudo guardar el ajuste"
+
+msgid "The model action failed"
+msgstr "Falló la acción del modelo"
+
+msgid "The profile could not be saved"
+msgstr "No se pudo guardar el perfil"
+
+msgid "Start at login could not be changed"
+msgstr "No se pudo cambiar el inicio con el sistema"
+
+msgid "Dismiss"
+msgstr "Cerrar"

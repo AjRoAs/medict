@@ -1,0 +1,1001 @@
+//! The settings window's behaviour: fills the pages from `Core` and the
+//! device monitor, and turns their callbacks into core calls.
+//!
+//! Threading: Slint callbacks run on the UI thread and never call anything
+//! that can block. They queue a job on one ordered worker thread (so quick
+//! edits apply in the order made), which calls `Core`; results and errors
+//! come back through `slint::invoke_from_event_loop`. Waiting for a shortcut
+//! (up to 10 s) has its own thread so it can't hold up the worker.
+//!
+//! Settings are edited field by field: each control's closure changes only
+//! its own field, so concurrent changes (a dictation device switching the
+//! microphone, say) are never overwritten.
+
+use crate::settings_bridge::{self as bridge, ChunkField, SettingsData};
+use crate::{
+    Chip, DeviceRow, DiagByte, DiagLine, ModelRow, ProfileRow, ReplRow, SettingsError,
+    SettingsState, SettingsWindow,
+};
+use log::{debug, warn};
+use medict_core::{ButtonAction, Core, CoreEvent, Profile, Replacement};
+use medict_devices::{DeviceEvent, DeviceMonitor, Led};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, Weak};
+
+/// How many raw reports the diagnostic list keeps.
+const DIAGNOSTIC_LINES: usize = 50;
+
+/// Names of the buttons shown as chips before any press is seen.
+const CHIPS: [&str; 12] = [
+    "Record",
+    "Stop",
+    "Play",
+    "Rewind",
+    "FastForward",
+    "EndOfLetter",
+    "Insert",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "Trigger",
+];
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// What the rest of the app holds. Cheap to clone, usable from any thread.
+pub type Handle = Arc<Ctl>;
+
+pub struct Ctl {
+    core: Weak<Core>,
+    monitor: Weak<DeviceMonitor>,
+    diagnostic: Arc<AtomicBool>,
+    ui: slint::Weak<SettingsWindow>,
+    jobs: Mutex<Sender<Job>>,
+    /// Last download fraction (0..1) per model.
+    progress: Mutex<HashMap<String, f32>>,
+    /// Last raw report per device, to mark the bytes that changed.
+    last_report: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+/// State that only the UI thread touches.
+struct Ui {
+    vocab: Rc<VecModel<SharedString>>,
+    repl: Rc<VecModel<ReplRow>>,
+    models: Rc<VecModel<ModelRow>>,
+    profile_rows: Rc<VecModel<ProfileRow>>,
+    devices: Rc<VecModel<DeviceRow>>,
+    chips: Rc<VecModel<Chip>>,
+    button_rows: Rc<VecModel<crate::ButtonRow>>,
+    diag: Rc<VecModel<DiagLine>>,
+    microphones: Rc<VecModel<SharedString>>,
+    action_options: Rc<VecModel<SharedString>>,
+    /// The profile being edited (a copy; saved with the Save button).
+    draft: RefCell<Profile>,
+    /// The draft is a new profile that has not been saved yet.
+    new_draft: RefCell<bool>,
+    profiles: RefCell<Vec<Profile>>,
+    mic_names: RefCell<Vec<String>>,
+    mic_chosen: RefCell<String>,
+    actions: RefCell<Vec<ButtonAction>>,
+}
+
+thread_local! {
+    static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
+}
+
+fn with_ui<R>(f: impl FnOnce(&Ui) -> R) -> Option<R> {
+    UI.with(|u| u.borrow().as_ref().map(f))
+}
+
+fn model<T: Clone + 'static>(m: &Rc<VecModel<T>>) -> ModelRc<T> {
+    ModelRc::from(Rc::clone(m))
+}
+
+/// Sets up the window: models, callbacks and the first fill. Call on the UI
+/// thread, after `Core::start` and `DeviceMonitor::start`.
+pub fn install(
+    window: &SettingsWindow,
+    core: Weak<Core>,
+    monitor: Weak<DeviceMonitor>,
+    diagnostic: Arc<AtomicBool>,
+) -> Handle {
+    let (tx, rx) = mpsc::channel::<Job>();
+    std::thread::Builder::new()
+        .name("settings-worker".into())
+        .spawn(move || {
+            for job in rx {
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+                    warn!("A settings job panicked");
+                }
+            }
+        })
+        .expect("spawning the settings worker");
+
+    let ctl = Arc::new(Ctl {
+        core,
+        monitor,
+        diagnostic,
+        ui: window.as_weak(),
+        jobs: Mutex::new(tx),
+        progress: Mutex::new(HashMap::new()),
+        last_report: Mutex::new(HashMap::new()),
+    });
+
+    let ui = Ui {
+        vocab: Rc::new(VecModel::default()),
+        repl: Rc::new(VecModel::default()),
+        models: Rc::new(VecModel::default()),
+        profile_rows: Rc::new(VecModel::default()),
+        devices: Rc::new(VecModel::default()),
+        chips: Rc::new(VecModel::from(
+            CHIPS
+                .iter()
+                .map(|n| Chip {
+                    name: (*n).into(),
+                    down: false,
+                })
+                .collect::<Vec<_>>(),
+        )),
+        button_rows: Rc::new(VecModel::default()),
+        diag: Rc::new(VecModel::default()),
+        microphones: Rc::new(VecModel::default()),
+        action_options: Rc::new(VecModel::default()),
+        draft: RefCell::new(Profile::general()),
+        new_draft: RefCell::new(false),
+        profiles: RefCell::new(Vec::new()),
+        mic_names: RefCell::new(Vec::new()),
+        mic_chosen: RefCell::new(String::new()),
+        actions: RefCell::new(Vec::new()),
+    };
+    let state = window.global::<SettingsState>();
+    state.set_vocabulary(model(&ui.vocab));
+    state.set_replacements(model(&ui.repl));
+    state.set_models(model(&ui.models));
+    state.set_profiles(model(&ui.profile_rows));
+    state.set_devices(model(&ui.devices));
+    state.set_chips(model(&ui.chips));
+    state.set_button_rows(model(&ui.button_rows));
+    state.set_diag_lines(model(&ui.diag));
+    state.set_microphones(model(&ui.microphones));
+    state.set_action_options(model(&ui.action_options));
+    window.set_version(env!("CARGO_PKG_VERSION").into());
+    UI.with(|u| *u.borrow_mut() = Some(ui));
+
+    connect_general(&ctl, &state);
+    connect_models(&ctl, &state);
+    connect_profiles(&ctl, &state);
+    connect_devices(&ctl, &state);
+    connect_advanced(&ctl, &state);
+
+    ctl.refresh_all();
+    ctl
+}
+
+/// The window is about to be shown: re-read what only the OS knows
+/// (microphones, start at login) and everything else too.
+pub fn on_show(ctl: &Handle) {
+    ctl.refresh_all();
+    let ctl = Arc::clone(ctl);
+    ctl.clone().job(move |c| {
+        c.push_microphones();
+        c.sync_autostart();
+    });
+}
+
+impl Ctl {
+    fn job(self: &Arc<Self>, f: impl FnOnce(&Arc<Ctl>) + Send + 'static) {
+        let me = Arc::clone(self);
+        let tx = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if tx.send(Box::new(move || f(&me))).is_err() {
+            warn!("The settings worker is gone");
+        }
+    }
+
+    fn core(&self) -> Option<Arc<Core>> {
+        self.core.upgrade()
+    }
+
+    /// Runs `f` on the UI thread with the window.
+    fn on_ui(&self, f: impl FnOnce(&SettingsWindow) + Send + 'static) {
+        let _ = self.ui.upgrade_in_event_loop(move |w| f(&w));
+    }
+
+    fn fail(&self, kind: SettingsError, err: &anyhow::Error) {
+        warn!("Settings action failed ({kind:?}): {err:#}");
+        let detail = format!("{err:#}");
+        self.on_ui(move |w| {
+            let s = w.global::<SettingsState>();
+            s.set_error(kind);
+            s.set_error_detail(detail.into());
+        });
+    }
+
+    /// A failed save: show the error and put the controls back.
+    fn fail_setting(self: &Arc<Self>, kind: SettingsError, err: &anyhow::Error) {
+        self.fail(kind, err);
+        self.push_settings();
+    }
+
+    /// Changes one settings field on the worker.
+    fn change(self: &Arc<Self>, f: impl FnOnce(&mut medict_core::Settings) + Send + 'static) {
+        self.job(move |c| {
+            let Some(core) = c.core() else { return };
+            if let Err(e) = core.update_settings(f) {
+                c.fail_setting(SettingsError::Setting, &e);
+            }
+        });
+    }
+
+    pub fn refresh_all(self: &Arc<Self>) {
+        self.push_settings();
+        self.push_profiles();
+        self.push_models();
+        self.push_devices();
+    }
+
+    // Events from the app's wiring threads.
+
+    pub fn core_event(self: &Arc<Self>, event: &CoreEvent) {
+        match event {
+            CoreEvent::SettingsChanged => {
+                self.push_settings();
+                self.push_profiles();
+                self.push_models();
+            }
+            CoreEvent::ProfilesChanged => {
+                self.push_profiles();
+                self.push_settings();
+            }
+            CoreEvent::ModelsChanged => self.push_models(),
+            CoreEvent::DownloadProgress { model, done, total } => {
+                let fraction = bridge::download_fraction(*done, *total);
+                let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+                let previous = progress.insert(model.clone(), fraction);
+                drop(progress);
+                if previous.is_some_and(|p| (fraction - p).abs() < 0.005 && fraction < 1.0) {
+                    return;
+                }
+                let model = model.clone();
+                self.on_ui(move |_| {
+                    with_ui(|ui| {
+                        for i in 0..ui.models.row_count() {
+                            if let Some(mut row) = ui.models.row_data(i) {
+                                if row.id == model.as_str() {
+                                    row.progress = fraction;
+                                    row.downloading = true;
+                                    ui.models.set_row_data(i, row);
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub fn device_event(self: &Arc<Self>, event: &DeviceEvent) {
+        match event {
+            DeviceEvent::Connected(info) => {
+                let row = device_row(info);
+                self.on_ui(move |_| {
+                    with_ui(|ui| {
+                        remove_device(ui, &row.id);
+                        ui.devices.push(row);
+                    });
+                });
+            }
+            DeviceEvent::Disconnected(id) => {
+                let id = id.clone();
+                self.on_ui(move |_| {
+                    with_ui(|ui| remove_device(ui, &id));
+                });
+            }
+            DeviceEvent::Button {
+                button, pressed, ..
+            } => {
+                let (name, down) = (button.to_string(), *pressed);
+                self.on_ui(move |_| {
+                    with_ui(|ui| light_chip(ui, &name, down));
+                });
+            }
+            DeviceEvent::RawReport { device, bytes } => {
+                let previous = self
+                    .last_report
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(device.clone(), bytes.clone());
+                let cells = bridge::diagnostic_bytes(previous.as_deref(), bytes);
+                let device = device.clone();
+                self.on_ui(move |_| {
+                    with_ui(|ui| {
+                        let bytes: Vec<DiagByte> = cells
+                            .into_iter()
+                            .map(|(text, changed)| DiagByte {
+                                text: text.into(),
+                                changed,
+                            })
+                            .collect();
+                        ui.diag.push(DiagLine {
+                            device: device.into(),
+                            bytes: ModelRc::new(VecModel::from(bytes)),
+                        });
+                        while ui.diag.row_count() > DIAGNOSTIC_LINES {
+                            ui.diag.remove(0);
+                        }
+                    });
+                });
+            }
+        }
+    }
+
+    // Pushing state to the pages (any thread).
+
+    fn push_settings(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        let settings = core.settings();
+        let profiles = core.profiles();
+        drop(core);
+        let ids: Vec<String> = profiles.iter().map(|p| p.id.clone()).collect();
+        let names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
+        let options = bridge::action_options(&ids);
+        let rows: Vec<(String, i32)> = bridge::button_names(&settings.button_map)
+            .into_iter()
+            .map(|n| {
+                let i = bridge::action_index(settings.button_map.get(&n), &options);
+                (n, i)
+            })
+            .collect();
+        let data = SettingsData::from_settings(&settings);
+        let bounds = bridge::chunk_bounds(&settings.chunking);
+        self.on_ui(move |w| {
+            let s = w.global::<SettingsState>();
+            s.set_shortcut(data.shortcut.as_str().into());
+            s.set_activation(data.activation);
+            s.set_language(bridge::language_index(&data.language));
+            s.set_start_hidden(data.start_hidden);
+            s.set_mute_while_recording(data.mute_while_recording);
+            s.set_use_device_microphone(data.use_device_microphone);
+            // Start at login: the OS is the truth, see `sync_autostart`.
+            if data.autostart != s.get_autostart() && !s.get_capturing() {
+                s.set_autostart(data.autostart);
+            }
+            s.set_streaming_output(data.streaming_output);
+            s.set_paste_method(data.paste_method);
+            s.set_chunk_target(data.chunking.target_secs.round() as i32);
+            s.set_chunk_min(data.chunking.min_secs.round() as i32);
+            s.set_chunk_max(data.chunking.max_secs.round() as i32);
+            s.set_chunk_pause(data.chunking.min_pause_ms as i32);
+            s.set_target_min(bounds.target.0);
+            s.set_target_max(bounds.target.1);
+            s.set_min_min(bounds.min.0);
+            s.set_min_max(bounds.min.1);
+            s.set_max_min(bounds.max.0);
+            s.set_max_max(bounds.max.1);
+            s.set_pause_min(bounds.pause.0);
+            s.set_pause_max(bounds.pause.1);
+
+            let fixed: Vec<String> = s
+                .get_fixed_action_labels()
+                .iter()
+                .map(|l| l.to_string())
+                .collect();
+            let labels = bridge::action_labels(&fixed, s.get_profile_prefix().as_str(), &names);
+            with_ui(|ui| {
+                *ui.mic_chosen.borrow_mut() = data.microphone.clone();
+                let mic_names = ui.mic_names.borrow();
+                s.set_microphone_index(bridge::microphone_index(&mic_names, &data.microphone));
+                *ui.actions.borrow_mut() = options;
+                ui.action_options.set_vec(
+                    labels
+                        .into_iter()
+                        .map(SharedString::from)
+                        .collect::<Vec<_>>(),
+                );
+                ui.button_rows.set_vec(
+                    rows.into_iter()
+                        .map(|(name, action)| crate::ButtonRow {
+                            name: name.into(),
+                            action,
+                        })
+                        .collect::<Vec<_>>(),
+                );
+            });
+        });
+    }
+
+    fn push_microphones(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        let mut names: Vec<String> = core.audio_devices().into_iter().map(|d| d.name).collect();
+        drop(core);
+        names.dedup();
+        self.on_ui(move |w| {
+            let s = w.global::<SettingsState>();
+            with_ui(|ui| {
+                let chosen = ui.mic_chosen.borrow().clone();
+                let mut shown = vec![s.get_default_mic_label()];
+                shown.extend(names.iter().map(|n| SharedString::from(n.as_str())));
+                // A saved microphone that is unplugged still shows.
+                if !chosen.is_empty() && !names.contains(&chosen) {
+                    shown.push(SharedString::from(chosen.as_str()));
+                }
+                s.set_microphone_index(bridge::microphone_index(&names, &chosen));
+                *ui.mic_names.borrow_mut() = names;
+                ui.microphones.set_vec(shown);
+            });
+        });
+    }
+
+    /// Reads the real start-at-login state and shows it (and stores it).
+    fn sync_autostart(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        match autostart().and_then(|a| a.is_enabled().map_err(Into::into)) {
+            Ok(enabled) => {
+                self.on_ui(move |w| w.global::<SettingsState>().set_autostart(enabled));
+                if core.settings().autostart != enabled {
+                    if let Err(e) = core.update_settings(|s| s.autostart = enabled) {
+                        warn!("Storing the start-at-login state: {e:#}");
+                    }
+                }
+            }
+            Err(e) => debug!("Start at login state unavailable: {e:#}"),
+        }
+    }
+
+    fn push_models(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        let models = core.models();
+        let selected = core.settings().model;
+        let loaded = core.loaded_model();
+        drop(core);
+        let progress = {
+            let mut p = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+            p.retain(|id, _| models.iter().any(|m| &m.id == id && m.is_downloading));
+            p.clone()
+        };
+        let rows = bridge::model_rows(&models, selected.as_deref(), loaded.as_deref(), &progress);
+        self.on_ui(move |_| {
+            with_ui(|ui| {
+                ui.models.set_vec(
+                    rows.into_iter()
+                        .map(|r| ModelRow {
+                            id: r.id.into(),
+                            name: r.name.into(),
+                            description: r.description.into(),
+                            size_mb: r.size_mb,
+                            streaming: r.streaming,
+                            languages: r.languages.into(),
+                            downloaded: r.downloaded,
+                            downloading: r.downloading,
+                            selected: r.selected,
+                            loaded: r.loaded,
+                            progress: r.progress,
+                        })
+                        .collect::<Vec<_>>(),
+                );
+            });
+        });
+    }
+
+    fn push_profiles(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        let profiles = core.profiles();
+        let active = core.active_profile().id;
+        drop(core);
+        self.on_ui(move |w| {
+            with_ui(|ui| {
+                ui.profile_rows.set_vec(
+                    profiles
+                        .iter()
+                        .map(|p| ProfileRow {
+                            id: p.id.as_str().into(),
+                            name: p.name.as_str().into(),
+                            active: p.id == active,
+                        })
+                        .collect::<Vec<_>>(),
+                );
+                let editing = w.global::<SettingsState>().get_editing_id().to_string();
+                let keep = *ui.new_draft.borrow() || profiles.iter().any(|p| p.id == editing);
+                if !keep {
+                    if let Some(p) = bridge::editable_profile(&profiles, &active) {
+                        load_draft(w, ui, p.clone());
+                    }
+                }
+                *ui.profiles.borrow_mut() = profiles;
+            });
+        });
+    }
+
+    fn push_devices(self: &Arc<Self>) {
+        let Some(monitor) = self.monitor.upgrade() else {
+            return;
+        };
+        let rows: Vec<DeviceRow> = monitor.connected().iter().map(device_row).collect();
+        self.on_ui(move |_| {
+            with_ui(|ui| ui.devices.set_vec(rows));
+        });
+    }
+}
+
+fn device_row(info: &medict_devices::DeviceInfo) -> DeviceRow {
+    DeviceRow {
+        id: info.id.as_str().into(),
+        name: info.name.as_str().into(),
+        profile: info.profile.as_str().into(),
+        verified: info.verified,
+    }
+}
+
+fn remove_device(ui: &Ui, id: &str) {
+    let mut i = 0;
+    while i < ui.devices.row_count() {
+        if ui.devices.row_data(i).is_some_and(|d| d.id == id) {
+            ui.devices.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn light_chip(ui: &Ui, name: &str, down: bool) {
+    for i in 0..ui.chips.row_count() {
+        if let Some(mut chip) = ui.chips.row_data(i) {
+            if chip.name == name {
+                chip.down = down;
+                ui.chips.set_row_data(i, chip);
+                return;
+            }
+        }
+    }
+    // A button no chip was made for (`Other(n)`).
+    ui.chips.push(Chip {
+        name: name.into(),
+        down,
+    });
+}
+
+/// Shows `p` in the editor.
+fn load_draft(w: &SettingsWindow, ui: &Ui, p: Profile) {
+    let s = w.global::<SettingsState>();
+    s.set_editing_id(p.id.as_str().into());
+    s.set_edit_name(p.name.as_str().into());
+    s.set_edit_language(bridge::language_index(&p.language));
+    s.set_edit_punctuation(bridge::punctuation_index(p.punctuation));
+    s.set_edit_numbers(p.numbers);
+    ui.vocab.set_vec(
+        p.vocabulary
+            .iter()
+            .map(|v| SharedString::from(v.as_str()))
+            .collect::<Vec<_>>(),
+    );
+    ui.repl.set_vec(
+        p.replacements
+            .iter()
+            .map(|r| ReplRow {
+                from: r.from.as_str().into(),
+                to: r.to.as_str().into(),
+                case_sensitive: r.case_sensitive,
+            })
+            .collect::<Vec<_>>(),
+    );
+    *ui.new_draft.borrow_mut() = false;
+    *ui.draft.borrow_mut() = p;
+}
+
+/// The autostart entry of this app: "Medict" at the current exe.
+fn autostart() -> anyhow::Result<auto_launch::AutoLaunch> {
+    let exe = std::env::current_exe()?;
+    let path = exe
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("the executable path is not valid text"))?;
+    Ok(auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("Medict")
+        .set_app_path(path)
+        .build()?)
+}
+
+fn begin(state: &SettingsState<'_>) {
+    state.set_error(SettingsError::None);
+    state.set_error_detail("".into());
+}
+
+fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
+    state.on_set_microphone({
+        let ctl = Arc::clone(ctl);
+        move |index| {
+            let names = with_ui(|ui| ui.mic_names.borrow().clone()).unwrap_or_default();
+            let mic = bridge::microphone_from_index(&names, index);
+            with_ui(|ui| *ui.mic_chosen.borrow_mut() = mic.clone().unwrap_or_default());
+            ctl.change(move |s| s.microphone = mic);
+        }
+    });
+    state.on_set_activation({
+        let ctl = Arc::clone(ctl);
+        move |i| ctl.change(move |s| s.activation = bridge::activation_from_index(i))
+    });
+    state.on_set_language({
+        let ctl = Arc::clone(ctl);
+        move |i| {
+            if let Some(code) = bridge::language_from_index(i) {
+                ctl.change(move |s| s.language = code.to_string());
+            }
+        }
+    });
+    state.on_set_start_hidden({
+        let ctl = Arc::clone(ctl);
+        move |v| ctl.change(move |s| s.start_hidden = v)
+    });
+    state.on_set_mute_while_recording({
+        let ctl = Arc::clone(ctl);
+        move |v| ctl.change(move |s| s.mute_while_recording = v)
+    });
+    state.on_set_use_device_microphone({
+        let ctl = Arc::clone(ctl);
+        move |v| ctl.change(move |s| s.use_device_microphone = v)
+    });
+    state.on_set_autostart({
+        let ctl = Arc::clone(ctl);
+        move |enable| {
+            ctl.job(move |c| {
+                let result = autostart().and_then(|a| {
+                    if enable { a.enable() } else { a.disable() }.map_err(Into::into)
+                });
+                match result {
+                    Ok(()) => {
+                        if let Some(core) = c.core() {
+                            if let Err(e) = core.update_settings(|s| s.autostart = enable) {
+                                c.fail_setting(SettingsError::Setting, &e);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        c.fail(SettingsError::Autostart, &e);
+                        c.sync_autostart();
+                    }
+                }
+            });
+        }
+    });
+    state.on_capture_shortcut({
+        let ctl = Arc::clone(ctl);
+        let ui = ctl.ui.clone();
+        move || {
+            if let Some(w) = ui.upgrade() {
+                let s = w.global::<SettingsState>();
+                begin(&s);
+                s.set_capturing(true);
+            }
+            // Its own thread: the capture waits for a key for up to 10 s.
+            let ctl = Arc::clone(&ctl);
+            std::thread::spawn(move || {
+                let outcome = ctl.core().map(|core| {
+                    core.capture_shortcut().and_then(|shortcut| {
+                        core.update_settings(|s| s.shortcut = shortcut)?;
+                        Ok(())
+                    })
+                });
+                if let Some(Err(e)) = &outcome {
+                    ctl.fail(SettingsError::Shortcut, e);
+                }
+                ctl.on_ui(|w| w.global::<SettingsState>().set_capturing(false));
+                ctl.push_settings();
+            });
+        }
+    });
+}
+
+fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
+    let ui = ctl.ui.clone();
+    let reset = move || {
+        if let Some(w) = ui.upgrade() {
+            begin(&w.global::<SettingsState>());
+        }
+    };
+    state.on_download_model({
+        let (ctl, reset) = (Arc::clone(ctl), reset.clone());
+        move |id| {
+            reset();
+            let id = id.to_string();
+            ctl.job(move |c| {
+                if let Some(core) = c.core() {
+                    core.download_model(&id);
+                }
+            });
+        }
+    });
+    state.on_cancel_download({
+        let (ctl, reset) = (Arc::clone(ctl), reset.clone());
+        move |id| {
+            reset();
+            let id = id.to_string();
+            ctl.job(move |c| {
+                if let Some(Err(e)) = c.core().map(|core| core.cancel_download(&id)) {
+                    c.fail(SettingsError::Model, &e);
+                }
+            });
+        }
+    });
+    state.on_select_model({
+        let (ctl, reset) = (Arc::clone(ctl), reset.clone());
+        move |id| {
+            reset();
+            let id = id.to_string();
+            ctl.job(move |c| {
+                if let Some(Err(e)) = c.core().map(|core| core.select_model(&id)) {
+                    c.fail(SettingsError::Model, &e);
+                }
+            });
+        }
+    });
+    state.on_delete_model({
+        let (ctl, reset) = (Arc::clone(ctl), reset);
+        move |id| {
+            reset();
+            let id = id.to_string();
+            ctl.job(move |c| {
+                if let Some(Err(e)) = c.core().map(|core| core.delete_model(&id)) {
+                    c.fail(SettingsError::Model, &e);
+                }
+                c.push_models();
+            });
+        }
+    });
+}
+
+fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
+    state.on_activate_profile({
+        let ctl = Arc::clone(ctl);
+        move |id| {
+            let id = id.to_string();
+            ctl.job(move |c| {
+                if let Some(Err(e)) = c.core().map(|core| core.set_active_profile(&id)) {
+                    c.fail(SettingsError::Profile, &e);
+                }
+            });
+        }
+    });
+    state.on_edit_profile({
+        let ui = ctl.ui.clone();
+        move |id| {
+            let Some(w) = ui.upgrade() else { return };
+            begin(&w.global::<SettingsState>());
+            with_ui(|u| {
+                let found = u
+                    .profiles
+                    .borrow()
+                    .iter()
+                    .find(|p| id == p.id.as_str())
+                    .cloned();
+                if let Some(p) = found {
+                    load_draft(&w, u, p);
+                }
+            });
+        }
+    });
+    state.on_new_profile({
+        let ui = ctl.ui.clone();
+        move || {
+            let Some(w) = ui.upgrade() else { return };
+            let s = w.global::<SettingsState>();
+            begin(&s);
+            let draft = Profile {
+                id: String::new(),
+                name: s.get_new_profile_name().to_string(),
+                language: "es".into(),
+                ..Profile::general()
+            };
+            with_ui(|u| {
+                load_draft(&w, u, draft);
+                *u.new_draft.borrow_mut() = true;
+            });
+        }
+    });
+    state.on_save_profile({
+        let (ctl, ui) = (Arc::clone(ctl), ctl.ui.clone());
+        move || {
+            let Some(w) = ui.upgrade() else { return };
+            let s = w.global::<SettingsState>();
+            begin(&s);
+            let Some((profile, is_new)) = with_ui(|u| {
+                let mut p = u.draft.borrow().clone();
+                let is_new = *u.new_draft.borrow();
+                p.name = s.get_edit_name().trim().to_string();
+                if let Some(code) = bridge::language_from_index(s.get_edit_language()) {
+                    p.language = code.to_string();
+                }
+                p.punctuation = bridge::punctuation_from_index(s.get_edit_punctuation());
+                p.numbers = s.get_edit_numbers();
+                p.vocabulary.retain(|v| !v.trim().is_empty());
+                p.replacements.retain(|r| !r.from.is_empty());
+                if is_new {
+                    let ids: Vec<String> =
+                        u.profiles.borrow().iter().map(|p| p.id.clone()).collect();
+                    p.id = bridge::profile_id_for(&p.name, &ids);
+                }
+                if p.name.is_empty() {
+                    p.name = p.id.clone();
+                }
+                (p, is_new)
+            }) else {
+                return;
+            };
+            ctl.job(move |c| {
+                let id = profile.id.clone();
+                match c.core().map(|core| core.save_profile(profile)) {
+                    Some(Ok(())) if is_new => c.on_ui(move |w| {
+                        with_ui(|u| {
+                            *u.new_draft.borrow_mut() = false;
+                            let found = u.profiles.borrow().iter().find(|p| p.id == id).cloned();
+                            if let Some(p) = found {
+                                load_draft(w, u, p);
+                            }
+                        });
+                    }),
+                    Some(Err(e)) => c.fail(SettingsError::Profile, &e),
+                    _ => {}
+                }
+            });
+        }
+    });
+    state.on_delete_profile({
+        let (ctl, ui) = (Arc::clone(ctl), ctl.ui.clone());
+        move || {
+            let Some(w) = ui.upgrade() else { return };
+            begin(&w.global::<SettingsState>());
+            let (id, is_new) = with_ui(|u| (u.draft.borrow().id.clone(), *u.new_draft.borrow()))
+                .unwrap_or_default();
+            if is_new {
+                // Never saved: drop it and show the active profile again.
+                with_ui(|u| *u.new_draft.borrow_mut() = false);
+                ctl.push_profiles();
+                return;
+            }
+            ctl.job(move |c| {
+                if let Some(Err(e)) = c.core().map(|core| core.delete_profile(&id)) {
+                    c.fail(SettingsError::Profile, &e);
+                }
+            });
+        }
+    });
+
+    state.on_add_vocabulary(|| {
+        with_ui(|u| {
+            u.draft.borrow_mut().vocabulary.push(String::new());
+            u.vocab.push(SharedString::new());
+        });
+    });
+    state.on_edit_vocabulary(|i, text| {
+        with_ui(|u| {
+            if let Some(v) = u.draft.borrow_mut().vocabulary.get_mut(i as usize) {
+                *v = text.to_string();
+            }
+        });
+    });
+    state.on_remove_vocabulary(|i| {
+        with_ui(|u| {
+            let mut d = u.draft.borrow_mut();
+            if (i as usize) < d.vocabulary.len() {
+                d.vocabulary.remove(i as usize);
+                u.vocab.remove(i as usize);
+            }
+        });
+    });
+    state.on_add_replacement(|| {
+        with_ui(|u| {
+            u.draft.borrow_mut().replacements.push(Replacement {
+                from: String::new(),
+                to: String::new(),
+                case_sensitive: false,
+            });
+            u.repl.push(ReplRow {
+                from: SharedString::new(),
+                to: SharedString::new(),
+                case_sensitive: false,
+            });
+        });
+    });
+    state.on_edit_replacement(|i, from, to, case_sensitive| {
+        with_ui(|u| {
+            if let Some(r) = u.draft.borrow_mut().replacements.get_mut(i as usize) {
+                r.from = from.to_string();
+                r.to = to.to_string();
+                r.case_sensitive = case_sensitive;
+            }
+            // The edited field already shows its text; only the model's copy
+            // follows (no row rebuild, so the cursor stays).
+            if let Some(mut row) = u.repl.row_data(i as usize) {
+                row.from = from;
+                row.to = to;
+                row.case_sensitive = case_sensitive;
+                u.repl.set_row_data(i as usize, row);
+            }
+        });
+    });
+    state.on_remove_replacement(|i| {
+        with_ui(|u| {
+            let mut d = u.draft.borrow_mut();
+            if (i as usize) < d.replacements.len() {
+                d.replacements.remove(i as usize);
+                u.repl.remove(i as usize);
+            }
+        });
+    });
+}
+
+fn connect_devices(ctl: &Handle, state: &SettingsState<'_>) {
+    state.on_set_diagnostic({
+        let ctl = Arc::clone(ctl);
+        move |on| {
+            ctl.diagnostic.store(on, Ordering::Relaxed);
+            ctl.last_report
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        }
+    });
+    state.on_clear_diagnostic(|| {
+        with_ui(|u| u.diag.set_vec(Vec::new()));
+    });
+    state.on_test_led({
+        let ctl = Arc::clone(ctl);
+        move |name| {
+            let led = match name.as_str() {
+                "record" => Led::Record,
+                "standby" => Led::Standby,
+                "insert" => Led::Insert,
+                _ => Led::Off,
+            };
+            if let Some(monitor) = ctl.monitor.upgrade() {
+                for device in monitor.connected() {
+                    monitor.set_led(&device.id, led);
+                }
+            }
+        }
+    });
+    state.on_set_button_action({
+        let ctl = Arc::clone(ctl);
+        move |button, index| {
+            let options = with_ui(|u| u.actions.borrow().clone()).unwrap_or_default();
+            let button = button.to_string();
+            ctl.change(move |s| {
+                bridge::set_button_action(&mut s.button_map, &button, &options, index)
+            });
+        }
+    });
+}
+
+fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
+    fn chunk(ctl: &Handle, field: ChunkField, value: i32) {
+        ctl.change(move |s| s.chunking = bridge::set_chunk(s.chunking, field, value));
+    }
+    state.on_set_chunk_target({
+        let ctl = Arc::clone(ctl);
+        move |v| chunk(&ctl, ChunkField::Target, v)
+    });
+    state.on_set_chunk_min({
+        let ctl = Arc::clone(ctl);
+        move |v| chunk(&ctl, ChunkField::Min, v)
+    });
+    state.on_set_chunk_max({
+        let ctl = Arc::clone(ctl);
+        move |v| chunk(&ctl, ChunkField::Max, v)
+    });
+    state.on_set_chunk_pause({
+        let ctl = Arc::clone(ctl);
+        move |v| chunk(&ctl, ChunkField::Pause, v)
+    });
+    state.on_set_streaming_output({
+        let ctl = Arc::clone(ctl);
+        move |i| ctl.change(move |s| s.streaming_output = bridge::streaming_from_index(i))
+    });
+    state.on_set_paste_method({
+        let ctl = Arc::clone(ctl);
+        move |i| ctl.change(move |s| s.paste_method = bridge::paste_from_index(i))
+    });
+}

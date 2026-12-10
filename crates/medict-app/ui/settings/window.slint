@@ -1,0 +1,84 @@
+// The settings window: a sidebar and one page at a time (spec §6.3).
+
+import { Palette, ScrollView } from "std-widgets.slint";
+import { SettingsState } from "state.slint";
+import { ErrorBar } from "widgets.slint";
+import { GeneralPage } from "general.slint";
+import { ModelsPage } from "models.slint";
+import { TextPage } from "text.slint";
+import { DevicesPage } from "devices.slint";
+import { AdvancedPage } from "advanced.slint";
+import { AboutPage } from "about.slint";
+
+export { SettingsState, SettingsError } from "state.slint";
+
+export component SettingsWindow inherits Window {
+    title: "medict";
+    icon: @image-url("../../assets/icon.png");
+    preferred-width: 900px;
+    preferred-height: 640px;
+    min-width: 700px;
+    min-height: 480px;
+    background: Palette.background;
+
+    in property <string> version;
+    in-out property <int> page: 0;
+
+    HorizontalLayout {
+        Rectangle {
+            width: 190px;
+            background: Palette.alternate-background;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 4px;
+                alignment: start;
+                for name[i] in [
+                    @tr("General"),
+                    @tr("Models"),
+                    @tr("Text and profiles"),
+                    @tr("Dictation microphones"),
+                    @tr("Advanced"),
+                    @tr("About"),
+                ]: Rectangle {
+                    height: 38px;
+                    border-radius: 6px;
+                    background: root.page == i ? Palette.accent-background.with-alpha(0.2) : transparent;
+                    TouchArea {
+                        clicked => {
+                            root.page = i;
+                        }
+                    }
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: name;
+                        overflow: elide;
+                        color: Palette.foreground;
+                        font-weight: root.page == i ? 700 : 400;
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            ErrorBar { }
+            ScrollView {
+                VerticalLayout {
+                    padding-right: 16px;
+                    padding-bottom: 16px;
+                    alignment: start;
+                    if root.page == 0: GeneralPage { }
+                    if root.page == 1: ModelsPage { }
+                    if root.page == 2: TextPage { }
+                    if root.page == 3: DevicesPage { }
+                    if root.page == 4: AdvancedPage { }
+                    if root.page == 5: AboutPage {
+                        version: root.version;
+                    }
+                }
+            }
+        }
+    }
+}
