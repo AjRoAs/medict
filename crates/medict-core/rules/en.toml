@@ -1,0 +1,224 @@
+lang = "en"
+decimal_separator = "."
+
+[[commands]]
+phrase = "comma"
+output = ","
+hybrid = false
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "period"
+output = "."
+hybrid = false
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "full stop"
+output = "."
+hybrid = false
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "new line"
+output = "\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "new paragraph"
+output = "\n\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "colon"
+output = ":"
+hybrid = false
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "semicolon"
+output = ";"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "open parenthesis"
+output = "("
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "close parenthesis"
+output = ")"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "question mark"
+output = "?"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "exclamation mark"
+output = "!"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "exclamation point"
+output = "!"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "dash"
+output = "-"
+hybrid = false
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "hyphen"
+output = "-"
+hybrid = false
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "open quote"
+output = "\""
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "close quote"
+output = "\""
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[numbers]
+decimal = "point"
+ratio = "over"
+hundred_multiplier = "hundred"
+indefinite = ["one"]
+
+[numbers.words]
+"zero" = 0
+"one" = 1
+"two" = 2
+"three" = 3
+"four" = 4
+"five" = 5
+"six" = 6
+"seven" = 7
+"eight" = 8
+"nine" = 9
+"ten" = 10
+"eleven" = 11
+"twelve" = 12
+"thirteen" = 13
+"fourteen" = 14
+"fifteen" = 15
+"sixteen" = 16
+"seventeen" = 17
+"eighteen" = 18
+"nineteen" = 19
+"twenty" = 20
+"thirty" = 30
+"forty" = 40
+"fifty" = 50
+"sixty" = 60
+"seventy" = 70
+"eighty" = 80
+"ninety" = 90
+"thousand" = 1000
+
+[[units]]
+phrases = ["milligrams", "milligram"]
+symbol = "mg"
+
+[[units]]
+phrases = ["grams", "gram"]
+symbol = "g"
+
+[[units]]
+phrases = ["micrograms", "microgram"]
+symbol = "mcg"
+
+[[units]]
+phrases = ["milliliters", "milliliter", "millilitres", "millilitre"]
+symbol = "ml"
+
+[[units]]
+phrases = ["liters", "liter", "litres", "litre"]
+symbol = "l"
+
+[[units]]
+phrases = ["kilograms", "kilogram", "kilos", "kilo"]
+symbol = "kg"
+
+[[units]]
+phrases = ["centimeters", "centimeter"]
+symbol = "cm"
+
+[[units]]
+phrases = ["millimeters", "millimeter"]
+symbol = "mm"
+
+[[units]]
+phrases = ["millimeters of mercury"]
+symbol = "mmHg"
+
+[[units]]
+phrases = ["beats per minute", "beat per minute"]
+symbol = "bpm"
+
+[[units]]
+phrases = ["breaths per minute", "breath per minute"]
+symbol = "rpm"
+
+[[units]]
+phrases = ["international units", "international unit"]
+symbol = "IU"
+
+[[units]]
+phrases = ["percent"]
+symbol = "%"
+
+[[units]]
+phrases = ["degrees", "degrees celsius", "degrees centigrade", "degree celsius"]
+symbol = "°C"
+

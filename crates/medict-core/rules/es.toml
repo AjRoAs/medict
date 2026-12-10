@@ -1,0 +1,268 @@
+lang = "es"
+decimal_separator = ","
+
+[[commands]]
+phrase = "coma"
+output = ","
+hybrid = false
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "punto"
+output = "."
+hybrid = false
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "punto y seguido"
+output = "."
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "punto y aparte"
+output = ".\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "nueva línea"
+output = "\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "nuevo párrafo"
+output = "\n\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "dos puntos"
+output = ":"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "punto y coma"
+output = ";"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "abrir paréntesis"
+output = "("
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "cerrar paréntesis"
+output = ")"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "abrir interrogación"
+output = "¿"
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "cerrar interrogación"
+output = "?"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "abrir exclamación"
+output = "¡"
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "cerrar exclamación"
+output = "!"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "guion"
+output = "-"
+hybrid = false
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "abrir comillas"
+output = "\""
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "cerrar comillas"
+output = "\""
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[numbers]
+decimal = "coma"
+ratio = "sobre"
+conjunction = "y"
+indefinite = ["un", "una", "uno"]
+
+[numbers.words]
+"cero" = 0
+"uno" = 1
+"un" = 1
+"una" = 1
+"dos" = 2
+"tres" = 3
+"cuatro" = 4
+"cinco" = 5
+"seis" = 6
+"siete" = 7
+"ocho" = 8
+"nueve" = 9
+"diez" = 10
+"once" = 11
+"doce" = 12
+"trece" = 13
+"catorce" = 14
+"quince" = 15
+"dieciséis" = 16
+"dieciseis" = 16
+"diecisiete" = 17
+"dieciocho" = 18
+"diecinueve" = 19
+"veinte" = 20
+"veintiuno" = 21
+"veintiún" = 21
+"veintiun" = 21
+"veintiuna" = 21
+"veintidós" = 22
+"veintidos" = 22
+"veintitrés" = 23
+"veintitres" = 23
+"veinticuatro" = 24
+"veinticinco" = 25
+"veintiséis" = 26
+"veintiseis" = 26
+"veintisiete" = 27
+"veintiocho" = 28
+"veintinueve" = 29
+"treinta" = 30
+"cuarenta" = 40
+"cincuenta" = 50
+"sesenta" = 60
+"setenta" = 70
+"ochenta" = 80
+"noventa" = 90
+"cien" = 100
+"ciento" = 100
+"doscientos" = 200
+"doscientas" = 200
+"trescientos" = 300
+"trescientas" = 300
+"cuatrocientos" = 400
+"cuatrocientas" = 400
+"quinientos" = 500
+"quinientas" = 500
+"seiscientos" = 600
+"seiscientas" = 600
+"setecientos" = 700
+"setecientas" = 700
+"ochocientos" = 800
+"ochocientas" = 800
+"novecientos" = 900
+"novecientas" = 900
+"mil" = 1000
+
+[[units]]
+phrases = ["miligramos", "miligramo"]
+symbol = "mg"
+
+[[units]]
+phrases = ["gramos", "gramo"]
+symbol = "g"
+
+[[units]]
+phrases = ["microgramos", "microgramo"]
+symbol = "mcg"
+
+[[units]]
+phrases = ["mililitros", "mililitro"]
+symbol = "ml"
+
+[[units]]
+phrases = ["litros", "litro"]
+symbol = "l"
+
+[[units]]
+phrases = ["kilogramos", "kilogramo", "kilos", "kilo"]
+symbol = "kg"
+
+[[units]]
+phrases = ["centímetros", "centímetro"]
+symbol = "cm"
+
+[[units]]
+phrases = ["milímetros", "milímetro"]
+symbol = "mm"
+
+[[units]]
+phrases = ["milímetros de mercurio"]
+symbol = "mmHg"
+
+[[units]]
+phrases = ["latidos por minuto", "latido por minuto"]
+symbol = "lpm"
+
+[[units]]
+phrases = ["respiraciones por minuto", "respiración por minuto"]
+symbol = "rpm"
+
+[[units]]
+phrases = ["unidades internacionales", "unidad internacional"]
+symbol = "UI"
+
+[[units]]
+phrases = ["por ciento"]
+symbol = "%"
+
+[[units]]
+phrases = ["grados", "grados centígrados", "grados celsius", "grado"]
+symbol = "°C"
+

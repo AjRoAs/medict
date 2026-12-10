@@ -5,6 +5,7 @@ pub mod events;
 pub mod host;
 pub mod profiles;
 pub mod settings;
+pub mod text;
 
 pub use events::{CoreEvent, DictationState, Notice, NoticeCode, NoticeLevel};
 pub use host::{Host, Paths};
