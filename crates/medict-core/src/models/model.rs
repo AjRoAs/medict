@@ -1139,18 +1139,16 @@ impl ModelManager {
                 .host
                 .paths()
                 .resources_dir
-                .join(format!("resources/models/{}", filename));
+                .join(format!("models/{}", filename));
 
-            {
-                if bundled_path.exists() {
-                    let user_path = self.models_dir.join(filename);
+            if bundled_path.exists() {
+                let user_path = self.models_dir.join(filename);
 
-                    // Only copy if user doesn't already have the model
-                    if !user_path.exists() {
-                        info!("Migrating bundled model {} to user directory", filename);
-                        fs::copy(&bundled_path, &user_path)?;
-                        info!("Successfully migrated {}", filename);
-                    }
+                // Only copy if user doesn't already have the model
+                if !user_path.exists() {
+                    info!("Migrating bundled model {} to user directory", filename);
+                    fs::copy(&bundled_path, &user_path)?;
+                    info!("Successfully migrated {}", filename);
                 }
             }
         }

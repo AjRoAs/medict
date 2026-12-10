@@ -3506,7 +3506,9 @@ dependencies = [
  "anyhow",
  "crossbeam-channel",
  "directories",
+ "earshot",
  "futures-util",
+ "handy-recorder",
  "hf-hub",
  "hound",
  "libc",
@@ -3515,6 +3517,7 @@ dependencies = [
  "once_cell",
  "regex",
  "reqwest 0.12.28",
+ "rustfft",
  "serde",
  "serde_json",
  "sha2",
@@ -3523,6 +3526,7 @@ dependencies = [
  "tokio",
  "toml 0.8.2",
  "transcribe-cpp",
+ "windows 0.61.3",
 ]
 
 [[package]]

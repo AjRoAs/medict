@@ -31,6 +31,10 @@ reqwest = { version = "0.12", features = ["json", "stream", "gzip", "brotli", "d
 futures-util = "0.3"
 sha2 = "0.10"
 hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downloads", features = ["tokio"] }
+hound = "3.5.1"
+earshot = "1.2.2"
+rustfft = "6.4.0"
+handy-recorder = "0.1.2"
 # CPU-only baseline (what `--no-default-features` builds).
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["serde"] }
 
@@ -45,7 +49,16 @@ transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dyn
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"], optional = true }
 
+# System output mute while recording (the Windows endpoint-volume COM API).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61.3", features = [
+  "Win32_Foundation",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+] }
+
 [dev-dependencies]
-hound = "3.5.1"
 tempfile = "3"
 tokio = { version = "1.43.0", features = ["macros", "net", "io-util", "sync", "time", "rt-multi-thread"] }

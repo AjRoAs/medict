@@ -1,6 +1,7 @@
 //! Medict dictation core. UI-agnostic: talks to the outside through `Host`
 //! (events out) and never depends on a windowing toolkit.
 
+pub mod audio;
 pub mod engine;
 pub mod events;
 pub mod host;
