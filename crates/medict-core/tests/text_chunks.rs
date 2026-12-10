@@ -91,3 +91,60 @@ fn push_emits_stable_text_early() {
     let rest = format!("{first}{}{}", sp.push("fiebre"), sp.finish());
     assert_eq!(rest, "Paciente estable, sin fiebre");
 }
+
+fn assert_all_splits(p: &Profile, sentences: &[&str]) {
+    for s in sentences {
+        let whole = process(s, p);
+        let words: Vec<&str> = s.split(' ').collect();
+        for cut in 1..words.len() {
+            let a = words[..cut].join(" ");
+            let b = words[cut..].join(" ");
+            assert_eq!(stream(&[&a, &b], p), whole, "split {a:?} | {b:?}");
+        }
+        assert_eq!(stream(&words, p), whole, "words {s:?}");
+    }
+}
+
+#[test]
+fn multiword_replacement_splits() {
+    let mut p = profile("es", PunctuationMode::Auto);
+    p.replacements = vec![Replacement {
+        from: "dolor torácico".into(),
+        to: "DT".into(),
+        case_sensitive: false,
+    }];
+    assert_all_splits(
+        &p,
+        &[
+            "paciente con dolor torácico agudo",
+            "dolor dolor torácico fin",
+        ],
+    );
+    assert_eq!(
+        process("paciente con dolor torácico", &p),
+        "Paciente con DT"
+    );
+}
+
+#[test]
+fn custom_vocabulary_splits() {
+    let mut p = profile("en", PunctuationMode::Auto);
+    p.replacements.clear();
+    p.vocabulary = vec!["R&D".into(), "MacBook Pro".into(), "ChargeBee".into()];
+    assert_all_splits(
+        &p,
+        &[
+            "send it to R and D for review",
+            "buy a Mac Book Pro today",
+            "use Charge B for billing",
+        ],
+    );
+}
+
+#[test]
+fn stutter_with_filler_splits() {
+    let mut p = profile("es", PunctuationMode::Auto);
+    p.replacements.clear();
+    assert_all_splits(&p, &["bien bien um bien", "bien bien ehh bien bien ya"]);
+    assert_eq!(process("bien bien ehh bien", &p), "Bien");
+}

@@ -105,37 +105,43 @@ impl StreamProcessor {
             .map(|r| punctuation::pending_tail(text, r, p.punctuation))
             .unwrap_or(0);
         let vocab = vocabulary::pending_tail(&p.replacements, &p.vocabulary);
-        // A run of 2+ equal words may grow into a collapsible stutter.
+        // A run of 2+ equal words (fillers in between ignored) may grow into
+        // a collapsible stutter; hold from the start of the run.
+        let ev = evidence(p);
         let words: Vec<String> = text.split_whitespace().map(|w| w.to_lowercase()).collect();
-        let run = words
-            .last()
-            .map(|last| words.iter().rev().take_while(|w| *w == last).count())
-            .filter(|n| *n >= 2)
-            .unwrap_or(0);
+        let kept: Vec<usize> = (0..words.len())
+            .filter(|&i| !cleanup::is_filler_word(&words[i], &ev))
+            .collect();
+        let mut run = 0;
+        if let Some(&last) = kept.last() {
+            let n = kept
+                .iter()
+                .rev()
+                .take_while(|&&i| words[i] == words[last])
+                .count();
+            if n >= 2 {
+                run = words.len() - kept[kept.len() - n];
+            }
+        }
         punct.max(vocab).max(run)
     }
 
+    /// New text of `full` beyond what was already emitted.
     fn delta(&mut self, full: String) -> String {
-        if let Some(rest) = full.strip_prefix(self.emitted.as_str()) {
-            let d = rest.to_string();
+        debug_assert!(
+            full.starts_with(self.emitted.as_str()),
+            "stream output changed after emission: {:?} -> {:?}",
+            self.emitted,
+            full
+        );
+        let d = full
+            .strip_prefix(self.emitted.as_str())
+            .unwrap_or_default()
+            .to_string();
+        if !d.is_empty() {
             self.emitted = full;
-            d
-        } else if full.len() > self.emitted.len() {
-            // Earlier output turned out different (should not happen): emit
-            // what follows the common prefix so nothing is lost.
-            let common: usize = self
-                .emitted
-                .chars()
-                .zip(full.chars())
-                .take_while(|(a, b)| a == b)
-                .map(|(c, _)| c.len_utf8())
-                .sum();
-            let d = full[common..].to_string();
-            self.emitted = full;
-            d
-        } else {
-            String::new()
         }
+        d
     }
 
     /// Adds a fragment; returns the text that is now final.
@@ -162,11 +168,17 @@ impl StreamProcessor {
             return String::new();
         }
         let prefix = &text[..ends[ends.len() - 1 - hold]];
-        let full = render(prefix, &self.profile);
-        if full.len() <= self.emitted.len() {
+        // Only what the prefix and the whole buffer agree on is final: a
+        // vocabulary match that starts in the prefix may extend into the held
+        // words and rewrite the prefix's tail.
+        let stable = stable_prefix(
+            &render(prefix, &self.profile),
+            &render(&text, &self.profile),
+        );
+        if stable.len() <= self.emitted.len() {
             return String::new();
         }
-        self.delta(full)
+        self.delta(stable)
     }
 
     /// End of stream: flushes everything and resets for the next utterance.
@@ -178,4 +190,23 @@ impl StreamProcessor {
         self.emitted.clear();
         d
     }
+}
+
+/// Longest common prefix of `a` and `b`, cut back to a word boundary.
+fn stable_prefix(a: &str, b: &str) -> String {
+    let common: usize = a
+        .chars()
+        .zip(b.chars())
+        .take_while(|(x, y)| x == y)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    let at_boundary = |s: &str| s[common..].chars().next().is_none_or(char::is_whitespace);
+    let mut end = common;
+    if !(at_boundary(a) && at_boundary(b)) {
+        end = a[..common]
+            .rfind(char::is_whitespace)
+            .map(|i| i + 1)
+            .unwrap_or(0);
+    }
+    a[..end].trim_end().to_string()
 }

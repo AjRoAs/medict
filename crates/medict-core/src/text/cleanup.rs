@@ -59,6 +59,23 @@ fn gated_filler_words_for_language(lang: &str) -> &'static [&'static str] {
     }
 }
 
+static UNIVERSAL_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
+    UNIVERSAL_FILLER_WORDS
+        .iter()
+        .map(|word| Regex::new(&format!(r"(?i)\b{}\b[,.]?", regex::escape(word))).unwrap())
+        .collect()
+});
+
+/// Whether `word` (possibly with trailing `,`/`.`) is a built-in filler for
+/// the given language evidence.
+pub fn is_filler_word(word: &str, language: &OutputLanguageEvidence) -> bool {
+    let w = word.trim_end_matches([',', '.']).to_lowercase();
+    UNIVERSAL_FILLER_WORDS.contains(&w.as_str())
+        || language
+            .language()
+            .is_some_and(|l| gated_filler_words_for_language(l).contains(&w.as_str()))
+}
+
 static MULTI_SPACE_PATTERN: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s{2,}").unwrap());
 
 /// Collapses repeated words (3+ repetitions) to a single instance.
@@ -178,15 +195,19 @@ pub fn remove_filler_words(
             .iter()
             .filter_map(|word| Regex::new(&format!(r"(?i)\b{}\b[,.]?", regex::escape(word))).ok())
             .collect(),
-        None => UNIVERSAL_FILLER_WORDS
+        None => UNIVERSAL_PATTERNS
             .iter()
+            .cloned()
             .chain(
                 language
                     .language()
                     .map(gated_filler_words_for_language)
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|word| {
+                        Regex::new(&format!(r"(?i)\b{}\b[,.]?", regex::escape(word))).unwrap()
+                    }),
             )
-            .map(|word| Regex::new(&format!(r"(?i)\b{}\b[,.]?", regex::escape(word))).unwrap())
             .collect(),
     };
 
