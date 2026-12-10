@@ -1,0 +1,457 @@
+# medict UI strings (en). msgids are the English source strings in ui/*.slint.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "No Model Selected"
+msgstr "No Model Selected"
+
+msgid "Model Failed to Load"
+msgstr "Model Failed to Load"
+
+msgid "Microphone Unavailable"
+msgstr "Microphone Unavailable"
+
+msgid "Microphone Is Silent"
+msgstr "Microphone Is Silent"
+
+msgid "Transcription Failed"
+msgstr "Transcription Failed"
+
+msgid "Paste Failed"
+msgstr "Paste Failed"
+
+msgid "Download Failed"
+msgstr "Download Failed"
+
+msgid "Dictation Microphone Disconnected"
+msgstr "Dictation Microphone Disconnected"
+
+msgid "Window Changed While Typing"
+msgstr "Window Changed While Typing"
+
+msgid "Invalid Configuration File"
+msgstr "Invalid Configuration File"
+
+msgid "Shortcut Unavailable"
+msgstr "Shortcut Unavailable"
+
+msgid "Partly Typed, Full Text Copied"
+msgstr "Partly Typed, Full Text Copied"
+
+msgid "Start Dictation"
+msgstr "Start Dictation"
+
+msgid "Stop Dictation"
+msgstr "Stop Dictation"
+
+msgid "Profile"
+msgstr "Profile"
+
+msgid "Settings"
+msgstr "Settings"
+
+msgid "Quit"
+msgstr "Quit"
+
+
+msgid "About"
+msgstr "About"
+
+msgid "Offline dictation to text for doctors and anyone who writes by voice."
+msgstr "Offline dictation to text for doctors and anyone who writes by voice."
+
+msgid "Licence: MIT"
+msgstr "Licence: MIT"
+
+msgid "Based on Handy by CJ Pais"
+msgstr "Based on Handy by CJ Pais"
+
+msgid "The interface is built with Slint, used under its royalty-free licence."
+msgstr "The interface is built with Slint, used under its royalty-free licence."
+
+msgid "Advanced"
+msgstr "Advanced"
+
+msgid "Chunking of long dictations"
+msgstr "Chunking of long dictations"
+
+msgid "Long audio is cut into pieces before transcription. Changing these values can reduce accuracy; the defaults suit most voices."
+msgstr "Long audio is cut into pieces before transcription. Changing these values can reduce accuracy; the defaults suit most voices."
+
+msgid "Target length (seconds)"
+msgstr "Target length (seconds)"
+
+msgid "Minimum length (seconds)"
+msgstr "Minimum length (seconds)"
+
+msgid "Maximum length (seconds)"
+msgstr "Maximum length (seconds)"
+
+msgid "Minimum pause to cut (ms)"
+msgstr "Minimum pause to cut (ms)"
+
+msgid "Streaming output"
+msgstr "Streaming output"
+
+msgid "For streaming models: preview the text first, or type it as it is recognised."
+msgstr "For streaming models: preview the text first, or type it as it is recognised."
+
+msgid "Preview, then paste"
+msgstr "Preview, then paste"
+
+msgid "Progressive (type as you speak)"
+msgstr "Progressive (type as you speak)"
+
+msgid "Paste method"
+msgstr "Paste method"
+
+msgid "Use the clipboard if a program ignores the simulated keys."
+msgstr "Use the clipboard if a program ignores the simulated keys."
+
+msgid "Clipboard"
+msgstr "Clipboard"
+
+msgid "Reliable (simulated keys)"
+msgstr "Reliable (simulated keys)"
+
+msgid "Dictation microphones"
+msgstr "Dictation microphones"
+
+msgid "The Record button starts and stops dictation (like Dragon). Reassign it here if you prefer to hold it down."
+msgstr "The Record button starts and stops dictation (like Dragon). Reassign it here if you prefer to hold it down."
+
+msgid "Connected"
+msgstr "Connected"
+
+msgid "No dictation microphone is connected."
+msgstr "No dictation microphone is connected."
+
+msgid "Not verified"
+msgstr "Not verified"
+
+msgid "Live test"
+msgstr "Live test"
+
+msgid "Press a button on the microphone: its chip lights up."
+msgstr "Press a button on the microphone: its chip lights up."
+
+msgid "LEDs"
+msgstr "LEDs"
+
+msgid "Off"
+msgstr "Off"
+
+msgid "Record"
+msgstr "Record"
+
+msgid "Standby"
+msgstr "Standby"
+
+msgid "Insert"
+msgstr "Insert"
+
+msgid "Button actions"
+msgstr "Button actions"
+
+msgid "Diagnostic mode"
+msgstr "Diagnostic mode"
+
+msgid "Shows the raw reports the microphone sends. Changed bytes are highlighted."
+msgstr "Shows the raw reports the microphone sends. Changed bytes are highlighted."
+
+msgid "Clear"
+msgstr "Clear"
+
+msgid "General"
+msgstr "General"
+
+msgid "Microphone"
+msgstr "Microphone"
+
+msgid "Use the dictation microphone when it connects"
+msgstr "Use the dictation microphone when it connects"
+
+msgid "Shortcut"
+msgstr "Shortcut"
+
+msgid "Press the new shortcut..."
+msgstr "Press the new shortcut..."
+
+msgid "Change"
+msgstr "Change"
+
+msgid "Activation"
+msgstr "Activation"
+
+msgid "Hold to talk"
+msgstr "Hold to talk"
+
+msgid "Press to start and stop"
+msgstr "Press to start and stop"
+
+msgid "Hold or press (automatic)"
+msgstr "Hold or press (automatic)"
+
+msgid "Language"
+msgstr "Language"
+
+msgid "Language the model listens for."
+msgstr "Language the model listens for."
+
+msgid "Automatic"
+msgstr "Automatic"
+
+msgid "Start at login"
+msgstr "Start at login"
+
+msgid "Start hidden"
+msgstr "Start hidden"
+
+msgid "Do not open this window at launch."
+msgstr "Do not open this window at launch."
+
+msgid "Mute other sound while recording"
+msgstr "Mute other sound while recording"
+
+msgid "Loaded"
+msgstr "Loaded"
+
+msgid "Selected"
+msgstr "Selected"
+
+msgid "{} MB"
+msgstr "{} MB"
+
+msgid "Streaming: yes"
+msgstr "Streaming: yes"
+
+msgid "Streaming: no"
+msgstr "Streaming: no"
+
+msgid "Languages: {}"
+msgstr "Languages: {}"
+
+msgid "Cancel"
+msgstr "Cancel"
+
+msgid "Download"
+msgstr "Download"
+
+msgid "Use this model"
+msgstr "Use this model"
+
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Delete files?"
+msgstr "Delete files?"
+
+msgid "Keep"
+msgstr "Keep"
+
+msgid "Models"
+msgstr "Models"
+
+msgid "Models run on this computer. Streaming models show the text while you speak."
+msgstr "Models run on this computer. Streaming models show the text while you speak."
+
+msgid "System default"
+msgstr "System default"
+
+msgid "New profile"
+msgstr "New profile"
+
+msgid "Start / stop recording"
+msgstr "Start / stop recording"
+
+msgid "Hold to record"
+msgstr "Hold to record"
+
+msgid "Stop and paste"
+msgstr "Stop and paste"
+
+msgid "Next profile"
+msgstr "Next profile"
+
+msgid "Nothing"
+msgstr "Nothing"
+
+msgid "Active"
+msgstr "Active"
+
+msgid "Make active"
+msgstr "Make active"
+
+msgid "Text and profiles"
+msgstr "Text and profiles"
+
+msgid "A profile sets the language, punctuation, vocabulary and replacements applied to each dictation."
+msgstr "A profile sets the language, punctuation, vocabulary and replacements applied to each dictation."
+
+msgid "Edit profile"
+msgstr "Edit profile"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Profile language"
+msgstr "Profile language"
+
+msgid "Punctuation"
+msgstr "Punctuation"
+
+msgid "Dictated"
+msgstr "Dictated"
+
+msgid "Hybrid"
+msgstr "Hybrid"
+
+msgid "Numbers as digits"
+msgstr "Numbers as digits"
+
+msgid "Vocabulary"
+msgstr "Vocabulary"
+
+msgid "Words and names the model should spell correctly."
+msgstr "Words and names the model should spell correctly."
+
+msgid "Add word"
+msgstr "Add word"
+
+msgid "Replacements"
+msgstr "Replacements"
+
+msgid "Text that is swapped after transcription."
+msgstr "Text that is swapped after transcription."
+
+msgid "From"
+msgstr "From"
+
+msgid "To"
+msgstr "To"
+
+msgid "Match case"
+msgstr "Match case"
+
+msgid "Add replacement"
+msgstr "Add replacement"
+
+msgid "Delete profile"
+msgstr "Delete profile"
+
+msgid "Save profile"
+msgstr "Save profile"
+
+msgid "The shortcut could not be changed"
+msgstr "The shortcut could not be changed"
+
+msgid "The setting could not be saved"
+msgstr "The setting could not be saved"
+
+msgid "The model action failed"
+msgstr "The model action failed"
+
+msgid "The profile could not be saved"
+msgstr "The profile could not be saved"
+
+msgid "Start at login could not be changed"
+msgstr "Start at login could not be changed"
+
+msgid "Dismiss"
+msgstr "Dismiss"
+
+msgid "Spanish"
+msgstr "Spanish"
+
+msgid "English"
+msgstr "English"
+
+msgid "Recommended"
+msgstr "Recommended"
+
+msgid "Allowed"
+msgstr "Allowed"
+
+msgid "Not allowed yet"
+msgstr "Not allowed yet"
+
+msgid "Open System Settings"
+msgstr "Open System Settings"
+
+msgid "Welcome to medict"
+msgstr "Welcome to medict"
+
+msgid "Step {} of {}"
+msgstr "Step {} of {}"
+
+msgid "medict turns your voice into text in any application. Everything is transcribed on this computer: your audio never leaves it."
+msgstr "medict turns your voice into text in any application. Everything is transcribed on this computer: your audio never leaves it."
+
+msgid "This short setup checks the permissions, downloads a speech model and lets you try a dictation. It takes a few minutes, mostly the download."
+msgstr "This short setup checks the permissions, downloads a speech model and lets you try a dictation. It takes a few minutes, mostly the download."
+
+msgid "Permissions"
+msgstr "Permissions"
+
+msgid "This system needs no special permissions for medict. You can continue."
+msgstr "This system needs no special permissions for medict. You can continue."
+
+msgid "medict needs two permissions. Allow them in System Settings; this page updates by itself."
+msgstr "medict needs two permissions. Allow them in System Settings; this page updates by itself."
+
+msgid "To hear you while you dictate."
+msgstr "To hear you while you dictate."
+
+msgid "Accessibility"
+msgstr "Accessibility"
+
+msgid "To detect the shortcut and paste the text into other applications."
+msgstr "To detect the shortcut and paste the text into other applications."
+
+msgid "Speech model"
+msgstr "Speech model"
+
+msgid "Recommended for {}: a small, fast model for your first dictation. You can change it later in the settings."
+msgstr "Recommended for {}: a small, fast model for your first dictation. You can change it later in the settings."
+
+msgid "The model could not be downloaded"
+msgstr "The model could not be downloaded"
+
+msgid "The model could not be loaded"
+msgstr "The model could not be loaded"
+
+msgid "Hide other models"
+msgstr "Hide other models"
+
+msgid "Other models"
+msgstr "Other models"
+
+msgid "Try a dictation"
+msgstr "Try a dictation"
+
+msgid "Click in the box, press {} and speak (press it again to finish), or use the button below. The text appears in the box."
+msgstr "Click in the box, press {} and speak (press it again to finish), or use the button below. The text appears in the box."
+
+msgid "Start dictation"
+msgstr "Start dictation"
+
+msgid "Transcribing..."
+msgstr "Transcribing..."
+
+msgid "Last result"
+msgstr "Last result"
+
+msgid "Nothing yet."
+msgstr "Nothing yet."
+
+msgid "Back"
+msgstr "Back"
+
+msgid "Finish"
+msgstr "Finish"
+
+msgid "Next"
+msgstr "Next"

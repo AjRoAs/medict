@@ -1,0 +1,777 @@
+//! The pure half of the settings window: conversions between the core's
+//! types and what the pages show, with no Slint types (the Slint side is
+//! `settings_ui`). Everything here is unit tested.
+
+use medict_core::models::ModelInfo;
+use medict_core::{
+    Activation, ButtonAction, ChunkingSettings, PasteMethod, Profile, PunctuationMode, Settings,
+    StreamingOutput,
+};
+use std::collections::{BTreeMap, HashMap};
+
+/// `Settings` as the pages hold it: scalars and strings only. `from_settings`
+/// then `apply_to` is lossless.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsData {
+    /// Empty means the system default microphone.
+    pub microphone: String,
+    pub shortcut: String,
+    pub activation: i32,
+    /// Empty means no model selected.
+    pub model: String,
+    pub language: String,
+    pub active_profile: String,
+    pub autostart: bool,
+    pub start_hidden: bool,
+    pub mute_while_recording: bool,
+    pub use_device_microphone: bool,
+    pub chunking: ChunkingSettings,
+    pub streaming_output: i32,
+    pub paste_method: i32,
+    pub button_map: BTreeMap<String, ButtonAction>,
+}
+
+impl SettingsData {
+    pub fn from_settings(s: &Settings) -> SettingsData {
+        SettingsData {
+            microphone: s.microphone.clone().unwrap_or_default(),
+            shortcut: s.shortcut.clone(),
+            activation: activation_index(s.activation),
+            model: s.model.clone().unwrap_or_default(),
+            language: s.language.clone(),
+            active_profile: s.active_profile.clone(),
+            autostart: s.autostart,
+            start_hidden: s.start_hidden,
+            mute_while_recording: s.mute_while_recording,
+            use_device_microphone: s.use_device_microphone,
+            chunking: s.chunking,
+            streaming_output: streaming_index(s.streaming_output),
+            paste_method: paste_index(s.paste_method),
+            button_map: s.button_map.clone(),
+        }
+    }
+
+    /// Writes every field into `s`. The window never does this with live
+    /// settings (it changes one field at a time, so concurrent changes
+    /// survive); it is the inverse that proves nothing is lost.
+    #[cfg(test)]
+    pub fn apply_to(&self, s: &mut Settings) {
+        s.microphone = (!self.microphone.is_empty()).then(|| self.microphone.clone());
+        s.shortcut = self.shortcut.clone();
+        s.activation = activation_from_index(self.activation);
+        s.model = (!self.model.is_empty()).then(|| self.model.clone());
+        s.language = self.language.clone();
+        s.active_profile = self.active_profile.clone();
+        s.autostart = self.autostart;
+        s.start_hidden = self.start_hidden;
+        s.mute_while_recording = self.mute_while_recording;
+        s.use_device_microphone = self.use_device_microphone;
+        s.chunking = self.chunking;
+        s.streaming_output = streaming_from_index(self.streaming_output);
+        s.paste_method = paste_from_index(self.paste_method);
+        s.button_map = self.button_map.clone();
+    }
+}
+
+// Combo box indices. The order is the order of the entries in the .slint pages.
+
+pub fn activation_index(a: Activation) -> i32 {
+    match a {
+        Activation::Hold => 0,
+        Activation::Toggle => 1,
+        Activation::HoldOrToggle => 2,
+    }
+}
+
+pub fn activation_from_index(i: i32) -> Activation {
+    match i {
+        0 => Activation::Hold,
+        1 => Activation::Toggle,
+        _ => Activation::HoldOrToggle,
+    }
+}
+
+pub fn streaming_index(s: StreamingOutput) -> i32 {
+    match s {
+        StreamingOutput::PreviewThenPaste => 0,
+        StreamingOutput::Progressive => 1,
+    }
+}
+
+pub fn streaming_from_index(i: i32) -> StreamingOutput {
+    if i == 1 {
+        StreamingOutput::Progressive
+    } else {
+        StreamingOutput::PreviewThenPaste
+    }
+}
+
+pub fn paste_index(p: PasteMethod) -> i32 {
+    match p {
+        PasteMethod::Clipboard => 0,
+        PasteMethod::Reliable => 1,
+    }
+}
+
+pub fn paste_from_index(i: i32) -> PasteMethod {
+    if i == 0 {
+        PasteMethod::Clipboard
+    } else {
+        PasteMethod::Reliable
+    }
+}
+
+/// Settings languages: Automatic, Español, English.
+const LANGUAGES: [&str; 3] = ["auto", "es", "en"];
+
+pub fn language_index(code: &str) -> i32 {
+    LANGUAGES
+        .iter()
+        .position(|l| l.eq_ignore_ascii_case(code))
+        .map_or(-1, |i| i as i32)
+}
+
+pub fn language_from_index(i: i32) -> Option<&'static str> {
+    usize::try_from(i)
+        .ok()
+        .and_then(|i| LANGUAGES.get(i))
+        .copied()
+}
+
+pub fn punctuation_index(p: PunctuationMode) -> i32 {
+    match p {
+        PunctuationMode::Auto => 0,
+        PunctuationMode::Dictated => 1,
+        PunctuationMode::Hybrid => 2,
+    }
+}
+
+pub fn punctuation_from_index(i: i32) -> PunctuationMode {
+    match i {
+        1 => PunctuationMode::Dictated,
+        2 => PunctuationMode::Hybrid,
+        _ => PunctuationMode::Auto,
+    }
+}
+
+// Microphones: entry 0 is the system default.
+
+pub fn microphone_index(names: &[String], chosen: &str) -> i32 {
+    if chosen.is_empty() {
+        return 0;
+    }
+    // A saved microphone that is unplugged still shows (appended last).
+    names
+        .iter()
+        .position(|n| n == chosen)
+        .map_or(names.len() as i32 + 1, |i| i as i32 + 1)
+}
+
+pub fn microphone_from_index(names: &[String], i: i32) -> Option<String> {
+    usize::try_from(i)
+        .ok()
+        .and_then(|i| i.checked_sub(1))
+        .and_then(|i| names.get(i))
+        .cloned()
+}
+
+// Button map editor.
+
+/// The buttons every dictation microphone profile can name.
+const NAMED_BUTTONS: [&str; 12] = [
+    "Record",
+    "Stop",
+    "Play",
+    "Rewind",
+    "FastForward",
+    "EndOfLetter",
+    "Insert",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "Trigger",
+];
+
+/// Every named button, then any other key already in the map (`Other(7)`).
+pub fn button_names(map: &BTreeMap<String, ButtonAction>) -> Vec<String> {
+    let mut names: Vec<String> = NAMED_BUTTONS.iter().map(|s| s.to_string()).collect();
+    let extra: Vec<String> = map.keys().filter(|k| !names.contains(k)).cloned().collect();
+    names.extend(extra);
+    names
+}
+
+/// The choices of the action drop-down: the five fixed actions, one
+/// `SetProfile` per profile, then `None` (the last entry).
+pub fn action_options(profile_ids: &[String]) -> Vec<ButtonAction> {
+    let mut v = vec![
+        ButtonAction::ToggleRecording,
+        ButtonAction::HoldToRecord,
+        ButtonAction::StopAndPaste,
+        ButtonAction::Cancel,
+        ButtonAction::NextProfile,
+    ];
+    v.extend(profile_ids.iter().cloned().map(ButtonAction::SetProfile));
+    v.push(ButtonAction::None);
+    v
+}
+
+/// The drop-down labels. `fixed` holds the translated labels of the five
+/// fixed actions and `None`, in that order.
+pub fn action_labels(fixed: &[String], prefix: &str, profile_names: &[String]) -> Vec<String> {
+    let at = |i: usize| fixed.get(i).cloned().unwrap_or_default();
+    let mut v: Vec<String> = (0..5).map(at).collect();
+    v.extend(profile_names.iter().map(|n| format!("{prefix}: {n}")));
+    v.push(at(5));
+    v
+}
+
+/// An action missing from the options (a deleted profile) shows as `None`.
+pub fn action_index(action: Option<&ButtonAction>, options: &[ButtonAction]) -> i32 {
+    let target = action.unwrap_or(&ButtonAction::None);
+    options
+        .iter()
+        .position(|o| o == target)
+        .unwrap_or(options.len().saturating_sub(1)) as i32
+}
+
+/// Applies a drop-down choice. An unmapped button and `None` are the same
+/// thing, so choosing `None` removes the entry.
+pub fn set_button_action(
+    map: &mut BTreeMap<String, ButtonAction>,
+    button: &str,
+    options: &[ButtonAction],
+    index: i32,
+) {
+    let action = usize::try_from(index)
+        .ok()
+        .and_then(|i| options.get(i))
+        .cloned()
+        .unwrap_or(ButtonAction::None);
+    if action == ButtonAction::None {
+        map.remove(button);
+    } else {
+        map.insert(button.to_string(), action);
+    }
+}
+
+// Chunking.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChunkField {
+    Target,
+    Min,
+    Max,
+    Pause,
+}
+
+/// Inclusive `(min, max)` the four spin boxes allow, in whole seconds (and
+/// milliseconds for the pause), given the current values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChunkBounds {
+    pub target: (i32, i32),
+    pub min: (i32, i32),
+    pub max: (i32, i32),
+    pub pause: (i32, i32),
+}
+
+pub fn chunk_bounds(c: &ChunkingSettings) -> ChunkBounds {
+    let c = c.clamped();
+    let target = c.target_secs.floor() as i32;
+    ChunkBounds {
+        target: (5, 30),
+        min: (2, target),
+        max: (c.target_secs.ceil() as i32, 60),
+        pause: (50, 1000),
+    }
+}
+
+/// Sets one value and re-validates the others (target 5-30, min 2..=target,
+/// max target..=60, pause 50-1000).
+pub fn set_chunk(c: ChunkingSettings, field: ChunkField, value: i32) -> ChunkingSettings {
+    let mut c = c;
+    match field {
+        ChunkField::Target => c.target_secs = value as f32,
+        ChunkField::Min => c.min_secs = value as f32,
+        ChunkField::Max => c.max_secs = value as f32,
+        ChunkField::Pause => c.min_pause_ms = value.max(0) as u32,
+    }
+    c.clamped()
+}
+
+// Profiles.
+
+/// A file-name safe id from a profile name, unique among `existing`.
+pub fn profile_id_for(name: &str, existing: &[String]) -> String {
+    let mut slug = String::new();
+    for c in name.trim().chars() {
+        if c.is_alphanumeric() {
+            slug.extend(c.to_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    let base = if slug.is_empty() { "profile" } else { slug };
+    let mut id = base.to_string();
+    let mut n = 2;
+    while existing.contains(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
+/// The profile that the editor should show after `id` disappeared or at
+/// first open: `preferred` if it exists, else the first one.
+pub fn editable_profile<'a>(profiles: &'a [Profile], preferred: &str) -> Option<&'a Profile> {
+    profiles
+        .iter()
+        .find(|p| p.id == preferred)
+        .or_else(|| profiles.first())
+}
+
+// Models.
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelRowData {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub size_mb: i32,
+    pub streaming: bool,
+    pub languages: String,
+    pub downloaded: bool,
+    pub downloading: bool,
+    pub selected: bool,
+    pub loaded: bool,
+    pub progress: f32,
+}
+
+/// `progress` holds the last 0..1 fraction per downloading model.
+pub fn model_rows(
+    models: &[ModelInfo],
+    selected: Option<&str>,
+    loaded: Option<&str>,
+    progress: &HashMap<String, f32>,
+) -> Vec<ModelRowData> {
+    models
+        .iter()
+        .map(|m| ModelRowData {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            description: m.description.clone(),
+            size_mb: i32::try_from(m.size_mb).unwrap_or(i32::MAX),
+            streaming: m.supports_streaming,
+            languages: languages_text(&m.supported_languages),
+            downloaded: m.is_downloaded,
+            downloading: m.is_downloading,
+            selected: selected == Some(m.id.as_str()),
+            loaded: loaded == Some(m.id.as_str()),
+            progress: if m.is_downloading {
+                progress.get(&m.id).copied().unwrap_or_else(|| {
+                    if m.size_mb > 0 {
+                        (m.partial_size as f32 / (m.size_mb as f32 * 1_048_576.0)).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                })
+            } else {
+                0.0
+            },
+        })
+        .collect()
+}
+
+/// "es, en, fr" (first six, then "+N").
+pub fn languages_text(codes: &[String]) -> String {
+    const SHOWN: usize = 6;
+    if codes.len() <= SHOWN {
+        codes.join(", ")
+    } else {
+        format!("{} +{}", codes[..SHOWN].join(", "), codes.len() - SHOWN)
+    }
+}
+
+pub fn download_fraction(done: u64, total: u64) -> f32 {
+    if total == 0 {
+        0.0
+    } else {
+        (done as f64 / total as f64).clamp(0.0, 1.0) as f32
+    }
+}
+
+// Diagnostics.
+
+/// Hex bytes of a raw report; a byte is `changed` when it differs from the
+/// previous report of the same length (the first report marks nothing).
+pub fn diagnostic_bytes(previous: Option<&[u8]>, bytes: &[u8]) -> Vec<(String, bool)> {
+    bytes
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let changed = previous
+                .filter(|p| p.len() == bytes.len())
+                .is_some_and(|p| p[i] != *b);
+            (format!("{b:02x}"), changed)
+        })
+        .collect()
+}
+
+/// Raw reports waiting for the UI: keeps the newest `cap` lines so a chatty
+/// device cannot grow it, and hands them over as one batch.
+#[derive(Debug)]
+pub struct Coalescer<T> {
+    lines: std::collections::VecDeque<T>,
+    cap: usize,
+}
+
+impl<T> Coalescer<T> {
+    pub fn new(cap: usize) -> Self {
+        Coalescer {
+            lines: std::collections::VecDeque::new(),
+            cap,
+        }
+    }
+
+    pub fn push(&mut self, line: T) {
+        if self.lines.len() == self.cap {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
+
+    /// Everything waiting, oldest first; the buffer is empty afterwards.
+    pub fn drain(&mut self) -> Vec<T> {
+        self.lines.drain(..).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use medict_devices::DictationButton;
+
+    fn all_changed() -> Settings {
+        let mut map = BTreeMap::new();
+        map.insert("Record".to_string(), ButtonAction::HoldToRecord);
+        map.insert(
+            "Play".to_string(),
+            ButtonAction::SetProfile("cardio".into()),
+        );
+        map.insert("F2".to_string(), ButtonAction::Cancel);
+        Settings {
+            microphone: Some("Mic (SpeechMike)".into()),
+            shortcut: "ctrl+shift+f9".into(),
+            activation: Activation::Hold,
+            model: Some("some/model".into()),
+            language: "es".into(),
+            active_profile: "cardio".into(),
+            autostart: true,
+            start_hidden: true,
+            mute_while_recording: true,
+            chunking: ChunkingSettings {
+                target_secs: 12.0,
+                min_secs: 3.0,
+                max_secs: 50.0,
+                min_pause_ms: 250,
+            },
+            streaming_output: StreamingOutput::Progressive,
+            use_device_microphone: true,
+            button_map: map,
+            paste_method: PasteMethod::Clipboard,
+        }
+    }
+
+    fn round_trip(s: &Settings) -> Settings {
+        let data = SettingsData::from_settings(s);
+        // Apply onto something different, so a missed field shows.
+        let mut out = all_changed();
+        if *s == out {
+            out = Settings::default();
+        }
+        data.apply_to(&mut out);
+        out
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let default = Settings::default();
+        assert_eq!(round_trip(&default), default);
+        let changed = all_changed();
+        assert_ne!(changed, default);
+        assert_eq!(round_trip(&changed), changed);
+    }
+
+    #[test]
+    fn combo_indices_round_trip() {
+        for a in [
+            Activation::Hold,
+            Activation::Toggle,
+            Activation::HoldOrToggle,
+        ] {
+            assert_eq!(activation_from_index(activation_index(a)), a);
+        }
+        for s in [
+            StreamingOutput::PreviewThenPaste,
+            StreamingOutput::Progressive,
+        ] {
+            assert_eq!(streaming_from_index(streaming_index(s)), s);
+        }
+        for p in [PasteMethod::Clipboard, PasteMethod::Reliable] {
+            assert_eq!(paste_from_index(paste_index(p)), p);
+        }
+        for p in [
+            PunctuationMode::Auto,
+            PunctuationMode::Dictated,
+            PunctuationMode::Hybrid,
+        ] {
+            assert_eq!(punctuation_from_index(punctuation_index(p)), p);
+        }
+        assert_eq!(language_index("auto"), 0);
+        assert_eq!(language_index("EN"), 2);
+        assert_eq!(language_index("fr"), -1);
+        assert_eq!(language_from_index(1), Some("es"));
+        assert_eq!(language_from_index(-1), None);
+    }
+
+    #[test]
+    fn microphone_choice() {
+        let names = vec!["A".to_string(), "B".to_string()];
+        assert_eq!(microphone_index(&names, ""), 0);
+        assert_eq!(microphone_index(&names, "B"), 2);
+        // Unplugged: shown after the plugged ones.
+        assert_eq!(microphone_index(&names, "Gone"), 3);
+        assert_eq!(microphone_from_index(&names, 0), None);
+        assert_eq!(microphone_from_index(&names, 2).as_deref(), Some("B"));
+        assert_eq!(microphone_from_index(&names, 9), None);
+    }
+
+    #[test]
+    fn button_names_are_real_buttons_plus_extras() {
+        for n in NAMED_BUTTONS {
+            assert!(n.parse::<DictationButton>().is_ok(), "{n}");
+        }
+        let mut map = Settings::default().button_map;
+        assert_eq!(button_names(&map).len(), 12);
+        map.insert("Other(7)".into(), ButtonAction::Cancel);
+        let names = button_names(&map);
+        assert_eq!(names.len(), 13);
+        assert_eq!(names.last().map(String::as_str), Some("Other(7)"));
+    }
+
+    #[test]
+    fn button_map_editor_conversions() {
+        let profiles = vec!["general".to_string(), "cardio".to_string()];
+        let options = action_options(&profiles);
+        assert_eq!(options.len(), 8);
+        assert_eq!(options[5], ButtonAction::SetProfile("general".into()));
+        assert_eq!(options[7], ButtonAction::None);
+
+        let fixed: Vec<String> = ["tog", "hold", "stop", "cancel", "next", "none"]
+            .map(String::from)
+            .to_vec();
+        let labels = action_labels(
+            &fixed,
+            "Profile",
+            &["General".to_string(), "Cardio".to_string()],
+        );
+        assert_eq!(labels.len(), options.len());
+        assert_eq!(labels[6], "Profile: Cardio");
+        assert_eq!(labels[7], "none");
+
+        let mut map = Settings::default().button_map;
+        // Every default action is in the options and maps back to itself.
+        for (button, action) in &map.clone() {
+            let i = action_index(Some(action), &options);
+            set_button_action(&mut map, button, &options, i);
+        }
+        assert_eq!(map, Settings::default().button_map);
+
+        // Unmapped shows as None; a stale profile also shows as None.
+        assert_eq!(action_index(None, &options), 7);
+        let stale = ButtonAction::SetProfile("deleted".into());
+        assert_eq!(action_index(Some(&stale), &options), 7);
+
+        set_button_action(&mut map, "Play", &options, 6);
+        assert_eq!(map["Play"], ButtonAction::SetProfile("cardio".into()));
+        set_button_action(&mut map, "Play", &options, 7);
+        assert!(!map.contains_key("Play"));
+        set_button_action(&mut map, "Record", &options, 3);
+        assert_eq!(map["Record"], ButtonAction::Cancel);
+        // An index out of range clears.
+        set_button_action(&mut map, "Record", &options, 99);
+        assert!(!map.contains_key("Record"));
+    }
+
+    #[test]
+    fn chunking_ranges_are_enforced() {
+        let d = ChunkingSettings::default();
+        assert_eq!(
+            chunk_bounds(&d),
+            ChunkBounds {
+                target: (5, 30),
+                min: (2, 30),
+                max: (30, 60),
+                pause: (50, 1000)
+            }
+        );
+        // Target out of range is clamped, and drags min and max with it.
+        let c = set_chunk(d, ChunkField::Target, 100);
+        assert_eq!(c.target_secs, 30.0);
+        let c = set_chunk(d, ChunkField::Target, 1);
+        assert_eq!(c.target_secs, 5.0);
+        let c = set_chunk(d, ChunkField::Target, 8);
+        assert_eq!((c.target_secs, c.min_secs, c.max_secs), (8.0, 5.0, 40.0));
+        let c = set_chunk(c, ChunkField::Target, 5);
+        assert_eq!(c.min_secs, 5.0);
+        // Min cannot pass the target; max cannot go below it or over 60.
+        let c = set_chunk(
+            ChunkingSettings {
+                target_secs: 10.0,
+                ..d
+            },
+            ChunkField::Min,
+            25,
+        );
+        assert_eq!(c.min_secs, 10.0);
+        let c = set_chunk(
+            ChunkingSettings {
+                target_secs: 10.0,
+                ..d
+            },
+            ChunkField::Min,
+            0,
+        );
+        assert_eq!(c.min_secs, 2.0);
+        let c = set_chunk(
+            ChunkingSettings {
+                target_secs: 10.0,
+                ..d
+            },
+            ChunkField::Max,
+            5,
+        );
+        assert_eq!(c.max_secs, 10.0);
+        let c = set_chunk(d, ChunkField::Max, 90);
+        assert_eq!(c.max_secs, 60.0);
+        // Pause 50..=1000.
+        assert_eq!(set_chunk(d, ChunkField::Pause, 10).min_pause_ms, 50);
+        assert_eq!(set_chunk(d, ChunkField::Pause, 5000).min_pause_ms, 1000);
+        assert_eq!(set_chunk(d, ChunkField::Pause, 300).min_pause_ms, 300);
+        // The bounds follow the target.
+        let b = chunk_bounds(&ChunkingSettings {
+            target_secs: 12.0,
+            ..d
+        });
+        assert_eq!((b.min, b.max), ((2, 12), (12, 60)));
+    }
+
+    #[test]
+    fn profile_ids_are_safe_and_unique() {
+        let none: Vec<String> = vec![];
+        assert_eq!(profile_id_for("Cardiología", &none), "cardiología");
+        assert_eq!(profile_id_for("  Mi  perfil / 2 ", &none), "mi-perfil-2");
+        assert_eq!(profile_id_for("../..", &none), "profile");
+        assert_eq!(profile_id_for("", &none), "profile");
+        let existing = vec!["general".to_string(), "general-2".to_string()];
+        assert_eq!(profile_id_for("General", &existing), "general-3");
+        for name in ["a.b", "c:d", "e\\f"] {
+            let id = profile_id_for(name, &none);
+            assert!(!id.contains(['/', '\\', '.', ':']));
+        }
+    }
+
+    #[test]
+    fn editable_profile_falls_back_to_the_first() {
+        let p = |id: &str| Profile {
+            id: id.into(),
+            ..Profile::general()
+        };
+        let list = vec![p("a"), p("b")];
+        assert_eq!(editable_profile(&list, "b").unwrap().id, "b");
+        assert_eq!(editable_profile(&list, "gone").unwrap().id, "a");
+        assert!(editable_profile(&[], "a").is_none());
+    }
+
+    #[test]
+    fn coalescer_caps_and_drains_one_batch() {
+        let mut c = Coalescer::new(50);
+        for i in 0..1000 {
+            c.push(i);
+        }
+        let batch = c.drain();
+        assert_eq!(batch.len(), 50);
+        assert_eq!((batch[0], batch[49]), (950, 999));
+        assert!(c.drain().is_empty());
+        c.push(1);
+        assert_eq!(c.drain(), vec![1]);
+    }
+
+    #[test]
+    fn diagnostic_marks_changed_bytes() {
+        let first = diagnostic_bytes(None, &[1, 0x20, 0xff]);
+        assert_eq!(
+            first,
+            vec![
+                ("01".to_string(), false),
+                ("20".to_string(), false),
+                ("ff".to_string(), false)
+            ]
+        );
+        let second = diagnostic_bytes(Some(&[1, 0x20, 0xff]), &[1, 0x21, 0xff]);
+        assert_eq!(
+            second.iter().map(|(_, c)| *c).collect::<Vec<_>>(),
+            [false, true, false]
+        );
+        // A report of another length has nothing to compare with.
+        assert!(diagnostic_bytes(Some(&[1]), &[1, 2])
+            .iter()
+            .all(|(_, c)| !c));
+    }
+
+    #[test]
+    fn model_rows_mark_selected_loaded_and_progress() {
+        let mut m = ModelInfo {
+            id: "a".into(),
+            name: "A".into(),
+            description: "d".into(),
+            filename: "f".into(),
+            source: medict_core::models::model::ModelSource::Url {
+                url: String::new(),
+                sha256: None,
+            },
+            size_mb: 100,
+            is_downloaded: false,
+            is_downloading: true,
+            partial_size: 52_428_800,
+            accuracy_score: 0.0,
+            speed_score: 0.0,
+            supports_translation: false,
+            is_recommended: false,
+            supported_languages: vec!["es".into(), "en".into()],
+            supports_language_selection: true,
+            is_custom: false,
+            supports_streaming: true,
+            supports_language_detection: false,
+        };
+        let mut progress = HashMap::new();
+        // Without a live event the partial size gives the fraction.
+        let rows = model_rows(std::slice::from_ref(&m), Some("a"), None, &progress);
+        assert!(rows[0].selected && !rows[0].loaded && rows[0].streaming);
+        assert!((rows[0].progress - 0.5).abs() < 1e-6);
+        assert_eq!(rows[0].languages, "es, en");
+        progress.insert("a".to_string(), 0.75);
+        let rows = model_rows(std::slice::from_ref(&m), None, Some("a"), &progress);
+        assert!(rows[0].loaded && !rows[0].selected);
+        assert_eq!(rows[0].progress, 0.75);
+        m.is_downloading = false;
+        m.is_downloaded = true;
+        assert_eq!(model_rows(&[m], None, None, &progress)[0].progress, 0.0);
+        assert_eq!(download_fraction(1, 4), 0.25);
+        assert_eq!(download_fraction(1, 0), 0.0);
+        assert_eq!(download_fraction(9, 4), 1.0);
+        let many: Vec<String> = (0..9).map(|i| i.to_string()).collect();
+        assert_eq!(languages_text(&many), "0, 1, 2, 3, 4, 5 +3");
+    }
+}

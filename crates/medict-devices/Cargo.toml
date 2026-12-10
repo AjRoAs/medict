@@ -1,0 +1,14 @@
+[package]
+name = "medict-devices"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Dictation microphone profiles (SpeechMike, SpeechOne, PowerMic) and HID report decoding"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+hidapi = "2.6"
+
+[dev-dependencies]
+tempfile = "3"

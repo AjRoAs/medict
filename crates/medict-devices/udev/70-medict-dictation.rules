@@ -1,0 +1,6 @@
+# Grant the logged-in user access to dictation microphones (hidraw) for Medict.
+# Install: sudo cp 70-medict-dictation.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+# Philips / Speech Processing Solutions (SpeechMike, SpeechOne)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0911", TAG+="uaccess"
+# Nuance (PowerMic)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0554", TAG+="uaccess"

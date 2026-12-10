@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "handy-app",
+      "name": "medict-app",
       "dependencies": {
         "@handy-computer/models": "0.5.0",
         "@tailwindcss/vite": "^4.1.16",

@@ -1,0 +1,102 @@
+# Philips SpeechMike III (LFH3200) and wired SpeechMike Premium / Premium Touch
+# (LFH35xx, LFH36xx, SMP37xx, SMP38xx). All share USB 0911:0c1c in HID mode, per
+# [S2], and the same report layout, so a single profile covers them.
+# NOT verified on hardware by this project (verified = false); [S1] hardware-tested
+# the SpeechMike III only.
+# Input report: 9 bytes, byte 0 = 0x80 (BUTTON_PRESS_EVENT), buttons are a
+# little-endian 16-bit mask at bytes 7..8 (bit n < 8 -> byte 7 mask 1<<n,
+# bit n >= 8 -> byte 8 mask 1<<(n-8)). Several buttons can be set at once.
+# Unnumbered reports: byte indexes are the payload as returned by hidapi.
+# Sources:
+#   [S1] https://github.com/bany08/speechmike-ptt  (CLAUDE.md "Hardware facts",
+#        speechmike_ptt/devices.py) - hardware-tested on a SpeechMike III 0911:0c1c:
+#        Record, Play, FastForward, Rewind, EndOfLetter, Insert, F1, F2, F3.
+#   [S2] https://github.com/GoogleChromeLabs/dictation_support
+#        (src/speechmike_hid_device.ts BUTTON_MAPPINGS_SPEECHMIKE, getInputBitmask
+#        = getUint16(7, LE); src/dictation_device_manager.ts DEVICE_FILTERS)
+#        - source of Stop (bit 9) and F4 (bit 4) and the LED output report.
+# Not mapped (no DictationButton): COMMAND bit5, INSTR bit15, SCAN_END bit0, SCAN_SUCCESS bit7.
+# Not mapped (no source): Trigger.
+# CAVEAT [S2]: "slider" models add the slider position to the Record/Stop/Play/
+# Rewind/FastForward bits (see sliderBitsFilter in [S2]), so those buttons can
+# show spurious transitions on slider variants until filtered.
+#
+# LED output report [S2 sendLedState]: write buffer = [report id 0x00, 0x02 (SET_LED),
+# i0..i7] with i5 = record green(bits0-1)|record red(2-3)|instr green(4-5)|instr red(6-7),
+# i6 = ins/ovr button green(bits4-5)|red(6-7), i7 = F4|F3<<2|F2<<4|F1<<6; mode 0 off,
+# 1 slow blink, 2 fast blink, 3 on. Record = record+ins green ON (SimpleLedState
+# RECORD_INSERT), Standby = both green slow-blink. "Insert" omitted: no source.
+
+name = "Philips SpeechMike III / Premium (wired)"
+vendor_id = 0x0911
+product_ids = [0x0c1c]
+usage_page = 0xFFA0
+verified = false
+
+[[buttons]]
+button = "Record"
+byte = 8
+mask = 0x01
+
+[[buttons]]
+button = "Stop"
+byte = 8
+mask = 0x02
+
+[[buttons]]
+button = "Play"
+byte = 8
+mask = 0x04
+
+[[buttons]]
+button = "FastForward"
+byte = 8
+mask = 0x08
+
+[[buttons]]
+button = "Rewind"
+byte = 8
+mask = 0x10
+
+[[buttons]]
+button = "EndOfLetter"
+byte = 8
+mask = 0x20
+
+[[buttons]]
+button = "Insert"
+byte = 8
+mask = 0x40
+
+[[buttons]]
+button = "F1"
+byte = 7
+mask = 0x02
+
+[[buttons]]
+button = "F2"
+byte = 7
+mask = 0x04
+
+[[buttons]]
+button = "F3"
+byte = 7
+mask = 0x08
+
+[[buttons]]
+button = "F4"
+byte = 7
+mask = 0x10
+
+[[leds]]
+led = "Off"
+report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00]
+
+[[leds]]
+led = "Record"
+report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x03, 0x30, 0x00]
+
+[[leds]]
+led = "Standby"
+report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x01, 0x10, 0x00]
+

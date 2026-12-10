@@ -1,0 +1,61 @@
+# Nuance PowerMic II and PowerMic III. Both enumerate as USB 0554:1001 (PowerMic II
+# "PowerMicII-NS", HID interface 3; PowerMic III uses the same VID/PID in [S2]), so one
+# profile covers both - there is no separate powermic-iii profile because VID/PID
+# must be unique. HID usage page 0x01, usage 0x00. verified = false.
+#
+# Input report (3 bytes via hidapi, unnumbered; 4 with the leading 0x00 that raw
+# Windows reads add): byte 0 constant 0x00, byte 1 = HID buttons 1-8 (button 1 = bit 0),
+# byte 2 = HID buttons 9-14. Buttons 1..10 in order: Transcribe, Tab backward, Dictate,
+# Tab forward, Rewind, Fast forward, Stop/Play, Custom left, Enter/Select, Custom right.
+# Sources:
+#   [S3] https://github.com/ryancummings/qmk-dictation-hid  (README "Buttons and
+#        reports", keyboards/planck/keymaps/dictation_hid/powermic.h) - USBPcap-derived
+#        PowerMic II descriptor and per-button reports, e.g. Dictate = 00 04 00.
+#   [S4] https://github.com/pmcheng/PBF (PowerMic_Buttons_for_Fluency.ahk) - PowerMic
+#        0554:1001 usage page 1 usage 0, raw data word 0x4 = Dictate.
+#   [S2] https://github.com/GoogleChromeLabs/dictation_support (src/powermic_3_device.ts:
+#        bitmask = getUint16(1, LE); RECORD = bit 2) - same layout for the PowerMic III.
+# The unnumbered-report indexing (byte 1/2 after a constant byte 0) comes from those
+# sources, not from our own capture: confirm with the diagnostic dump.
+# Mapped: Dictate=Record, Rewind, Fast forward, Stop/Play=Play. Not mapped (no
+# DictationButton and no source for a mapping): Transcribe, Tab backward/forward,
+# Custom left/right, Enter/Select. Trigger: the real handset's trigger is not in this
+# report ([S3] item 7), so it is omitted.
+#
+# LED [S3] (output report type 2, 1 byte; PowerScribe sets 01 while recording) and
+# [S2] (setLed: sendReport(0, [state]), OFF=0, RED=1, GREEN=2). Write buffer = [report id
+# 0x00, state]. Standby/Insert have no source and are omitted.
+
+name = "Nuance PowerMic II / III"
+vendor_id = 0x0554
+product_ids = [0x1001]
+usage_page = 0x01
+verified = false
+
+[[buttons]]
+button = "Record"
+byte = 1
+mask = 0x04
+
+[[buttons]]
+button = "Rewind"
+byte = 1
+mask = 0x10
+
+[[buttons]]
+button = "FastForward"
+byte = 1
+mask = 0x20
+
+[[buttons]]
+button = "Play"
+byte = 1
+mask = 0x40
+
+[[leds]]
+led = "Off"
+report = [0x00, 0x00]
+
+[[leds]]
+led = "Record"
+report = [0x00, 0x01]

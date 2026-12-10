@@ -1,0 +1,96 @@
+[package]
+name = "medict-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Medict dictation core: audio, transcription, models, output (UI-agnostic)"
+
+[features]
+default = ["gpu"]
+# GPU acceleration for transcribe-cpp. The backend features are selected per
+# target in the `[target.*.dependencies]` tables below (the same sets
+# src-tauri uses); this feature only switches those optional entries on.
+# Without it transcribe-cpp is built with no backend features (CPU only).
+gpu = ["dep:transcribe-cpp"]
+
+[dependencies]
+natural = "0.5.0"
+regex = "1"
+strsim = "0.11.0"
+anyhow = "1.0.95"
+crossbeam-channel = "0.5"
+directories = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+log = "0.4.25"
+libc = "0.2"
+once_cell = "1"
+tokio = { version = "1.43.0", features = ["process", "sync", "time", "macros", "rt", "rt-multi-thread"] }
+reqwest = { version = "0.12", features = ["json", "stream", "gzip", "brotli", "deflate"] }
+futures-util = "0.3"
+sha2 = "0.10"
+hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downloads", features = ["tokio"] }
+hound = "3.5.1"
+earshot = "1.2.2"
+rustfft = "6.4.0"
+handy-recorder = "0.1.2"
+enigo = "0.6.1"
+handy-keys = "0.3.5"
+# Clipboard access (what tauri-plugin-clipboard-manager wraps). Default features
+# keep image support, so an image on the clipboard survives a paste.
+arboard = { version = "3.6.1", features = ["wayland-data-control"] }
+# CPU-only baseline (what `--no-default-features` builds).
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["serde"] }
+
+# GPU entries: same crate, optional, adding the per-target backend features.
+# Cargo unifies them with the baseline entry when `gpu` is on.
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"], optional = true }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"], optional = true }
+
+# System output mute while recording (the Windows endpoint-volume COM API);
+# IsWow64Process2 lookup for the emulated-x64-on-ARM64 GPU guard.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61.3", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Reliable paste (lazy NSPasteboard promises) and the frontmost-app PID.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1.43.0", features = ["macros", "net", "io-util", "sync", "time", "rt-multi-thread"] }
+
+# The engine launches its worker from the current executable, so this test
+# binary must answer a worker invocation itself: it has its own `main`.
+[[test]]
+name = "integration_wav"
+harness = false
+
+# `Core::start` probes the compute devices with a worker launched from the
+# current executable: this test binary answers that invocation itself.
+[[test]]
+name = "core_facade"
+harness = false

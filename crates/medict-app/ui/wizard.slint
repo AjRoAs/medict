@@ -1,0 +1,399 @@
+// The first-run wizard (spec §6 item 4): welcome, permissions, model, test.
+//
+// Shown at startup while no model is selected. Rust (`src/wizard_ui.rs`)
+// owns the logic and fills `WizardState`; `src/wizard.rs` decides the steps,
+// when "Next" is enabled and which model to recommend. The model rows are the
+// settings window's `ModelRow`.
+
+import { Button, ProgressIndicator, Palette, TextEdit, ScrollView } from "std-widgets.slint";
+import { ModelRow } from "settings/state.slint";
+import { PageTitle, Hint, SectionTitle } from "settings/widgets.slint";
+
+export global WizardState {
+    in-out property <int> step: 0;
+    in property <int> step-count: 4;
+    in property <bool> can-next: true;
+    in property <bool> last-step: false;
+    callback next();
+    callback back();
+
+    // Permissions (macOS asks for them; elsewhere `permissions-needed` is false).
+    in property <bool> permissions-needed: false;
+    in property <bool> microphone-granted: true;
+    in property <bool> accessibility-granted: true;
+    callback open-microphone-settings();
+    callback open-accessibility-settings();
+
+    // Model
+    /// The profile's language code (`es`, `en`, ...).
+    in property <string> language;
+    out property <string> language-label: self.language == "es" ? @tr("Spanish") : (self.language == "en" ? @tr("English") : self.language);
+    in property <[ModelRow]> recommended: [];
+    in property <[ModelRow]> alternatives: [];
+    in-out property <bool> show-alternatives: false;
+    /// 0 none, 1 the download failed, 2 the model could not be loaded.
+    in property <int> error-kind: 0;
+    in property <string> error-detail;
+    callback download-model(string);
+    callback cancel-download(string);
+    callback select-model(string);
+
+    // Test dictation
+    in property <string> shortcut;
+    in-out property <string> test-text;
+    /// 0 idle, 1 recording, 2 transcribing or pasting.
+    in property <int> dictation: 0;
+    in property <string> last-result;
+    callback toggle-dictation();
+}
+
+component Card inherits Rectangle {
+    background: Palette.alternate-background;
+    border-radius: 8px;
+}
+
+component WizardModelCard inherits Rectangle {
+    in property <ModelRow> m;
+    in property <bool> featured: false;
+    background: m.selected ? Palette.accent-background.with-alpha(0.15) : Palette.alternate-background;
+    border-radius: 8px;
+    border-width: m.selected || featured ? 1px : 0px;
+    border-color: Palette.accent-background;
+    min-height: layout.preferred-height + 24px;
+
+    layout := VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: m.name;
+                font-weight: 600;
+                color: Palette.foreground;
+                overflow: elide;
+            }
+            if featured: Text {
+                text: @tr("Recommended");
+                color: Palette.accent-background;
+                font-weight: 600;
+            }
+            if m.selected: Text {
+                text: @tr("Selected");
+                color: #2e7d32;
+                font-weight: 600;
+            }
+        }
+        Hint {
+            text: m.description;
+        }
+        Text {
+            font-size: 12px;
+            color: Palette.foreground.with-alpha(0.8);
+            wrap: word-wrap;
+            text: @tr("{} MB", m.size-mb) + "  |  " + @tr("Languages: {}", m.languages);
+        }
+        if m.downloading: HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                ProgressIndicator {
+                    progress: m.progress;
+                }
+            }
+            Text {
+                vertical-alignment: center;
+                text: round(m.progress * 100) + " %";
+                color: Palette.foreground;
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => {
+                    WizardState.cancel-download(m.id);
+                }
+            }
+        }
+        if !m.downloading && !m.selected: HorizontalLayout {
+            alignment: end;
+            if !m.downloaded: Button {
+                text: @tr("Download");
+                primary: true;
+                clicked => {
+                    WizardState.download-model(m.id);
+                }
+            }
+            if m.downloaded: Button {
+                text: @tr("Use this model");
+                primary: true;
+                clicked => {
+                    WizardState.select-model(m.id);
+                }
+            }
+        }
+    }
+}
+
+component PermissionRow inherits Card {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> granted;
+    callback open();
+    min-height: row.preferred-height + 24px;
+    row := HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            Hint {
+                text: root.hint;
+            }
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.granted ? @tr("Allowed") : @tr("Not allowed yet");
+            color: root.granted ? #2e7d32 : #b26a00;
+            font-weight: 600;
+        }
+        if !root.granted: VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Open System Settings");
+                clicked => {
+                    root.open();
+                }
+            }
+        }
+    }
+}
+
+/// A button that never takes the keyboard focus, so the test box keeps it
+/// (the dictation pastes into the focused field).
+component DictateButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    min-width: 200px;
+    border-radius: 18px;
+    background: active ? #c62828 : Palette.accent-background;
+    Text {
+        text: root.label;
+        color: root.active ? white : Palette.accent-foreground;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component WizardWindow inherits Window {
+    title: @tr("Welcome to medict");
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 640px;
+    preferred-height: 640px;
+    min-width: 560px;
+    min-height: 480px;
+    background: Palette.background;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        // Step indicator
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for i in WizardState.step-count: Rectangle {
+                width: 28px;
+                height: 6px;
+                border-radius: 3px;
+                background: i <= WizardState.step ? Palette.accent-background : Palette.foreground.with-alpha(0.2);
+            }
+            Text {
+                text: @tr("Step {} of {}", WizardState.step + 1, WizardState.step-count);
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.65);
+            }
+        }
+
+        // Content
+        VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+            alignment: start;
+
+            if WizardState.step == 0: VerticalLayout {
+                spacing: 12px;
+                PageTitle {
+                    text: @tr("Welcome to medict");
+                }
+                Text {
+                    wrap: word-wrap;
+                    color: Palette.foreground;
+                    text: @tr("medict turns your voice into text in any application. Everything is transcribed on this computer: your audio never leaves it.");
+                }
+                Text {
+                    wrap: word-wrap;
+                    color: Palette.foreground;
+                    text: @tr("This short setup checks the permissions, downloads a speech model and lets you try a dictation. It takes a few minutes, mostly the download.");
+                }
+            }
+
+            if WizardState.step == 1: VerticalLayout {
+                spacing: 10px;
+                PageTitle {
+                    text: @tr("Permissions");
+                }
+                if !WizardState.permissions-needed: Text {
+                    wrap: word-wrap;
+                    color: Palette.foreground;
+                    text: @tr("This system needs no special permissions for medict. You can continue.");
+                }
+                if WizardState.permissions-needed: VerticalLayout {
+                    spacing: 10px;
+                    Hint {
+                        text: @tr("medict needs two permissions. Allow them in System Settings; this page updates by itself.");
+                    }
+                    PermissionRow {
+                        title: @tr("Microphone");
+                        hint: @tr("To hear you while you dictate.");
+                        granted: WizardState.microphone-granted;
+                        open => {
+                            WizardState.open-microphone-settings();
+                        }
+                    }
+                    PermissionRow {
+                        title: @tr("Accessibility");
+                        hint: @tr("To detect the shortcut and paste the text into other applications.");
+                        granted: WizardState.accessibility-granted;
+                        open => {
+                            WizardState.open-accessibility-settings();
+                        }
+                    }
+                }
+            }
+
+            if WizardState.step == 2: VerticalLayout {
+                spacing: 10px;
+                PageTitle {
+                    text: @tr("Speech model");
+                }
+                Hint {
+                    text: @tr("Recommended for {}: a small, fast model for your first dictation. You can change it later in the settings.", WizardState.language-label);
+                }
+                if WizardState.error-kind != 0: Text {
+                    wrap: word-wrap;
+                    color: #c62828;
+                    text: (WizardState.error-kind == 1 ? @tr("The model could not be downloaded") : @tr("The model could not be loaded")) + ": " + WizardState.error-detail;
+                }
+                for mr in WizardState.recommended: WizardModelCard {
+                    m: mr;
+                    featured: true;
+                }
+                if WizardState.alternatives.length > 0: HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        height: 28px;
+                        width: toggle-text.preferred-width + 8px;
+                        toggle-text := Text {
+                            text: WizardState.show-alternatives ? @tr("Hide other models") : @tr("Other models");
+                            color: Palette.accent-background;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => {
+                                WizardState.show-alternatives = !WizardState.show-alternatives;
+                            }
+                        }
+                    }
+                }
+                if WizardState.show-alternatives: ScrollView {
+                    height: 200px;
+                    VerticalLayout {
+                        spacing: 8px;
+                        padding-right: 16px;
+                        for mr in WizardState.alternatives: WizardModelCard {
+                            m: mr;
+                        }
+                    }
+                }
+            }
+
+            if WizardState.step == 3: VerticalLayout {
+                spacing: 10px;
+                PageTitle {
+                    text: @tr("Try a dictation");
+                }
+                Text {
+                    wrap: word-wrap;
+                    color: Palette.foreground;
+                    text: @tr("Click in the box, press {} and speak (press it again to finish), or use the button below. The text appears in the box.", WizardState.shortcut);
+                }
+                TextEdit {
+                    height: 110px;
+                    text <=> WizardState.test-text;
+                    wrap: word-wrap;
+                    init => {
+                        self.focus();
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    DictateButton {
+                        label: WizardState.dictation == 0 ? @tr("Start dictation") : (WizardState.dictation == 1 ? @tr("Stop and paste") : @tr("Transcribing..."));
+                        active: WizardState.dictation == 1;
+                        clicked => {
+                            WizardState.toggle-dictation();
+                        }
+                    }
+                }
+                SectionTitle {
+                    text: @tr("Last result");
+                }
+                Card {
+                    min-height: 56px;
+                    Text {
+                        x: 12px;
+                        y: 8px;
+                        width: parent.width - 24px;
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                        text: WizardState.last-result == "" ? @tr("Nothing yet.") : WizardState.last-result;
+                    }
+                }
+            }
+        }
+
+        // Navigation
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            if WizardState.step > 0: Button {
+                text: @tr("Back");
+                clicked => {
+                    WizardState.back();
+                }
+            }
+            Button {
+                text: WizardState.last-step ? @tr("Finish") : @tr("Next");
+                primary: true;
+                enabled: WizardState.can-next;
+                clicked => {
+                    WizardState.next();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,118 @@
+import { Button, ProgressIndicator, Palette } from "std-widgets.slint";
+import { SettingsState, ModelRow } from "state.slint";
+import { PageTitle, Hint } from "widgets.slint";
+
+component ModelCard inherits Rectangle {
+    in property <ModelRow> m;
+    private property <bool> confirm-delete: false;
+    background: m.selected ? Palette.accent-background.with-alpha(0.15) : Palette.alternate-background;
+    border-radius: 8px;
+    border-width: m.selected ? 1px : 0px;
+    border-color: Palette.accent-background;
+    min-height: layout.preferred-height + 24px;
+
+    layout := VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: m.name;
+                font-weight: 600;
+                color: Palette.foreground;
+                overflow: elide;
+            }
+            if m.loaded: Text {
+                text: @tr("Loaded");
+                color: #2e7d32;
+                font-weight: 600;
+            }
+            if m.selected && !m.loaded: Text {
+                text: @tr("Selected");
+                color: Palette.accent-background;
+                font-weight: 600;
+            }
+        }
+        Hint {
+            text: m.description;
+        }
+        Text {
+            font-size: 12px;
+            color: Palette.foreground.with-alpha(0.8);
+            wrap: word-wrap;
+            text: @tr("{} MB", m.size-mb) + "  |  " + (m.streaming ? @tr("Streaming: yes") : @tr("Streaming: no")) + "  |  " + @tr("Languages: {}", m.languages);
+        }
+        if m.downloading: HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                ProgressIndicator {
+                    progress: m.progress;
+                }
+            }
+            Text {
+                vertical-alignment: center;
+                text: round(m.progress * 100) + " %";
+                color: Palette.foreground;
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => {
+                    SettingsState.cancel-download(m.id);
+                }
+            }
+        }
+        if !m.downloading: HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            if !m.downloaded: Button {
+                text: @tr("Download");
+                primary: true;
+                clicked => {
+                    SettingsState.download-model(m.id);
+                }
+            }
+            if m.downloaded && !m.selected: Button {
+                text: @tr("Use this model");
+                primary: true;
+                clicked => {
+                    SettingsState.select-model(m.id);
+                }
+            }
+            if m.downloaded && !confirm-delete: Button {
+                text: @tr("Delete");
+                clicked => {
+                    confirm-delete = true;
+                }
+            }
+            if m.downloaded && confirm-delete: Button {
+                text: @tr("Delete files?");
+                clicked => {
+                    confirm-delete = false;
+                    SettingsState.delete-model(m.id);
+                }
+            }
+            if m.downloaded && confirm-delete: Button {
+                text: @tr("Keep");
+                clicked => {
+                    confirm-delete = false;
+                }
+            }
+        }
+    }
+}
+
+export component ModelsPage inherits VerticalLayout {
+    spacing: 8px;
+    PageTitle {
+        text: @tr("Models");
+    }
+    Hint {
+        text: @tr("Models run on this computer. Streaming models show the text while you speak.");
+    }
+    for mr in SettingsState.models: ModelCard {
+        m: mr;
+    }
+}

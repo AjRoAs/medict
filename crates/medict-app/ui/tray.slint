@@ -1,0 +1,71 @@
+// The tray icon and its menu (spec §6.1).
+//
+// Everything the tray shows is fed from Rust (`src/tray.rs`): the dictation
+// state, the active notice and the profile list. The icons are embedded in
+// the binary with `@image-url`, so the tray never depends on files next to
+// the executable.
+
+import { NoticeKind, NoticeText } from "notice.slint";
+
+/// Dictation stage, as the tray draws it (Pasting shows as Transcribing).
+export enum TrayState { idle, recording, transcribing }
+
+export struct ProfileItem {
+    id: string,
+    name: string,
+    active: bool,
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <TrayState> state: TrayState.idle;
+    /// The most recent active notice; `none` when nothing needs attention.
+    in property <NoticeKind> notice: NoticeKind.none;
+    /// The taskbar is light, so the tray needs the dark glyphs.
+    in property <bool> light-taskbar: false;
+    in property <[ProfileItem]> profiles;
+
+    callback toggle-dictation();
+    callback select-profile(string);
+    callback open-settings();
+    callback quit();
+
+    tooltip: notice == NoticeKind.none ? "medict" : "medict — " + NoticeText.title(notice);
+    title: "medict";
+
+    // Light glyphs on a dark taskbar, dark glyphs on a light one. The warning
+    // badge only marks the idle icon; busy states keep their own icon.
+    icon: state == TrayState.recording
+        ? (light-taskbar ? @image-url("../assets/tray_recording_dark.png") : @image-url("../assets/tray_recording.png"))
+        : state == TrayState.transcribing
+        ? (light-taskbar ? @image-url("../assets/tray_transcribing_dark.png") : @image-url("../assets/tray_transcribing.png"))
+        : notice != NoticeKind.none
+        ? (light-taskbar ? @image-url("../assets/tray_idle_warning_dark.png") : @image-url("../assets/tray_idle_warning.png"))
+        : (light-taskbar ? @image-url("../assets/tray_idle_dark.png") : @image-url("../assets/tray_idle.png"));
+
+    clicked => { root.open-settings(); }
+
+    Menu {
+        MenuItem {
+            title: root.state == TrayState.idle ? @tr("Start Dictation") : @tr("Stop Dictation");
+            activated => { root.toggle-dictation(); }
+        }
+        Menu {
+            title: @tr("Profile");
+            for profile in root.profiles: MenuItem {
+                title: profile.name;
+                checkable: true;
+                checked: profile.active;
+                activated => { root.select-profile(profile.id); }
+            }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Settings");
+            activated => { root.open-settings(); }
+        }
+        MenuItem {
+            title: @tr("Quit");
+            activated => { root.quit(); }
+        }
+    }
+}

@@ -1,0 +1,74 @@
+[package]
+name = "medict-app"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Medict desktop app (Slint): tray, wiring of the core and dictation devices"
+default-run = "medict"
+
+[[bin]]
+name = "medict"
+path = "src/main.rs"
+
+[features]
+default = ["gpu"]
+# GPU transcription (forwards to medict-core). Local dev runs use
+# `--no-default-features` (CPU only, no Vulkan SDK needed).
+gpu = ["medict-core/gpu"]
+
+[dependencies]
+medict-core = { path = "../medict-core", default-features = false }
+medict-devices = { path = "../medict-devices" }
+# `unstable-winit-030`: the overlay needs the native window (spec §6.2).
+slint = { version = "1.19.1", features = ["unstable-winit-030"] }
+raw-window-handle = "0.6"
+anyhow = "1.0.95"
+auto-launch = "0.6.1"
+clap = { version = "4", features = ["derive"] }
+crossbeam-channel = "0.5"
+flexi_logger = "0.32"
+interprocess = "2.4"
+log = "0.4.25"
+sys-locale = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_HiDpi",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Wayland has no overlay window: notices become desktop notifications.
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = "0.3"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat"] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+# Packaging: build first with `cargo build -p medict-app --release --no-default-features`, then
+# `cargo packager -p medict-app --release --formats nsis --out-dir target/release` (see BUILD-native.md). Paths are relative to this crate.
+[package.metadata.packager]
+product-name = "Medict"
+identifier = "com.ajroas.medict"
+version = "0.1.0"
+description = "Local dictation for clinicians"
+authors = ["ajroas"]
+license-file = "../../LICENSE"
+formats = ["nsis", "dmg", "deb", "appimage"]
+icons = ["assets/32x32.png", "assets/128x128.png", "assets/128x128@2x.png", "assets/icon.icns", "assets/icon.ico"]
+binaries = [{ path = "medict", main = true }]
+# Same layout build.rs stages for dev runs: <exe dir>/resources/{models/*.gguf, *.wav}.
+resources = [
+  { src = "assets/models/silero-vad-v6.2-F32.gguf", target = "resources/models/silero-vad-v6.2-F32.gguf" },
+  { src = "assets/*.wav", target = "resources" },
+]
+
+[package.metadata.packager.nsis]
+installer-icon = "assets/icon.ico"
+installer-mode = "currentUser"
