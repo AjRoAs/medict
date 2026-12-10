@@ -1,0 +1,58 @@
+# medict UI strings (es). msgids are the English source strings in ui/*.slint.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: es\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "No Model Selected"
+msgstr "Ningún modelo seleccionado"
+
+msgid "Model Failed to Load"
+msgstr "Error al cargar el modelo"
+
+msgid "Microphone Unavailable"
+msgstr "Micrófono no disponible"
+
+msgid "Microphone Is Silent"
+msgstr "El micrófono está en silencio"
+
+msgid "Transcription Failed"
+msgstr "Error de transcripción"
+
+msgid "Paste Failed"
+msgstr "Error al pegar el texto"
+
+msgid "Download Failed"
+msgstr "Error en la descarga"
+
+msgid "Dictation Microphone Disconnected"
+msgstr "Dictáfono desconectado"
+
+msgid "Window Changed While Typing"
+msgstr "Cambió la ventana durante la escritura"
+
+msgid "Invalid Configuration File"
+msgstr "Archivo de configuración no válido"
+
+msgid "Shortcut Unavailable"
+msgstr "Atajo no disponible"
+
+msgid "Start Dictation"
+msgstr "Empezar dictado"
+
+msgid "Stop Dictation"
+msgstr "Parar dictado"
+
+msgid "Profile"
+msgstr "Perfil"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "The settings window is coming soon."
+msgstr "La ventana de ajustes llegará pronto."
+

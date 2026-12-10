@@ -1,0 +1,35 @@
+[package]
+name = "medict-app"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Medict desktop app (Slint): tray, wiring of the core and dictation devices"
+default-run = "medict"
+
+[[bin]]
+name = "medict"
+path = "src/main.rs"
+
+[features]
+default = ["gpu"]
+# GPU transcription (forwards to medict-core). Local dev runs use
+# `--no-default-features` (CPU only, no Vulkan SDK needed).
+gpu = ["medict-core/gpu"]
+
+[dependencies]
+medict-core = { path = "../medict-core", default-features = false }
+medict-devices = { path = "../medict-devices" }
+slint = "1.19.1"
+anyhow = "1.0.95"
+clap = { version = "4", features = ["derive"] }
+crossbeam-channel = "0.5"
+flexi_logger = "0.32"
+interprocess = "2.4"
+log = "0.4.25"
+sys-locale = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
+[build-dependencies]
+slint-build = "1.19.1"
