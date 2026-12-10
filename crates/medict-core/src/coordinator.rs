@@ -562,7 +562,8 @@ pub(crate) trait Effects: Send + Sync + 'static {
     /// Stop the recording and process it. Must not block: when processing
     /// ends, call [`Coordinator::notify_processing_finished`].
     fn stop(&self, source: &InputSource);
-    /// A cancel arrived while recording or processing.
+    /// A cancel arrived while recording or processing: cancel the pipeline.
+    /// Runs on the coordinator thread, so it is ordered with every start.
     fn cancelled(&self);
 }
 
@@ -576,7 +577,9 @@ pub(crate) struct Coordinator {
 }
 
 impl Coordinator {
-    pub(crate) fn spawn(effects: Arc<dyn Effects>) -> Self {
+    /// Starts the coordinator thread; its handle lets the owner wait for it
+    /// to stop after [`shutdown`](Self::shutdown).
+    pub(crate) fn spawn(effects: Arc<dyn Effects>) -> (Self, Option<thread::JoinHandle<()>>) {
         let (tx, rx) = mpsc::channel();
 
         let spawned = thread::Builder::new()
@@ -641,11 +644,15 @@ impl Coordinator {
                     error!("Dictation coordinator panicked: {e:?}");
                 }
             });
-        if let Err(e) = spawned {
-            error!("Failed to start the dictation coordinator: {e}");
-        }
+        let handle = match spawned {
+            Ok(handle) => Some(handle),
+            Err(e) => {
+                error!("Failed to start the dictation coordinator: {e}");
+                None
+            }
+        };
 
-        Self { tx }
+        (Self { tx }, handle)
     }
 
     pub(crate) fn input(&self, source: InputSource, is_pressed: bool, mode: Mode) {

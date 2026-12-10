@@ -570,3 +570,65 @@ fn cancel_does_not_block_the_caller() {
     assert_eq!(states(&events), [Recording, Idle]);
     assert!(rig.fake.cancelled.load(Ordering::SeqCst) >= 1);
 }
+
+/// A cancel while nothing runs (a dictaphone F4, `--cancel`) must not reach
+/// the next recording, however slow cancelling the pipeline is.
+#[test]
+fn idle_cancel_never_touches_the_next_dictation() {
+    let rig = Rig::with(|f| f.slow_cancel_ms.store(300, Ordering::SeqCst));
+    rig.input(DictationInput::Cancel(InputSource::Device("d1".into())));
+    rig.input(DictationInput::Press(InputSource::Keyboard));
+    rig.input(DictationInput::Release(InputSource::Keyboard));
+    let events = rig.events_until_done();
+    assert_eq!(states(&events), [Recording, Transcribing, Pasting, Idle]);
+    assert_eq!(pasted(&events), [rig.processed(RAW)]);
+    assert_eq!(rig.fake.cancelled.load(Ordering::SeqCst), 0);
+}
+
+/// Two quick cancels during a recording: one stop, back to idle, nothing
+/// pasted, and the next dictation is untouched by either.
+#[test]
+fn two_quick_cancels_during_a_recording() {
+    let rig = Rig::with(|f| f.slow_cancel_ms.store(200, Ordering::SeqCst));
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    rig.dictation
+        .input(DictationInput::Cancel(InputSource::Keyboard));
+    rig.dictation
+        .input(DictationInput::Cancel(InputSource::Cli));
+    let events = rig.drain_for(600);
+    assert_eq!(states(&events), [Recording, Idle]);
+    assert!(pasted(&events).is_empty());
+    assert_eq!(rig.fake.cancelled.load(Ordering::SeqCst), 1);
+
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    let events = rig.events_until_done();
+    assert_eq!(pasted(&events), [rig.processed(RAW)]);
+    assert_eq!(rig.fake.cancelled.load(Ordering::SeqCst), 1);
+}
+
+/// `shutdown` returns only once the cancel it issues has finished.
+#[test]
+fn shutdown_waits_for_the_cancel() {
+    let rig = Rig::with(|f| f.slow_cancel_ms.store(300, Ordering::SeqCst));
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    rig.dictation.shutdown();
+    assert_eq!(rig.fake.cancelled.load(Ordering::SeqCst), 1);
+}
+
+/// Nothing pasted, but a final text that diverged from the (empty) pasted
+/// part still reaches the clipboard instead of being dropped.
+#[test]
+fn unmatched_final_reaches_the_clipboard_even_when_nothing_was_pasted() {
+    let rig = progressive_rig(|f| *f.raw.lock().unwrap() = "otra cosa distinta".into());
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    // A committed filler: fed, but cleanup removes it, so nothing pastes.
+    rig.live("ehm ");
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    rig.events_until_done();
+    assert!(rig.fake.pasted.lock().unwrap().is_empty());
+    assert_eq!(
+        *rig.fake.clipboard.lock().unwrap(),
+        [rig.processed("otra cosa distinta")]
+    );
+}

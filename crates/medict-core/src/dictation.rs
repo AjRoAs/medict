@@ -122,6 +122,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Runs dictations: owns the coordinator thread and executes its effects.
 pub struct Dictation {
     inner: Arc<Inner>,
+    /// The coordinator thread, joined by `shutdown`.
+    thread: Mutex<Option<JoinHandle<()>>>,
+    shut_down: AtomicBool,
 }
 
 struct Inner {
@@ -164,7 +167,8 @@ impl Dictation {
             raised: Mutex::new(HashSet::new()),
         });
         let effects: Arc<dyn Effects> = inner.clone();
-        let _ = inner.coordinator.set(Coordinator::spawn(effects));
+        let (coordinator, thread) = Coordinator::spawn(effects);
+        let _ = inner.coordinator.set(coordinator);
 
         let weak = Arc::downgrade(&inner);
         host.set_tap(Some(Arc::new(move |event: &CoreEvent| {
@@ -174,7 +178,11 @@ impl Dictation {
                 }
             }
         })));
-        Dictation { inner }
+        Dictation {
+            inner,
+            thread: Mutex::new(thread),
+            shut_down: AtomicBool::new(false),
+        }
     }
 
     /// One input from any source. Never blocks: the pipeline work runs on
@@ -203,20 +211,11 @@ impl Dictation {
                     live.abort();
                 }
                 // Stopping the recorder and the engine can take a while (mic
-                // teardown), so it runs off the caller's thread; the
-                // coordinator hears of the cancel once it is done.
-                let pipeline = Arc::clone(&inner.pipeline);
-                let coordinator = coordinator.clone();
-                let spawned = thread::Builder::new()
-                    .name("dictation-cancel".into())
-                    .spawn(move || {
-                        pipeline.cancel();
-                        coordinator.notify_cancel(was_recording);
-                    });
-                if let Err(e) = spawned {
-                    error!("Failed to start the cancel thread: {e}");
-                    cancel_inline(inner, was_recording);
-                }
+                // teardown), so the coordinator thread does it: off the
+                // caller's thread, in order with every start, and only when
+                // something is running. A stale cancel can never stop a
+                // newer recording.
+                coordinator.notify_cancel(was_recording);
             }
         }
     }
@@ -229,25 +228,41 @@ impl Dictation {
 
     /// Cancels anything in progress. Dropping the `Dictation` then stops the
     /// coordinator thread.
+    ///
+    /// Waits (up to 5 s) for the coordinator thread to finish, so no cancel
+    /// is still running against the pipeline when this returns.
     pub fn shutdown(&self) {
+        if self.shut_down.swap(true, Ordering::AcqRel) {
+            return;
+        }
         self.input(DictationInput::Cancel(InputSource::Cli));
-    }
-}
-
-/// Without a cancel thread, cancel on the caller's thread after all.
-fn cancel_inline(inner: &Inner, was_recording: bool) {
-    inner.pipeline.cancel();
-    if let Some(c) = inner.coordinator() {
-        c.notify_cancel(was_recording);
+        if let Some(coordinator) = self.inner.coordinator.get() {
+            coordinator.shutdown();
+        }
+        let handle = lock(&self.thread).take();
+        if let Some(handle) = handle {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !handle.is_finished() && std::time::Instant::now() < deadline {
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else {
+                warn!("The dictation coordinator did not stop within 5 s");
+            }
+        }
+        self.inner.host.set_tap(None);
     }
 }
 
 impl Drop for Dictation {
     fn drop(&mut self) {
-        if let Some(coordinator) = self.inner.coordinator.get() {
-            coordinator.shutdown();
+        if !self.shut_down.swap(true, Ordering::AcqRel) {
+            if let Some(coordinator) = self.inner.coordinator.get() {
+                coordinator.shutdown();
+            }
+            self.inner.host.set_tap(None);
         }
-        self.inner.host.set_tap(None);
     }
 }
 
@@ -395,10 +410,6 @@ impl Inner {
         if !self.is_current(generation) {
             return;
         }
-        if report.pasted.is_empty() && report.diverted.trim().is_empty() {
-            self.nothing_came_out();
-            return;
-        }
         // The final text didn't extend what was pasted: the whole processed
         // final text goes to the clipboard (never pasted, so no duplicate).
         // Otherwise what couldn't be pasted does.
@@ -406,6 +417,10 @@ impl Inner {
             Some(text) => text.as_str(),
             None => report.diverted.trim_start(),
         };
+        if report.pasted.is_empty() && for_clipboard.trim().is_empty() {
+            self.nothing_came_out();
+            return;
+        }
         if !for_clipboard.trim().is_empty() {
             if let Err(e) = self.pipeline.copy_to_clipboard(for_clipboard) {
                 error!("Could not put the rest of the dictation on the clipboard: {e:#}");
@@ -482,8 +497,10 @@ impl Effects for Inner {
     }
 
     fn cancelled(&self) {
-        // Again here: a cancel that raced a start still running on the
-        // coordinator thread stops the recording that start opened.
+        // The only place the pipeline is cancelled: on the coordinator
+        // thread, after any start queued before the cancel (so a cancel that
+        // raced a start stops the recording that start opened) and before
+        // any start queued after it.
         self.recording.store(false, Ordering::Release);
         self.pipeline.cancel();
         self.emit_state(DictationState::Idle);
