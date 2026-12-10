@@ -978,8 +978,12 @@ impl ModelManager {
         // Check which models are already downloaded
         manager.update_download_status()?;
 
-        // Auto-select a model if none is currently selected
-        manager.auto_select_model_if_needed()?;
+        // Auto-select a model if none is currently selected. Not fatal: an
+        // unreadable settings file refuses the save (and says so), and the
+        // app must still start.
+        if let Err(e) = manager.auto_select_model_if_needed() {
+            warn!("Could not save the automatic model selection: {e:#}");
+        }
 
         Ok(manager)
     }

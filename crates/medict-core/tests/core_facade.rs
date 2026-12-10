@@ -80,6 +80,25 @@ fn core_facade_round_trip() {
     );
     wait_for(&rx, |e| *e == CoreEvent::SettingsChanged);
 
+    // A change made by someone else while update_settings runs (a dictation
+    // device switching the profile) is kept, in memory and on disk.
+    let mut neuro = Profile::general();
+    neuro.id = "neuro".into();
+    neuro.name = "Neurología".into();
+    core.save_profile(neuro).unwrap();
+    core.update_settings(|s| {
+        s.start_hidden = true;
+        core.set_active_profile("neuro").unwrap();
+    })
+    .unwrap();
+    let now = core.settings();
+    assert!(now.start_hidden);
+    assert_eq!(now.active_profile, "neuro", "the concurrent change is kept");
+    let (disk_host, _disk_rx) = Host::new(Paths::in_dir(tmp.path()));
+    let on_disk = SettingsStore::load(&disk_host).get();
+    assert!(on_disk.start_hidden);
+    assert_eq!(on_disk.active_profile, "neuro");
+
     // Models: the catalog is listed, nothing is loaded.
     assert!(!core.models().is_empty());
     assert_eq!(core.loaded_model(), None);
@@ -157,6 +176,38 @@ fn invalid_stored_shortcut_still_starts() {
         .is_err());
     assert!(core.update_settings(|s| s.shortcut = "".into()).is_err());
     assert_eq!(core.settings(), before);
+    core.shutdown();
+}
+
+/// Deleting the selected model clears the selection (saved, with
+/// `SettingsChanged`), like the original's delete command.
+fn deleting_the_selected_model_clears_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("HF_HOME", tmp.path().join("hf"));
+    // A "downloaded" Whisper Small: startup auto-selects it (its load fails,
+    // the file isn't a model).
+    std::fs::create_dir_all(tmp.path().join("models")).unwrap();
+    std::fs::write(tmp.path().join("models/ggml-small.bin"), b"not a model").unwrap();
+    let (core, rx) = Core::start(CoreConfig {
+        paths: Paths::in_dir(tmp.path()),
+        main_thread: Arc::new(InlineMainThread),
+        gpu_allowed: false,
+    })
+    .expect("core starts");
+    assert_eq!(core.settings().model.as_deref(), Some("small"));
+    // Let the startup load give up before deleting the file under it.
+    wait_for(
+        &rx,
+        |e| matches!(e, CoreEvent::Notice(n) if n.code == NoticeCode::ModelLoadFailed),
+    );
+    while rx.try_recv().is_ok() {}
+
+    core.delete_model("small").unwrap();
+    assert!(!tmp.path().join("models/ggml-small.bin").exists());
+    assert_eq!(core.settings().model, None, "the selection is cleared");
+    wait_for(&rx, |e| *e == CoreEvent::SettingsChanged);
+    let (disk_host, _disk_rx) = Host::new(Paths::in_dir(tmp.path()));
+    assert_eq!(SettingsStore::load(&disk_host).get().model, None);
     core.shutdown();
 }
 
@@ -249,7 +300,7 @@ fn progressive_dictation_with_a_real_model() {
     let tmp = tempfile::tempdir().unwrap();
     let mut paths = Paths::in_dir(tmp.path());
     paths.resources_dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../medict-app/assets");
     let (host, rx) = Host::new(paths);
     let settings = SettingsStore::load(&host);
     settings
@@ -362,6 +413,11 @@ fn main() {
     let name = "invalid_stored_shortcut_still_starts";
     if selected(name) && !only_ignored {
         invalid_stored_shortcut_still_starts();
+        println!("test {name} ... ok");
+    }
+    let name = "deleting_the_selected_model_clears_it";
+    if selected(name) && !only_ignored {
+        deleting_the_selected_model_clears_it();
         println!("test {name} ... ok");
     }
     let name = "core_facade_round_trip";

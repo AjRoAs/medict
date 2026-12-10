@@ -161,10 +161,118 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Copies every field `edited` changed from `base` into `current`, leaving
+/// the others as `current` has them (a change saved meanwhile by someone else
+/// is kept). Destructured so a new field can't be forgotten.
+pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Settings) {
+    let Settings {
+        microphone,
+        shortcut,
+        activation,
+        model,
+        language,
+        active_profile,
+        autostart,
+        start_hidden,
+        mute_while_recording,
+        chunking,
+        streaming_output,
+        use_device_microphone,
+        button_map,
+        paste_method,
+    } = edited;
+    macro_rules! take {
+        ($($field:ident),*) => {
+            $(if *$field != base.$field {
+                current.$field = $field.clone();
+            })*
+        };
+    }
+    take!(
+        microphone,
+        shortcut,
+        activation,
+        model,
+        language,
+        active_profile,
+        autostart,
+        start_hidden,
+        mute_while_recording,
+        chunking,
+        streaming_output,
+        use_device_microphone,
+        button_map,
+        paste_method
+    );
+}
+
+/// What reading `settings.json` gave.
+enum Loaded {
+    /// The file's settings, or the defaults when there is none (or it was
+    /// not valid JSON and was moved aside): saving may replace the file.
+    Writable(Settings),
+    /// The file exists but could not be read: it must never be replaced by
+    /// settings that didn't come from it. The error, for the notice.
+    Unreadable(String),
+}
+
+/// Reads `path`. Only a missing file means "use the defaults"; a file that
+/// can't be read (permissions, locked, not UTF-8) is copied to `.bad` when
+/// its bytes can be read, reported, and left in place.
+fn read_settings(host: &Host, path: &Path) -> Loaded {
+    let mut bad = path.to_path_buf().into_os_string();
+    bad.push(".bad");
+    let bad = PathBuf::from(bad);
+    let unreadable = |error: String| {
+        log::error!("Settings file {} unreadable: {error}", path.display());
+        host.notice(
+            Notice::new(NoticeCode::InvalidConfig)
+                .with_detail(format!("{}: {error}", path.display())),
+        );
+        Loaded::Unreadable(error)
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Loaded::Writable(Settings::default())
+        }
+        Err(e) => return unreadable(e.to_string()),
+    };
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => {
+            if let Err(copy) = std::fs::write(&bad, e.as_bytes()) {
+                log::warn!("Could not copy {} aside: {copy}", path.display());
+            }
+            return unreadable(format!("not valid UTF-8 ({e})"));
+        }
+    };
+    match serde_json::from_str::<Settings>(&text) {
+        Ok(mut s) => {
+            s.chunking = s.chunking.clamped();
+            Loaded::Writable(s)
+        }
+        Err(_) => {
+            let _ = std::fs::rename(path, &bad);
+            host.notice(
+                Notice::new(NoticeCode::InvalidConfig).with_detail(path.display().to_string()),
+            );
+            Loaded::Writable(Settings::default())
+        }
+    }
+}
+
+struct Current {
+    settings: Settings,
+    /// Set while the file on disk couldn't be read: nothing is saved over it
+    /// until a later read succeeds.
+    unreadable: bool,
+}
+
 struct StoreInner {
     host: Host,
     path: PathBuf,
-    current: Mutex<Settings>,
+    current: Mutex<Current>,
 }
 
 /// Cheap to clone; all clones share the same settings.
@@ -176,48 +284,62 @@ pub struct SettingsStore {
 impl SettingsStore {
     pub fn load(host: &Host) -> SettingsStore {
         let path = host.paths().data_dir.join("settings.json");
-        let settings = match std::fs::read_to_string(&path) {
-            Err(_) => Settings::default(),
-            Ok(text) => match serde_json::from_str::<Settings>(&text) {
-                Ok(mut s) => {
-                    s.chunking = s.chunking.clamped();
-                    s
-                }
-                Err(_) => {
-                    let mut bad = path.clone().into_os_string();
-                    bad.push(".bad");
-                    let _ = std::fs::rename(&path, PathBuf::from(bad));
-                    host.notice(
-                        Notice::new(NoticeCode::InvalidConfig)
-                            .with_detail(path.display().to_string()),
-                    );
-                    Settings::default()
-                }
+        let current = match read_settings(host, &path) {
+            Loaded::Writable(settings) => Current {
+                settings,
+                unreadable: false,
+            },
+            Loaded::Unreadable(_) => Current {
+                settings: Settings::default(),
+                unreadable: true,
             },
         };
         SettingsStore {
             inner: Arc::new(StoreInner {
                 host: host.clone(),
                 path,
-                current: Mutex::new(settings),
+                current: Mutex::new(current),
             }),
         }
     }
 
     pub fn get(&self) -> Settings {
-        self.inner.current.lock().unwrap().clone()
+        self.lock().settings.clone()
     }
 
-    /// Applies `f`, clamps, saves atomically and emits `SettingsChanged`.
-    /// If saving fails the in-memory settings are left unchanged.
+    fn lock(&self) -> std::sync::MutexGuard<'_, Current> {
+        self.inner.current.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Applies `f` to the current settings, clamps, saves atomically and
+    /// emits `SettingsChanged`. If saving fails the in-memory settings are
+    /// left unchanged. While the file on disk is unreadable, it is read
+    /// again first; if it still can't be, nothing is saved (an
+    /// `InvalidConfig` notice and an error).
     pub fn update(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings> {
-        let mut guard = self.inner.current.lock().unwrap();
-        let mut next = guard.clone();
+        let mut guard = self.lock();
+        if guard.unreadable {
+            match read_settings(&self.inner.host, &self.inner.path) {
+                Loaded::Writable(settings) => {
+                    *guard = Current {
+                        settings,
+                        unreadable: false,
+                    };
+                }
+                Loaded::Unreadable(e) => {
+                    anyhow::bail!(
+                        "{} can't be read ({e}); not saving over it",
+                        self.inner.path.display()
+                    );
+                }
+            }
+        }
+        let mut next = guard.settings.clone();
         f(&mut next);
         next.chunking = next.chunking.clamped();
         let json = serde_json::to_vec_pretty(&next)?;
         atomic_write(&self.inner.path, &json)?;
-        *guard = next.clone();
+        guard.settings = next.clone();
         drop(guard);
         self.inner.host.emit(CoreEvent::SettingsChanged);
         Ok(next)

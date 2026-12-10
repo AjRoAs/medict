@@ -11,7 +11,7 @@ use crate::host::{Host, Paths};
 use crate::models::{ModelInfo, ModelManager};
 use crate::output::{active_window_id, clipboard, MainThread, Output, PasteConfig, PasteOutcome};
 use crate::profiles::{Profile, ProfileStore};
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
@@ -335,6 +335,12 @@ impl Core {
     /// A change of `model` goes through the same checks as
     /// [`select_model`](Self::select_model) and loads the new model; if
     /// they fail, nothing is changed and the error is returned.
+    ///
+    /// Only the fields `f` changes are saved, on top of the settings as they
+    /// are when saving: a change made meanwhile by someone else (a dictation
+    /// device switching the profile) is kept. `f` runs on a snapshot, outside
+    /// the store's lock, because the checks below (rebinding the keyboard
+    /// hook) must not run while holding it.
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<()> {
         let before = self.settings.get();
         let mut next = before.clone();
@@ -357,7 +363,10 @@ impl Core {
         } else {
             None
         };
-        let after = match self.settings.update(|s| *s = next) {
+        let after = match self
+            .settings
+            .update(|current| apply_changes(&before, &next, current))
+        {
             Ok(after) => after,
             Err(e) => {
                 // Saving failed: the old shortcut stays in force.
@@ -398,12 +407,20 @@ impl Core {
     /// dictation shortcut is suspended meanwhile. Blocks up to 10 s: call it
     /// off the UI thread, then apply the result with `update_settings`.
     pub fn capture_shortcut(&self) -> Result<String> {
+        self.shortcut_capture()()
+    }
+
+    /// Like [`capture_shortcut`](Self::capture_shortcut), but returns the
+    /// blocking wait as a closure that doesn't hold the core, so a caller
+    /// keeping only a weak reference doesn't keep the core alive for it
+    /// (Quit can still shut the core down meanwhile).
+    pub fn shortcut_capture(&self) -> impl FnOnce() -> Result<String> + Send + 'static {
         // Not held during the capture: other calls must not wait for it.
         let capture = {
             let guard = self.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
             guard.as_ref().map(Arc::clone)
         };
-        match capture {
+        move || match capture {
             Some(capture) => capture.capture_next(),
             None => shortcuts::capture_unbound(),
         }
@@ -470,13 +487,23 @@ impl Core {
         self.models.cancel_download(id)
     }
 
-    /// Deletes a downloaded model, unloading it first if it is loaded.
+    /// Deletes a downloaded model, unloading it first if it is loaded. A
+    /// deleted selected model is no longer selected (emits
+    /// `SettingsChanged`).
     pub fn delete_model(&self, id: &str) -> Result<()> {
         if self.tm.get_current_model().as_deref() == Some(id) {
             self.tm.ensure_model_unlocked().map_err(|e| anyhow!(e))?;
             self.tm.unload_model()?;
         }
-        self.models.delete_model(id)
+        self.models.delete_model(id)?;
+        if self.settings.get().model.as_deref() == Some(id) {
+            self.settings.update(|s| {
+                if s.model.as_deref() == Some(id) {
+                    s.model = None;
+                }
+            })?;
+        }
+        Ok(())
     }
 
     /// Selects a downloaded model and loads it in the background. A failed
@@ -524,6 +551,14 @@ impl Core {
 
     pub fn audio_devices(&self) -> Vec<AudioDevice> {
         list_input_devices()
+    }
+
+    /// Gives the system audio back now: a mute applied for the recording is
+    /// lifted, and one still pending is not applied. For an exit that can't
+    /// run [`shutdown`](Self::shutdown); cancel the dictation too.
+    pub fn release_audio(&self) {
+        self.rm.invalidate_recording_readiness();
+        self.rm.remove_mute();
     }
 
     /// Stops dictation, unloads the model (the engine worker exits) and the

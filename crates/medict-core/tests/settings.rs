@@ -158,3 +158,45 @@ fn cannot_delete_last_profile() {
     assert!(store.delete("general").is_err());
     assert_eq!(store.list().len(), 1);
 }
+
+/// A settings file that exists but can't be read as text (here: invalid
+/// UTF-8) is never replaced by defaults: a `.bad` copy, a notice, and the
+/// store refuses to save until the file reads again.
+#[test]
+fn unreadable_settings_are_never_overwritten() {
+    let (_tmp, host, rx) = host();
+    let path = host.paths().data_dir.join("settings.json");
+    let bytes: &[u8] = b"{\"language\": \"en\", \"x\": \"\xff\xfe\"}";
+    std::fs::write(&path, bytes).unwrap();
+
+    let store = SettingsStore::load(&host);
+    let bad = host.paths().data_dir.join("settings.json.bad");
+    assert_eq!(std::fs::read(&bad).unwrap(), bytes, "the .bad copy");
+    let details = invalid_config_details(&rx);
+    assert_eq!(details.len(), 1, "{details:?}");
+    let detail = details[0].clone().unwrap_or_default();
+    assert!(detail.contains(&path.display().to_string()), "{detail}");
+
+    // Saving is refused (with a notice) and the file is untouched.
+    assert!(store.update(|s| s.language = "es".into()).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "original unchanged");
+    assert_eq!(invalid_config_details(&rx).len(), 1, "a notice per refusal");
+
+    // Once the file reads again, saving works on top of what it holds.
+    std::fs::write(&path, r#"{"language":"en","autostart":true}"#).unwrap();
+    let saved = store.update(|s| s.start_hidden = true).unwrap();
+    assert_eq!(saved.language, "en");
+    assert!(saved.autostart && saved.start_hidden);
+    assert_eq!(SettingsStore::load(&host).get(), saved);
+}
+
+/// Only a missing file means "first run, use the defaults".
+#[test]
+fn missing_settings_use_defaults_and_save() {
+    let (_tmp, host, rx) = host();
+    let store = SettingsStore::load(&host);
+    assert_eq!(store.get(), Settings::default());
+    assert!(invalid_config_details(&rx).is_empty());
+    store.update(|s| s.language = "en".into()).unwrap();
+    assert_eq!(SettingsStore::load(&host).get().language, "en");
+}
