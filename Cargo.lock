@@ -3536,6 +3536,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "medict-devices"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "toml 0.8.2",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

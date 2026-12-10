@@ -1,0 +1,73 @@
+# Nuance PowerMic 4 (PowerMic IV), USB 0554:0064, vendor usage page 0xFFA0 usage 1 in
+# HID mode. verified = false.
+#
+# Same report family as the Philips SpeechMike HID devices: 9-byte input report, byte 0 =
+# 0x80, little-endian 16-bit button mask at bytes 7..8 (bit n < 8 -> byte 7, n >= 8 ->
+# byte 8 mask 1<<(n-8)). Unnumbered reports: byte indexes are the hidapi payload.
+# Source: https://github.com/GoogleChromeLabs/dictation_support
+#   src/speechmike_hid_device.ts BUTTON_MAPPINGS_POWERMIC_4 (RECORD bit 8, PLAY bit 10,
+#   TAB_FORWARD 11, TAB_BACKWARD 12, REWIND 13, FORWARD 14, ENTER_SELECT 15, F1..F4
+#   bits 1..4, COMMAND bit 5) and src/dictation_device_manager.ts DEVICE_FILTERS.
+# Not mapped (no DictationButton): Tab forward/backward, Enter/Select, Command. There is
+# no PowerMic 4 hardware capture in any source: confirm with the diagnostic dump.
+# The LED reports are those the same source class sends to every device it drives
+# (see speechmike-iii.toml for the layout); PowerMic 4 LED layout is NOT independently
+# confirmed.
+
+name = "Nuance PowerMic 4"
+vendor_id = 0x0554
+product_ids = [0x0064]
+usage_page = 0xFFA0
+verified = false
+
+[[buttons]]
+button = "Record"
+byte = 8
+mask = 0x01
+
+[[buttons]]
+button = "Play"
+byte = 8
+mask = 0x04
+
+[[buttons]]
+button = "Rewind"
+byte = 8
+mask = 0x20
+
+[[buttons]]
+button = "FastForward"
+byte = 8
+mask = 0x40
+
+[[buttons]]
+button = "F1"
+byte = 7
+mask = 0x02
+
+[[buttons]]
+button = "F2"
+byte = 7
+mask = 0x04
+
+[[buttons]]
+button = "F3"
+byte = 7
+mask = 0x08
+
+[[buttons]]
+button = "F4"
+byte = 7
+mask = 0x10
+
+[[leds]]
+led = "Off"
+report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00]
+
+[[leds]]
+led = "Record"
+report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x03, 0x30, 0x00]
+
+[[leds]]
+led = "Standby"
+report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x01, 0x10, 0x00]
