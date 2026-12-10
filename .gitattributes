@@ -1,1 +1,1 @@
-src-tauri/src/catalog/catalog.json -text
+crates/medict-core/src/models/catalog/catalog.json -text

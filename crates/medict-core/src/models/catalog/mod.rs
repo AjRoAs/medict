@@ -1,8 +1,7 @@
 //! The bundled, offline model catalog.
 //!
 //! `catalog.json` is a verbatim copy of the `@handy-computer/models` package's
-//! catalog (the version pinned in `package.json`; `bun run check:catalog`
-//! keeps the two identical). It lists every model transcribe.cpp publishes,
+//! catalog, now maintained in this repository. It lists every model transcribe.cpp publishes,
 //! with pinned revisions, per-quant hashes and benchmark results, and marks
 //! the curated subset. It is compiled into the binary so Medict ships a
 //! complete model list with zero network access.

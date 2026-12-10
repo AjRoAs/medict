@@ -8,8 +8,7 @@ description = "Medict dictation core: audio, transcription, models, output (UI-a
 [features]
 default = ["gpu"]
 # GPU acceleration for transcribe-cpp. The backend features are selected per
-# target in the `[target.*.dependencies]` tables below (the same sets
-# src-tauri uses); this feature only switches those optional entries on.
+# target in the `[target.*.dependencies]` tables below; this feature only switches those optional entries on.
 # Without it transcribe-cpp is built with no backend features (CPU only).
 gpu = ["dep:transcribe-cpp"]
 

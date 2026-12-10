@@ -7,14 +7,6 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-package-lock.json
-
-node_modules
-dist
-dist-ssr
-*.local
-*.local.*
-
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -31,17 +23,6 @@ dist-ssr
 /target/
 recording_*
 .crush/
-
-# Playwright
-playwright-report/
-test-results/
-blob-report/
-
-.direnv
-.envrc
-
-# Nix build output
-result
 
 # Python bytecode (scripts/)
 __pycache__/

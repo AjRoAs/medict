@@ -9,7 +9,7 @@
 # them. This script copies them, as a co-located set, next to where the `medict`
 # binary will find them at runtime:
 #   - the loader resolves `libtranscribe` via the $ORIGIN-relative rpath baked
-#     into `medict` (see src-tauri/build.rs);
+#     into `medict` (see crates/medict-app/build.rs);
 #   - transcribe's init_backends_default() then loads the ggml modules from
 #     libtranscribe's own directory (a strictly package-local scan), so the
 #     modules MUST sit beside it.
