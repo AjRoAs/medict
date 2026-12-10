@@ -55,13 +55,10 @@ impl<'a> LiveSession<'a> {
             }
             LiveDecode::Chunked => {
                 info!("Live long-form chunking started (model '{}')", model_id);
-                LiveDecoder::Chunked(Box::new(ChunkedDecode::new(
-                    tm,
-                    tm.engine.cancel_mark(),
-                    setup,
-                    &settings,
-                    model_id,
-                )))
+                LiveDecoder::Chunked(Box::new(
+                    ChunkedDecode::new(tm, tm.engine.cancel_mark(), setup, &settings, model_id)
+                        .with_live_text(),
+                ))
             }
         };
         Some(Self { decoder })

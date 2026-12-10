@@ -49,7 +49,9 @@ fn default_language() -> String {
 }
 
 impl Profile {
-    fn general() -> Profile {
+    /// The built-in "General" profile (Spanish, automatic punctuation,
+    /// numbers on, no vocabulary): what a fresh install starts with.
+    pub fn general() -> Profile {
         Profile {
             id: "general".into(),
             name: "General".into(),

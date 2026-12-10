@@ -34,9 +34,10 @@ pub enum NoticeCode {
 impl NoticeCode {
     pub fn level(&self) -> NoticeLevel {
         match self {
-            NoticeCode::MicrophoneSilent
-            | NoticeCode::FocusChangedDuringProgressive
-            | NoticeCode::DeviceDisconnected => NoticeLevel::Warning,
+            NoticeCode::MicrophoneSilent | NoticeCode::FocusChangedDuringProgressive => {
+                NoticeLevel::Warning
+            }
+            // A disconnect cancels the dictation: nothing came out.
             _ => NoticeLevel::Error,
         }
     }
@@ -80,6 +81,9 @@ pub enum CoreEvent {
         text: String,
     },
     Notice(Notice),
+    /// The notice with this code no longer applies: its source succeeded
+    /// (a model loaded, or a dictation pasted).
+    NoticeCleared(NoticeCode),
     DownloadProgress {
         model: ModelId,
         done: u64,

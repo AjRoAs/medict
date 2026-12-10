@@ -525,6 +525,11 @@ impl TranscriptionManager {
         self.touch_activity();
 
         self.host.emit(CoreEvent::ModelsChanged);
+        // A model is ready: the notices about not having one have ended.
+        self.host
+            .emit(CoreEvent::NoticeCleared(NoticeCode::ModelLoadFailed));
+        self.host
+            .emit(CoreEvent::NoticeCleared(NoticeCode::NoModelSelected));
 
         let load_duration = load_start.elapsed();
         debug!(

@@ -2,6 +2,9 @@
 //! (events out) and never depends on a windowing toolkit.
 
 pub mod audio;
+mod coordinator;
+mod core;
+pub mod dictation;
 pub mod engine;
 pub mod events;
 pub mod host;
@@ -13,8 +16,11 @@ pub mod settings;
 pub mod text;
 pub mod transcription;
 
+pub use crate::core::{Core, CoreConfig};
+pub use coordinator::{DictationInput, InputSource};
 pub use events::{CoreEvent, DictationState, Notice, NoticeCode, NoticeLevel};
 pub use host::{Host, Paths};
+pub use output::{InlineMainThread, MainThread};
 pub use profiles::{Profile, ProfileStore, PunctuationMode, Replacement};
 pub use settings::{
     Activation, ButtonAction, ChunkingSettings, PasteMethod, Settings, SettingsStore,

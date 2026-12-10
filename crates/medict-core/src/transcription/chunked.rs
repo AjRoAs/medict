@@ -3,11 +3,11 @@
 
 use std::time::Instant;
 
-use log::info;
+use log::{info, warn};
 use transcribe_cpp::Transcript;
 
-use super::{RunSetup, TranscriptionManager};
-use crate::audio::toolkit::chunking::Chunker;
+use super::{emit_stream_text, RunSetup, TranscriptionManager};
+use crate::audio::toolkit::chunking::{join_transcripts, Chunker};
 use crate::engine::{CancelMark, EngineError};
 use crate::settings::Settings;
 
@@ -26,6 +26,10 @@ pub(super) struct ChunkedDecode<'a> {
     /// The first run that failed or was cancelled; nothing more is decoded
     /// after it.
     failure: Option<EngineError>,
+    /// A live recording's decode: each decoded chunk is sent as `LiveText`.
+    live: bool,
+    /// The committed text last sent as `LiveText`.
+    committed: String,
 }
 
 impl<'a> ChunkedDecode<'a> {
@@ -44,7 +48,38 @@ impl<'a> ChunkedDecode<'a> {
             chunker: tm.chunker(settings),
             transcripts: Vec::new(),
             failure: None,
+            live: false,
+            committed: String::new(),
         }
+    }
+
+    /// Sends the text decoded so far as `LiveText` after every chunk (a live
+    /// recording's decode; a batch clip sends nothing).
+    pub(super) fn with_live_text(mut self) -> Self {
+        self.live = true;
+        self
+    }
+
+    /// `LiveText` contract: `committed` is the join of every chunk decoded so
+    /// far and is append-only within one recording; `tentative` is empty. It
+    /// is a preview: the authoritative text is the finalize/transcribe
+    /// result, which for a chunked decode is this same join.
+    fn emit_live_text(&mut self) {
+        if !self.live {
+            return;
+        }
+        let texts: Vec<&str> = self.transcripts.iter().map(|t| t.text.as_str()).collect();
+        let committed = join_transcripts(&texts);
+        if !committed.starts_with(self.committed.as_str()) {
+            debug_assert!(
+                false,
+                "live committed text must only grow: {:?} -> {:?}",
+                self.committed, committed
+            );
+            warn!("Live committed text did not extend the previous one");
+        }
+        emit_stream_text(&self.tm.host, &committed, "");
+        self.committed = committed;
     }
 
     /// A whole clip's chunks, decoded in order, and the setup they ran with.
@@ -119,6 +154,7 @@ impl<'a> ChunkedDecode<'a> {
             {
                 Ok(transcript) => {
                     self.transcripts.push(transcript);
+                    self.emit_live_text();
                     // Real-time factor: audio seconds decoded per second of
                     // wall clock. Floored so a near-instant decode reports a
                     // large factor instead of infinity.

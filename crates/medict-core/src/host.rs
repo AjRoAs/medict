@@ -4,7 +4,7 @@ use crate::events::{CoreEvent, Notice};
 use anyhow::{Context, Result};
 use crossbeam_channel::{Receiver, Sender};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 /// Directories the core reads and writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,9 +47,14 @@ impl Paths {
     }
 }
 
+/// Sees every event before it is sent. The core uses it to follow its own
+/// live text (progressive output) without a second channel.
+pub(crate) type Tap = Arc<dyn Fn(&CoreEvent) + Send + Sync>;
+
 struct Inner {
     paths: Paths,
     tx: Sender<CoreEvent>,
+    tap: RwLock<Option<Tap>>,
 }
 
 /// Cheap to clone; shared by every core component.
@@ -63,7 +68,11 @@ impl Host {
         let (tx, rx) = crossbeam_channel::unbounded();
         (
             Host {
-                inner: Arc::new(Inner { paths, tx }),
+                inner: Arc::new(Inner {
+                    paths,
+                    tx,
+                    tap: RwLock::new(None),
+                }),
             },
             rx,
         )
@@ -71,7 +80,24 @@ impl Host {
 
     /// Sends an event. Dropped silently if the receiver is gone (shutdown).
     pub fn emit(&self, e: CoreEvent) {
+        if let Some(tap) = self.tap() {
+            tap(&e);
+        }
         let _ = self.inner.tx.send(e);
+    }
+
+    fn tap(&self) -> Option<Tap> {
+        self.inner
+            .tap
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Installs (or with `None` removes) the event tap. It runs on the
+    /// emitting thread, before the event is sent, so it must be quick.
+    pub(crate) fn set_tap(&self, tap: Option<Tap>) {
+        *self.inner.tap.write().unwrap_or_else(|e| e.into_inner()) = tap;
     }
 
     pub fn paths(&self) -> &Paths {
@@ -103,6 +129,23 @@ mod tests {
     }
 
     #[test]
+    fn tap_sees_events_before_they_are_sent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (host, rx) = Host::new(Paths::in_dir(tmp.path()));
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s = Arc::clone(&seen);
+        host.set_tap(Some(Arc::new(move |e: &CoreEvent| {
+            s.lock().unwrap().push(e.clone())
+        })));
+        host.emit(CoreEvent::Level(0.25));
+        assert_eq!(*seen.lock().unwrap(), vec![CoreEvent::Level(0.25)]);
+        assert_eq!(rx.try_recv().unwrap(), CoreEvent::Level(0.25));
+        host.set_tap(None);
+        host.emit(CoreEvent::Level(0.5));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn notice_uses_code_level() {
         assert_eq!(NoticeCode::PasteFailed.level(), NoticeLevel::Error);
         assert_eq!(NoticeCode::MicrophoneSilent.level(), NoticeLevel::Warning);
@@ -110,6 +153,7 @@ mod tests {
             NoticeCode::FocusChangedDuringProgressive.level(),
             NoticeLevel::Warning
         );
+        assert_eq!(NoticeCode::DeviceDisconnected.level(), NoticeLevel::Error);
     }
 
     #[test]
