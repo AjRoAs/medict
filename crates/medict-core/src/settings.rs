@@ -88,6 +88,40 @@ impl ChunkingSettings {
     }
 }
 
+/// The dictation store (spec §4.3). Off by default: nothing is kept until
+/// the user turns it on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordingStoreSettings {
+    /// Keep each dictation's audio and text on this computer.
+    pub enabled: bool,
+    /// Dictations older than this are deleted (1-3650).
+    pub retention_days: u32,
+    /// Encrypt what is stored (Windows DPAPI, current user).
+    pub encrypt: bool,
+    /// After this long a dictation's field is read back for corrections (§6).
+    pub review_after_minutes: u32,
+}
+
+impl Default for RecordingStoreSettings {
+    fn default() -> Self {
+        RecordingStoreSettings {
+            enabled: false,
+            retention_days: 30,
+            encrypt: true,
+            review_after_minutes: 15,
+        }
+    }
+}
+
+impl RecordingStoreSettings {
+    /// Forces the retention into 1-3650 days.
+    pub fn clamped(mut self) -> Self {
+        self.retention_days = self.retention_days.clamp(1, 3650);
+        self
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -107,6 +141,7 @@ pub struct Settings {
     /// Keyed by the dictation button's name ("Record", "Trigger", ...).
     pub button_map: BTreeMap<String, ButtonAction>,
     pub paste_method: PasteMethod,
+    pub recording_store: RecordingStoreSettings,
 }
 
 impl Default for Settings {
@@ -142,6 +177,7 @@ impl Default for Settings {
             use_device_microphone: false,
             button_map,
             paste_method: PasteMethod::default(),
+            recording_store: RecordingStoreSettings::default(),
         }
     }
 }
@@ -180,6 +216,7 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         use_device_microphone,
         button_map,
         paste_method,
+        recording_store,
     } = edited;
     macro_rules! take {
         ($($field:ident),*) => {
@@ -202,7 +239,8 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         streaming_output,
         use_device_microphone,
         button_map,
-        paste_method
+        paste_method,
+        recording_store
     );
 }
 
@@ -250,6 +288,7 @@ fn read_settings(host: &Host, path: &Path) -> Loaded {
     match serde_json::from_str::<Settings>(&text) {
         Ok(mut s) => {
             s.chunking = s.chunking.clamped();
+            s.recording_store = s.recording_store.clamped();
             Loaded::Writable(s)
         }
         Err(_) => {
@@ -337,6 +376,7 @@ impl SettingsStore {
         let mut next = guard.settings.clone();
         f(&mut next);
         next.chunking = next.chunking.clamped();
+        next.recording_store = next.recording_store.clamped();
         let json = serde_json::to_vec_pretty(&next)?;
         atomic_write(&self.inner.path, &json)?;
         guard.settings = next.clone();

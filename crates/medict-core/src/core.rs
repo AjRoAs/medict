@@ -13,12 +13,14 @@ use crate::output::{active_window_id, clipboard, MainThread, Output, PasteConfig
 use crate::profiles::{Profile, ProfileStore};
 use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
+use crate::store::{AudioRef, DictationRecord, DictationStore, RecordStatus, WordTiming};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
     report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
 };
 use crate::DictationInput;
 use anyhow::{anyhow, bail, Context, Result};
+use chrono::{DateTime, Utc};
 use crossbeam_channel::Receiver;
 use log::{debug, error, info, warn};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,6 +48,26 @@ struct CorePipeline {
     output: Output,
     /// The recorder's cancel generation when the recording started.
     cancel_generation: AtomicU64,
+    store: Arc<DictationStore>,
+    /// When the current recording started.
+    started_at: Mutex<DateTime<Utc>>,
+    /// The last transcription's audio and timings, held for
+    /// [`Pipeline::record`] while the dictation store is enabled.
+    captured: Mutex<Option<Captured>>,
+}
+
+/// What the dictation store needs from a transcription besides its texts.
+struct Captured {
+    started_at: DateTime<Utc>,
+    ended_at: DateTime<Utc>,
+    samples: Vec<f32>,
+    words: Vec<WordTiming>,
+    language: Option<String>,
+    model_id: String,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Pipeline for CorePipeline {
@@ -98,6 +120,7 @@ impl Pipeline for CorePipeline {
 
         match self.rm.try_start_recording(RECORDING_ID, vad_policy) {
             Ok(readiness) => {
+                *lock(&self.started_at) = Utc::now();
                 self.cancel_generation
                     .store(self.rm.cancel_generation(), Ordering::Release);
                 let generation = readiness.generation();
@@ -121,6 +144,7 @@ impl Pipeline for CorePipeline {
     }
 
     fn stop(&self) -> Result<String, DictationError> {
+        *lock(&self.captured) = None;
         let rm = &self.rm;
         rm.invalidate_recording_readiness();
         rm.remove_mute();
@@ -142,13 +166,30 @@ impl Pipeline for CorePipeline {
             self.tm.cancel_stream();
             return Ok(String::new());
         }
+        let ended_at = Utc::now();
+        // Only copied when it will be kept.
+        let kept = self
+            .settings
+            .get()
+            .recording_store
+            .enabled
+            .then(|| samples.clone());
         let result = self.tm.transcribe_recording(samples);
         if rm.was_cancelled_since(generation) {
             return Err(DictationError::Cancelled);
         }
-        result
-            .map(|t| t.text)
-            .map_err(|e| DictationError::Failed(format!("{e:#}")))
+        let t = result.map_err(|e| DictationError::Failed(format!("{e:#}")))?;
+        if let Some(samples) = kept {
+            *lock(&self.captured) = Some(Captured {
+                started_at: *lock(&self.started_at),
+                ended_at,
+                samples,
+                words: t.words,
+                language: t.language,
+                model_id: self.tm.get_current_model().unwrap_or_default(),
+            });
+        }
+        Ok(t.text)
     }
 
     fn cancel(&self) {
@@ -183,6 +224,33 @@ impl Pipeline for CorePipeline {
     fn input_silent(&self) -> bool {
         self.rm.last_input_silent()
     }
+
+    fn record(&self, raw: &str, inserted: &str, profile: &Profile) {
+        let Some(c) = lock(&self.captured).take() else {
+            return;
+        };
+        if !self.settings.get().recording_store.enabled {
+            return;
+        }
+        let record = DictationRecord {
+            id: uuid::Uuid::new_v4(),
+            started_at: c.started_at,
+            ended_at: c.ended_at,
+            profile_id: profile.id.clone(),
+            model_id: c.model_id,
+            language: c.language,
+            audio: AudioRef::default(),
+            raw_text: raw.to_string(),
+            inserted_text: inserted.to_string(),
+            words: c.words,
+            raw_to_inserted: crate::text::trace(raw, inserted),
+            target: None,
+            insertion: None,
+            status: RecordStatus::Fresh,
+            for_training: false,
+        };
+        self.store.save(record, c.samples);
+    }
 }
 
 /// Starts the global shortcut, routing its keys to `dictation`, and follows
@@ -216,6 +284,7 @@ pub struct Core {
     tm: TranscriptionManager,
     rm: Arc<AudioRecordingManager>,
     dictation: Arc<Dictation>,
+    store: Arc<DictationStore>,
     /// `None` when the keyboard hook could not be registered (a notice was
     /// raised); a later shortcut change tries again.
     shortcuts: Mutex<Option<Arc<Shortcuts>>>,
@@ -254,6 +323,19 @@ impl Core {
         )?);
         tm.attach_recorder(Arc::clone(&rm));
 
+        let store = {
+            let settings = settings.clone();
+            let host = host.clone();
+            Arc::new(DictationStore::open(
+                &host.paths().data_dir.clone(),
+                move || settings.get().recording_store,
+                move |e| {
+                    host.notice(
+                        Notice::new(NoticeCode::StoreWriteFailed).with_detail(format!("{e:#}")),
+                    )
+                },
+            ))
+        };
         let pipeline = Arc::new(CorePipeline {
             settings: settings.clone(),
             models: Arc::clone(&models),
@@ -261,6 +343,9 @@ impl Core {
             rm: Arc::clone(&rm),
             output: Output::new(main_thread),
             cancel_generation: AtomicU64::new(0),
+            store: Arc::clone(&store),
+            started_at: Mutex::new(Utc::now()),
+            captured: Mutex::new(None),
         });
         let dictation = Arc::new(Dictation::new(
             host.clone(),
@@ -308,6 +393,7 @@ impl Core {
                 tm,
                 rm,
                 dictation,
+                store,
                 shortcuts: Mutex::new(shortcuts),
                 runtime,
             },
@@ -329,6 +415,12 @@ impl Core {
 
     pub fn settings(&self) -> Settings {
         self.settings.get()
+    }
+
+    /// The dictation store (spec §4). Saving is gated on
+    /// `Settings.recording_store.enabled`; reads and deletes always work.
+    pub fn store(&self) -> &DictationStore {
+        &self.store
     }
 
     /// Changes, clamps and saves the settings (emits `SettingsChanged`).

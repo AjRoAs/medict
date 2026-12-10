@@ -77,6 +77,10 @@ pub trait Pipeline: Send + Sync + 'static {
     fn active_window_id(&self) -> Option<u64>;
     /// The last recording's microphone sent only digital silence.
     fn input_silent(&self) -> bool;
+    /// The last dictation produced `raw` (model text) and `inserted` (after
+    /// the pipeline, with `profile`): keep it in the dictation store if that
+    /// is enabled. Must not block. The default keeps nothing.
+    fn record(&self, _raw: &str, _inserted: &str, _profile: &Profile) {}
 }
 
 /// The profile the text pipeline uses: `Settings.active_profile`; if it is
@@ -382,7 +386,8 @@ impl Inner {
     }
 
     fn finish_preview(&self, raw: &str, generation: u64) {
-        let text = text::process(raw, &self.active_profile());
+        let profile = self.active_profile();
+        let text = text::process(raw, &profile);
         if text.trim().is_empty() {
             self.nothing_came_out();
             return;
@@ -393,7 +398,10 @@ impl Inner {
         if !self.is_current(generation) {
             return;
         }
-        match self.pipeline.paste(&text) {
+        let pasted = self.pipeline.paste(&text);
+        // After the paste: the store's work must not delay it.
+        self.pipeline.record(raw, &text, &profile);
+        match pasted {
             Ok(()) => {
                 self.clear_dictation_notices();
                 self.host.emit(CoreEvent::Pasted { text });
@@ -422,6 +430,9 @@ impl Inner {
             self.nothing_came_out();
             return;
         }
+        // The whole final text, as `finish_preview` would have pasted it.
+        self.pipeline
+            .record(raw, &text::process(raw, &live.profile), &live.profile);
         if !for_clipboard.trim().is_empty() {
             if let Err(e) = self.pipeline.copy_to_clipboard(for_clipboard) {
                 error!("Could not put the rest of the dictation on the clipboard: {e:#}");

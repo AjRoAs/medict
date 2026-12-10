@@ -17,6 +17,7 @@ export enum NoticeKind {
     invalid-config,
     shortcut-unavailable,
     progressive-incomplete,
+    store-write-failed,
 }
 
 export global NoticeText {
@@ -33,6 +34,7 @@ export global NoticeText {
         if kind == NoticeKind.invalid-config { return @tr("Invalid Configuration File"); }
         if kind == NoticeKind.shortcut-unavailable { return @tr("Shortcut Unavailable"); }
         if kind == NoticeKind.progressive-incomplete { return @tr("Partly Typed, Full Text Copied"); }
+        if kind == NoticeKind.store-write-failed { return @tr("Dictation Not Saved to History"); }
         return "";
     }
 }

@@ -167,6 +167,7 @@ pub fn install(
     connect_profiles(&ctl, &state);
     connect_devices(&ctl, &state);
     connect_advanced(&ctl, &state);
+    connect_privacy(&ctl, &state);
     window.window().on_close_requested({
         let ctl = Arc::clone(&ctl);
         move || {
@@ -384,6 +385,8 @@ impl Ctl {
             s.set_max_max(bounds.max.1);
             s.set_pause_min(bounds.pause.0);
             s.set_pause_max(bounds.pause.1);
+            s.set_store_enabled(data.recording_store.enabled);
+            s.set_retention_days(data.recording_store.retention_days as i32);
 
             let fixed: Vec<String> = s
                 .get_fixed_action_labels()
@@ -1015,6 +1018,29 @@ fn connect_devices(ctl: &Handle, state: &SettingsState<'_>) {
             let button = button.to_string();
             ctl.change(move |s| {
                 bridge::set_button_action(&mut s.button_map, &button, &options, index)
+            });
+        }
+    });
+}
+
+fn connect_privacy(ctl: &Handle, state: &SettingsState<'_>) {
+    state.on_set_store_enabled({
+        let ctl = Arc::clone(ctl);
+        move |v| ctl.change(move |s| s.recording_store.enabled = v)
+    });
+    state.on_set_retention_days({
+        let ctl = Arc::clone(ctl);
+        // Clamped by the core on save.
+        move |v| ctl.change(move |s| s.recording_store.retention_days = v.max(1) as u32)
+    });
+    state.on_delete_all_dictations({
+        let ctl = Arc::clone(ctl);
+        move || {
+            ctl.job(|c| {
+                let Some(core) = c.core() else { return };
+                if let Err(e) = core.store().delete_all() {
+                    c.fail(SettingsError::Setting, &e);
+                }
             });
         }
     });

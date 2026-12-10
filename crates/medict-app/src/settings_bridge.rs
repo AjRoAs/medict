@@ -29,6 +29,7 @@ pub struct SettingsData {
     pub streaming_output: i32,
     pub paste_method: i32,
     pub button_map: BTreeMap<String, ButtonAction>,
+    pub recording_store: medict_core::RecordingStoreSettings,
 }
 
 impl SettingsData {
@@ -48,6 +49,7 @@ impl SettingsData {
             streaming_output: streaming_index(s.streaming_output),
             paste_method: paste_index(s.paste_method),
             button_map: s.button_map.clone(),
+            recording_store: s.recording_store.clone(),
         }
     }
 
@@ -70,6 +72,7 @@ impl SettingsData {
         s.streaming_output = streaming_from_index(self.streaming_output);
         s.paste_method = paste_from_index(self.paste_method);
         s.button_map = self.button_map.clone();
+        s.recording_store = self.recording_store.clone();
     }
 }
 
@@ -480,6 +483,12 @@ mod tests {
             use_device_microphone: true,
             button_map: map,
             paste_method: PasteMethod::Clipboard,
+            recording_store: medict_core::RecordingStoreSettings {
+                enabled: true,
+                retention_days: 7,
+                encrypt: false,
+                review_after_minutes: 5,
+            },
         }
     }
 

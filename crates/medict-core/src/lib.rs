@@ -14,6 +14,7 @@ pub mod output;
 pub mod profiles;
 pub mod settings;
 pub mod shortcuts;
+pub mod store;
 pub mod text;
 pub mod transcription;
 
@@ -24,6 +25,6 @@ pub use host::{Host, Paths};
 pub use output::{InlineMainThread, MainThread};
 pub use profiles::{Profile, ProfileStore, PunctuationMode, Replacement};
 pub use settings::{
-    Activation, ButtonAction, ChunkingSettings, PasteMethod, Settings, SettingsStore,
-    StreamingOutput,
+    Activation, ButtonAction, ChunkingSettings, PasteMethod, RecordingStoreSettings, Settings,
+    SettingsStore, StreamingOutput,
 };

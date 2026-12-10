@@ -6,7 +6,7 @@ use std::time::Instant;
 use log::{info, warn};
 use transcribe_cpp::Transcript;
 
-use super::{emit_stream_text, RunSetup, TranscriptionManager};
+use super::{emit_stream_text, place_words, RunSetup, TranscriptionManager};
 use crate::audio::toolkit::chunking::{join_transcripts, Chunker};
 use crate::engine::{CancelMark, EngineError};
 use crate::settings::Settings;
@@ -30,6 +30,9 @@ pub(super) struct ChunkedDecode<'a> {
     live: bool,
     /// The committed text last sent as `LiveText`.
     committed: String,
+    /// Where the next chunk starts in the recording, in samples (chunks are
+    /// contiguous), to put its word times on the recording's clock.
+    offset: usize,
 }
 
 impl<'a> ChunkedDecode<'a> {
@@ -50,6 +53,7 @@ impl<'a> ChunkedDecode<'a> {
             failure: None,
             live: false,
             committed: String::new(),
+            offset: 0,
         }
     }
 
@@ -147,12 +151,15 @@ impl<'a> ChunkedDecode<'a> {
                 return;
             }
             let audio_secs = chunk.len() as f64 / 16_000.0;
+            let (start, len) = (self.offset, chunk.len());
+            self.offset += len;
             let started = Instant::now();
             match self
                 .tm
                 .run_batch(self.mark, chunk, &self.setup.run_options, &self.model_id)
             {
-                Ok(transcript) => {
+                Ok(mut transcript) => {
+                    place_words(&mut transcript, start, len);
                     self.transcripts.push(transcript);
                     self.emit_live_text();
                     // Real-time factor: audio seconds decoded per second of

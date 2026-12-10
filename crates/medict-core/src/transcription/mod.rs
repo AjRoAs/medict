@@ -17,6 +17,7 @@ use crate::host::Host;
 use crate::models::ModelManager;
 use crate::profiles::{Profile, ProfileStore};
 use crate::settings::{Settings, SettingsStore};
+use crate::store::WordTiming;
 use anyhow::Result;
 use chunked::ChunkedDecode;
 use live::LiveSession;
@@ -26,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
-use transcribe_cpp::{Backend, RunOptions, Task, Transcript};
+use transcribe_cpp::{Backend, RunOptions, Task, TimestampKind, Transcript, Word};
 
 mod chunked;
 mod job;
@@ -828,6 +829,7 @@ impl TranscriptionManager {
             return Ok(Transcription {
                 text: String::new(),
                 language: None,
+                words: Vec::new(),
             });
         }
 
@@ -860,6 +862,7 @@ impl TranscriptionManager {
         Ok(Transcription {
             text: final_result,
             language,
+            words: outcome.words,
         })
     }
 
@@ -941,17 +944,21 @@ impl TranscriptionManager {
                     .map_err(engine_error)?
             }
             BatchDecode::Whole => {
-                let transcript = self
+                let len = audio.len();
+                let mut transcript = self
                     .run_batch(mark, audio, &setup.run_options, &active_model)
                     .map_err(engine_error)?;
+                place_words(&mut transcript, 0, len);
                 (vec![transcript], setup)
             }
         };
+        let words = word_timings(&transcripts);
         let (text, model_detected_language) = join_chunks(transcripts);
         Ok(RunOutcome {
             setup,
             text,
             model_detected_language,
+            words,
         })
     }
 
@@ -977,6 +984,7 @@ impl TranscriptionManager {
                 if echoes_vocabulary(&transcript.text, &run_options.vocabulary) {
                     info!("The model returned the custom words, not speech; dropping them");
                     transcript.text.clear();
+                    transcript.words.clear();
                 }
                 transcript
             })
@@ -997,13 +1005,16 @@ struct BatchContext {
 }
 
 /// A finished transcription.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Transcription {
     /// Raw model text (no cleanup).
     pub text: String,
     /// The language the model was told, or else the one it reported; `None`
     /// when neither is known (or there was no audio).
     pub language: Option<String>,
+    /// Word times on the recording's clock; one row per chunk when the
+    /// model gave none (see [`WordTiming`]). Empty for background jobs.
+    pub words: Vec<WordTiming>,
 }
 
 /// What one transcription decoded (live or in batch), with how its runs were
@@ -1014,6 +1025,8 @@ pub struct RunOutcome {
     text: String,
     /// The language the model itself detected, if it reported one.
     model_detected_language: Option<String>,
+    /// Word times on the recording's clock.
+    words: Vec<WordTiming>,
 }
 
 /// How every run of one transcription (each chunk, or a whole clip) is
@@ -1067,6 +1080,9 @@ fn run_setup(info: &LoadedInfo, choice: &LanguageChoice, vocabulary: &[String]) 
 
     let run_options = RunOptions {
         task: run_plan.task,
+        // Word times for the dictation store (spec §4.5), when the model has
+        // them; otherwise the default (the richest it has).
+        timestamps: word_timestamps(info.capabilities.max_timestamp_kind),
         language: run_plan.language,
         target_language: run_plan.target_language,
         vocabulary: vocabulary_for_model(info.supports_vocabulary, vocabulary),
@@ -1108,6 +1124,72 @@ fn join_chunks(transcripts: Vec<Transcript>) -> (String, Option<String>) {
             .collect::<Vec<_>>(),
     );
     (text, language)
+}
+
+/// Word timestamps when the model can give them (asking for finer times
+/// than it supports fails the run), else the engine's default.
+fn word_timestamps(max: TimestampKind) -> TimestampKind {
+    match max {
+        TimestampKind::Word | TimestampKind::Token => TimestampKind::Word,
+        _ => TimestampKind::default(),
+    }
+}
+
+const fn samples_ms(samples: usize) -> i64 {
+    (samples as i64) * 1000 / 16_000
+}
+
+/// Moves a chunk's word times onto the recording's clock: the chunk starts
+/// `start` samples into the recording and is `len` samples long (§4.5). A
+/// chunk with text but no word times gets one row spanning the chunk.
+fn place_words(transcript: &mut Transcript, start: usize, len: usize) {
+    let text = transcript.text.trim();
+    if transcript.words.is_empty() && !text.is_empty() {
+        transcript.words.push(Word {
+            t0_ms: 0,
+            t1_ms: samples_ms(len),
+            text: text.to_string(),
+            ..Word::default()
+        });
+    }
+    let offset = samples_ms(start);
+    for word in &mut transcript.words {
+        word.t0_ms += offset;
+        word.t1_ms += offset;
+    }
+}
+
+/// Every chunk's words in order (already placed by [`place_words`]), with
+/// the mean probability of each word's tokens.
+fn word_timings(transcripts: &[Transcript]) -> Vec<WordTiming> {
+    transcripts
+        .iter()
+        .flat_map(|t| {
+            t.words.iter().filter_map(move |w| {
+                let text = w.text.trim();
+                if text.is_empty() {
+                    return None;
+                }
+                let first = usize::try_from(w.first_token).unwrap_or(0);
+                let count = usize::try_from(w.n_tokens).unwrap_or(0);
+                let ps: Vec<f32> = t
+                    .tokens
+                    .iter()
+                    .skip(first)
+                    .take(count)
+                    .map(|tok| tok.p)
+                    .filter(|p| p.is_finite())
+                    .collect();
+                let p = (!ps.is_empty()).then(|| ps.iter().sum::<f32>() / ps.len() as f32);
+                Some(WordTiming {
+                    text: text.to_string(),
+                    t0_ms: w.t0_ms,
+                    t1_ms: w.t1_ms,
+                    p,
+                })
+            })
+        })
+        .collect()
 }
 
 /// The language every chunk's model reported, if they all agree.
@@ -1851,5 +1933,63 @@ mod tests {
         let notice = model_load_notice("small", &anyhow::anyhow!("boom"));
         assert_eq!(notice.code, NoticeCode::ModelLoadFailed);
         assert_eq!(notice.detail.as_deref(), Some("small: boom"));
+    }
+    #[test]
+    fn chunk_word_times_are_shifted_onto_the_recording_clock() {
+        let word = |text: &str, t0_ms, t1_ms, first_token| Word {
+            text: text.to_string(),
+            t0_ms,
+            t1_ms,
+            first_token,
+            n_tokens: 1,
+            ..Word::default()
+        };
+        let token = |p| transcribe_cpp::Token {
+            p,
+            ..Default::default()
+        };
+        let mut first = transcript("hola mundo", None);
+        first.words = vec![word("hola", 100, 400, 0), word(" mundo", 500, 900, 1)];
+        first.tokens = vec![token(0.5), token(f32::NAN)];
+        let mut second = transcript("adiós", None);
+        second.words = vec![word("adiós", 200, 600, 0)];
+        second.tokens = vec![token(0.75)];
+        // A chunk the model gave no word times for: one row for the chunk.
+        let third = transcript(" sin marcas ", None);
+
+        let chunks = [
+            (first, 0, 32_000),
+            (second, 32_000, 16_000),
+            (third, 48_000, 8_000),
+        ];
+        let transcripts: Vec<Transcript> = chunks
+            .into_iter()
+            .map(|(mut t, start, len)| {
+                place_words(&mut t, start, len);
+                t
+            })
+            .collect();
+        let words = word_timings(&transcripts);
+        let got: Vec<(&str, i64, i64, Option<f32>)> = words
+            .iter()
+            .map(|w| (w.text.as_str(), w.t0_ms, w.t1_ms, w.p))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("hola", 100, 400, Some(0.5)),
+                ("mundo", 500, 900, None),
+                ("adiós", 2200, 2600, Some(0.75)),
+                ("sin marcas", 3000, 3500, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn word_timestamps_only_when_the_model_has_them() {
+        assert_eq!(word_timestamps(TimestampKind::Token), TimestampKind::Word);
+        assert_eq!(word_timestamps(TimestampKind::Word), TimestampKind::Word);
+        assert_eq!(word_timestamps(TimestampKind::Segment), TimestampKind::Auto);
+        assert_eq!(word_timestamps(TimestampKind::None), TimestampKind::Auto);
     }
 }

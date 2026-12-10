@@ -1,0 +1,77 @@
+// Data and privacy: the dictation store (spec §4.3).
+
+import { SpinBox } from "std-widgets.slint";
+import { SettingsState } from "state.slint";
+import { PageHeader, SectionTitle, SettingRow, Card, Divider } from "widgets.slint";
+import { Btn, Toggle } from "../theme.slint";
+
+export component PrivacyPage inherits VerticalLayout {
+    spacing: 24px;
+    property <bool> confirm-delete: false;
+
+    PageHeader {
+        title: @tr("Data and privacy");
+        subtitle: @tr("What medict keeps about your dictations, and for how long.");
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Dictation history");
+        }
+        Card {
+            VerticalLayout {
+                SettingRow {
+                    label: @tr("Keep a history of dictations");
+                    hint: @tr("Saves each dictation's audio and text, encrypted, on this computer so you can play it back and review corrections. Nothing leaves this computer.");
+                    Toggle {
+                        label: @tr("Keep a history of dictations");
+                        checked <=> SettingsState.store-enabled;
+                        toggled => {
+                            SettingsState.set-store-enabled(self.checked);
+                        }
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Keep dictations for (days)");
+                    hint: @tr("Older dictations are deleted automatically.");
+                    SpinBox {
+                        min-width: 120px;
+                        minimum: SettingsState.retention-min;
+                        maximum: SettingsState.retention-max;
+                        value <=> SettingsState.retention-days;
+                        edited(v) => {
+                            SettingsState.set-retention-days(v);
+                        }
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Delete all dictations");
+                    hint: @tr("Removes every saved recording and text. This cannot be undone.");
+                    if !root.confirm-delete: Btn {
+                        text: @tr("Delete all");
+                        clicked => {
+                            root.confirm-delete = true;
+                        }
+                    }
+                    if root.confirm-delete: Btn {
+                        text: @tr("Cancel");
+                        clicked => {
+                            root.confirm-delete = false;
+                        }
+                    }
+                    if root.confirm-delete: Btn {
+                        text: @tr("Delete everything?");
+                        danger: true;
+                        clicked => {
+                            root.confirm-delete = false;
+                            SettingsState.delete-all-dictations();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

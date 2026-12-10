@@ -9,6 +9,7 @@ import { ModelsPage } from "models.slint";
 import { TextPage } from "text.slint";
 import { DevicesPage } from "devices.slint";
 import { AdvancedPage } from "advanced.slint";
+import { PrivacyPage } from "privacy.slint";
 
 export { SettingsState, SettingsError } from "state.slint";
 
@@ -115,6 +116,7 @@ component Sidebar inherits Rectangle {
                 { label: @tr("Text and profiles"), icon: "M4 6h16 M4 11h16 M4 16h10 M4 21h6" },
                 { label: @tr("Dictation microphones"), icon: "M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0v-6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v4" },
                 { label: @tr("Advanced"), icon: "M14.7 6.3a4 4 0 0 0-5.4 5.4l-6.3 6.3l3 3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5l-2.4-0.6l-0.6-2.4z" },
+                { label: @tr("Data and privacy"), icon: "M12 3l8 3v6c0 5-3.5 8-8 9c-4.5-1-8-4-8-9v-6z M9 12l2 2l4-4" },
             ]: Rectangle {
                 height: 40px;
                 border-radius: 8px;
@@ -243,6 +245,7 @@ export component SettingsWindow inherits Window {
                     if root.page == 4: AdvancedPage {
                         version: root.version;
                     }
+                    if root.page == 5: PrivacyPage { }
                 }
             }
         }

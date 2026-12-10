@@ -528,3 +528,39 @@ msgstr "El audio nunca sale de este equipo"
 
 msgid "to dictate"
 msgstr "para dictar"
+
+msgid "Dictation Not Saved to History"
+msgstr "Dictado no guardado en el historial"
+
+msgid "Data and privacy"
+msgstr "Datos y privacidad"
+
+msgid "What medict keeps about your dictations, and for how long."
+msgstr "Qué guarda medict de tus dictados y durante cuánto tiempo."
+
+msgid "Dictation history"
+msgstr "Historial de dictados"
+
+msgid "Keep a history of dictations"
+msgstr "Guardar un historial de dictados"
+
+msgid "Saves each dictation's audio and text, encrypted, on this computer so you can play it back and review corrections. Nothing leaves this computer."
+msgstr "Guarda el audio y el texto de cada dictado, cifrados, en este equipo para poder reproducirlos y revisar las correcciones. Nada sale de este equipo."
+
+msgid "Keep dictations for (days)"
+msgstr "Conservar los dictados (días)"
+
+msgid "Older dictations are deleted automatically."
+msgstr "Los dictados más antiguos se borran automáticamente."
+
+msgid "Delete all dictations"
+msgstr "Borrar todos los dictados"
+
+msgid "Removes every saved recording and text. This cannot be undone."
+msgstr "Elimina todas las grabaciones y textos guardados. No se puede deshacer."
+
+msgid "Delete all"
+msgstr "Borrar todo"
+
+msgid "Delete everything?"
+msgstr "¿Borrar todo?"

@@ -34,6 +34,9 @@ pub enum NoticeCode {
     /// A progressive dictation's final text did not extend what was already
     /// pasted: only part of it was pasted, the whole text is on the clipboard.
     ProgressiveIncomplete,
+    /// A dictation could not be saved to the dictation store (it was still
+    /// pasted). Detail: the error.
+    StoreWriteFailed,
 }
 
 impl NoticeCode {
@@ -42,7 +45,8 @@ impl NoticeCode {
             NoticeCode::MicrophoneSilent
             | NoticeCode::FocusChangedDuringProgressive
             | NoticeCode::ShortcutUnavailable
-            | NoticeCode::ProgressiveIncomplete => NoticeLevel::Warning,
+            | NoticeCode::ProgressiveIncomplete
+            | NoticeCode::StoreWriteFailed => NoticeLevel::Warning,
             NoticeCode::NoModelSelected
             | NoticeCode::ModelLoadFailed
             | NoticeCode::MicrophoneUnavailable

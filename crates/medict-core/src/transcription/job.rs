@@ -44,6 +44,7 @@ impl TranscriptionManager {
             return Ok(Some(Transcription {
                 text: String::new(),
                 language: None,
+                words: Vec::new(),
             }));
         }
 
@@ -120,6 +121,7 @@ impl TranscriptionManager {
         Ok(Some(Transcription {
             text: paragraphs.join("\n\n"),
             language,
+            words: Vec::new(),
         }))
     }
 }

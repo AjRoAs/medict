@@ -172,4 +172,14 @@ export global SettingsState {
     callback set-chunk-pause(int);
     callback set-streaming-output(int);
     callback set-paste-method(int);
+
+    // Data and privacy
+    in-out property <bool> store-enabled: false;
+    in-out property <int> retention-days: 30;
+    in property <int> retention-min: 1;
+    in property <int> retention-max: 3650;
+    callback set-store-enabled(bool);
+    callback set-retention-days(int);
+    /// Deletes every stored dictation (the page asks for confirmation first).
+    callback delete-all-dictations();
 }

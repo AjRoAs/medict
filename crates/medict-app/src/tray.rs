@@ -81,6 +81,7 @@ pub fn notice_kind(code: NoticeCode) -> NoticeKind {
         NoticeCode::InvalidConfig => NoticeKind::InvalidConfig,
         NoticeCode::ShortcutUnavailable => NoticeKind::ShortcutUnavailable,
         NoticeCode::ProgressiveIncomplete => NoticeKind::ProgressiveIncomplete,
+        NoticeCode::StoreWriteFailed => NoticeKind::StoreWriteFailed,
     }
 }
 
