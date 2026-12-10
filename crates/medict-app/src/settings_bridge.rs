@@ -275,11 +275,8 @@ pub fn set_button_action(
         .and_then(|i| options.get(i))
         .cloned()
         .unwrap_or(ButtonAction::None);
-    if action == ButtonAction::None {
-        map.remove(button);
-    } else {
-        map.insert(button.to_string(), action);
-    }
+    // Kept as `None`, not removed: a missing button gets its default on load.
+    map.insert(button.to_string(), action);
 }
 
 // Chunking.
@@ -643,12 +640,12 @@ mod tests {
         set_button_action(&mut map, "Play", &options, 14);
         assert_eq!(map["Play"], ButtonAction::SetProfile("cardio".into()));
         set_button_action(&mut map, "Play", &options, 15);
-        assert!(!map.contains_key("Play"));
+        assert_eq!(map["Play"], ButtonAction::None);
         set_button_action(&mut map, "Record", &options, 3);
         assert_eq!(map["Record"], ButtonAction::Cancel);
         // An index out of range clears.
         set_button_action(&mut map, "Record", &options, 99);
-        assert!(!map.contains_key("Record"));
+        assert_eq!(map["Record"], ButtonAction::None);
     }
 
     #[test]

@@ -789,3 +789,6 @@ msgstr "Export failed: {}"
 
 msgid "Exported {} dictations ({} examples, {} min) to {}"
 msgstr "Exported {} dictations ({} examples, {} min) to {}"
+
+msgid "Playback"
+msgstr "Playback"
