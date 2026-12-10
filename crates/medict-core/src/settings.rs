@@ -41,6 +41,10 @@ pub enum ButtonAction {
     SeekBack,
     /// Moves the playback forward by `playback.seek_ms`.
     SeekForward,
+    /// Anchors dictation to the focused text field (spec §5.1).
+    AnchorToFocused,
+    /// Releases the anchor: dictation goes to the focused window again.
+    ReleaseAnchor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +182,26 @@ impl Default for NotepadSettings {
     }
 }
 
+/// Anchoring dictation to a text field (spec §5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnchorSettings {
+    /// Global shortcut that anchors to the focused field; `None`: no shortcut.
+    pub shortcut: Option<String>,
+    /// Whether a field reachable only by bringing its window to the front
+    /// (focus hop, visible flicker) may be anchored.
+    pub allow_focus_hop: bool,
+}
+
+impl Default for AnchorSettings {
+    fn default() -> Self {
+        AnchorSettings {
+            shortcut: None,
+            allow_focus_hop: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -200,6 +224,7 @@ pub struct Settings {
     pub recording_store: RecordingStoreSettings,
     pub playback: PlaybackSettings,
     pub notepad: NotepadSettings,
+    pub anchor: AnchorSettings,
 }
 
 impl Default for Settings {
@@ -242,6 +267,7 @@ impl Default for Settings {
             recording_store: RecordingStoreSettings::default(),
             playback: PlaybackSettings::default(),
             notepad: NotepadSettings::default(),
+            anchor: AnchorSettings::default(),
         }
     }
 }
@@ -283,6 +309,7 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         recording_store,
         playback,
         notepad,
+        anchor,
     } = edited;
     macro_rules! take {
         ($($field:ident),*) => {
@@ -308,7 +335,8 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         paste_method,
         recording_store,
         playback,
-        notepad
+        notepad,
+        anchor
     );
 }
 

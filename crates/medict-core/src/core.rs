@@ -17,11 +17,14 @@ use crate::profiles::{Profile, ProfileStore};
 use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
 use crate::store::{
-    AudioRef, DictationRecord, DictationStore, RecordStatus, TargetInfo, WordTiming,
+    AudioRef, DictationRecord, DictationStore, RecordStatus, TargetBackend, TargetInfo, WordTiming,
 };
-use crate::target::diagnose::TargetDiagnosis;
+use crate::target::diagnose::{anchor_backend, TargetDiagnosis};
 use crate::target::focus::{FocusReader, Snapshot};
-use crate::target::{locate, Target, TargetError, TextTarget};
+use crate::target::{
+    destination, insert_anchored, locate, AnchorFailure, AnchorSummary, Target, TargetError,
+    TextTarget,
+};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
     report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
@@ -52,6 +55,15 @@ struct Destination {
     notepad_on: AtomicBool,
     /// The last destination announced with `DestinationChanged`.
     announced: Mutex<Option<Target>>,
+    /// The anchored field, if any (spec §5).
+    anchor: RwLock<Option<Anchor>>,
+}
+
+/// An anchored field and what the interface shows about it.
+#[derive(Clone)]
+struct Anchor {
+    target: Arc<dyn TextTarget>,
+    summary: AnchorSummary,
 }
 
 impl Destination {
@@ -67,12 +79,30 @@ impl Destination {
             .filter(|t| t.is_alive())
     }
 
-    fn current(&self) -> Target {
+    /// The anchor, unless the notepad takes the text.
+    fn anchor(&self) -> Option<Anchor> {
         if self.notepad().is_some() {
-            Target::Notepad
-        } else {
-            Target::Active
+            return None;
         }
+        self.anchor
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_anchor(&self, anchor: Option<Anchor>) -> Option<Anchor> {
+        std::mem::replace(
+            &mut *self.anchor.write().unwrap_or_else(|e| e.into_inner()),
+            anchor,
+        )
+    }
+
+    fn current(&self) -> Target {
+        let anchor = self.anchor.read().unwrap_or_else(|e| e.into_inner());
+        destination(
+            self.notepad().is_some(),
+            anchor.as_ref().map(|a| &a.summary),
+        )
     }
 
     /// Emits `DestinationChanged` if the destination differs from the last
@@ -80,8 +110,8 @@ impl Destination {
     fn announce(&self, host: &Host) {
         let now = self.current();
         let mut last = lock(&self.announced);
-        if *last != Some(now) {
-            *last = Some(now);
+        if last.as_ref() != Some(&now) {
+            *last = Some(now.clone());
             drop(last);
             host.emit(CoreEvent::DestinationChanged(now));
         }
@@ -93,6 +123,7 @@ const RECORDING_ID: &str = "dictation";
 
 /// The real [`Pipeline`]: audio → transcription → output.
 struct CorePipeline {
+    host: Host,
     settings: SettingsStore,
     models: Arc<ModelManager>,
     tm: TranscriptionManager,
@@ -122,6 +153,9 @@ const SETTLE_AFTER_PASTE: Duration = Duration::from_millis(400);
 const PLAY_LOOKBACK_DAYS: i64 = 30;
 /// ...and at most this many of them, newest first.
 const PLAY_CANDIDATES: usize = 50;
+/// Waits of the focus hop: for the window to take the focus, and for the
+/// pasted keys to reach it before the previous window comes back.
+const FOCUS_HOP_SETTLE: Duration = Duration::from_millis(150);
 
 /// What the dictation store needs from a transcription besides its texts.
 struct Captured {
@@ -275,6 +309,9 @@ impl Pipeline for CorePipeline {
                 .map(|_| ())
                 .map_err(|e| anyhow!(e));
         }
+        if let Some(anchor) = self.destination.anchor() {
+            return self.paste_anchored(&anchor, text);
+        }
         self.paste_active(text)
     }
 
@@ -283,8 +320,8 @@ impl Pipeline for CorePipeline {
     }
 
     fn active_window_id(&self) -> Option<u64> {
-        // Focus doesn't matter while the notepad takes the text.
-        if self.destination.notepad().is_some() {
+        // Focus doesn't matter while the notepad or an anchor takes the text.
+        if self.destination.notepad().is_some() || self.destination.anchor().is_some() {
             return None;
         }
         active_window_id()
@@ -357,6 +394,125 @@ impl CorePipeline {
 }
 
 impl CorePipeline {
+    /// Writes into the anchored field. On failure the text is on the
+    /// clipboard and the error is an [`AnchorFailure`]; a field that is gone
+    /// releases the anchor.
+    fn paste_anchored(&self, anchor: &Anchor, text: &str) -> Result<()> {
+        let copy = |t: &str| {
+            if let Err(e) = clipboard::write_text(t) {
+                warn!("Could not put the dictation on the clipboard: {e}");
+            }
+        };
+        let result = if anchor.summary.backend == TargetBackend::FocusHop {
+            self.focus_hop(anchor, text).map_err(|e| {
+                copy(text);
+                AnchorFailure {
+                    code: if e == TargetError::Gone {
+                        NoticeCode::AnchorLost
+                    } else {
+                        NoticeCode::AnchorInsertFailed
+                    },
+                    detail: e.to_string(),
+                }
+            })
+        } else {
+            insert_anchored(&*anchor.target, text, copy).map(|_| ())
+        };
+        match result {
+            Ok(()) => {
+                if self.settings.get().recording_store.enabled {
+                    let mut into = lock(&self.pasted_into);
+                    if into.is_none() {
+                        *into = anchor.target.target_info();
+                    }
+                }
+                Ok(())
+            }
+            Err(failure) => {
+                warn!("Writing into the anchored field failed: {failure}");
+                if failure.code == NoticeCode::AnchorLost {
+                    self.release_anchor();
+                }
+                Err(failure.into())
+            }
+        }
+    }
+
+    /// The focus hop (spec §5.3): bring the anchored window to the front,
+    /// focus the field, paste, give the front back to the previous window.
+    fn focus_hop(&self, anchor: &Anchor, text: &str) -> Result<(), TargetError> {
+        if !anchor.target.is_alive() {
+            return Err(TargetError::Gone);
+        }
+        let info = anchor.target.target_info().ok_or(TargetError::Gone)?;
+        let top = info.top_hwnd.ok_or(TargetError::Gone)?;
+        let previous = active_window_id();
+        if previous != Some(top) && !focus_window(top) {
+            return Err(TargetError::Failed(
+                "Windows did not bring the anchored window to the front".into(),
+            ));
+        }
+        if let Err(e) = self.focus.focus_control(&info) {
+            debug!("Focusing the anchored control: {e}");
+        }
+        // Let the window take the focus before the keys.
+        std::thread::sleep(FOCUS_HOP_SETTLE);
+        let pasted = self
+            .paste_active(text)
+            .map_err(|e| TargetError::Failed(format!("{e:#}")));
+        if let Some(previous) = previous.filter(|&p| p != top) {
+            // The pasted keys must reach the anchored window first.
+            std::thread::sleep(FOCUS_HOP_SETTLE);
+            if !focus_window(previous) {
+                debug!("Could not give the front back to the previous window");
+            }
+        }
+        pasted
+    }
+
+    /// Anchors dictation to the focused field (spec §5.1), or raises the
+    /// notice saying why it can't. Waits on the focused app: off the UI thread.
+    fn anchor_focused(&self) {
+        let d = match self.focus.diagnose() {
+            Ok(d) => d,
+            Err(e) => {
+                warn!("Anchoring: can't read the focused field: {e}");
+                self.host
+                    .notice(Notice::new(NoticeCode::AnchorUnavailable).with_detail(e.to_string()));
+                return;
+            }
+        };
+        let allow_hop = self.settings.get().anchor.allow_focus_hop;
+        let backend = match anchor_backend(&d.caps, allow_hop) {
+            Ok(b) => b,
+            Err(code) => {
+                info!("Not anchoring to {}: {code:?}", d.info.process_name);
+                self.host
+                    .notice(Notice::new(code).with_detail(d.info.process_name.clone()));
+                return;
+            }
+        };
+        let mut info = d.info;
+        info.backend = backend;
+        let summary = AnchorSummary {
+            app: info.process_name.clone(),
+            field: info.name.clone(),
+            backend,
+        };
+        info!("Anchored to {} with {backend:?}", summary.app);
+        let target: Arc<dyn TextTarget> = Arc::new(self.focus.target(info, d.caret));
+        self.destination
+            .set_anchor(Some(Anchor { target, summary }));
+        self.destination.announce(&self.host);
+    }
+
+    fn release_anchor(&self) {
+        if let Some(old) = self.destination.set_anchor(None) {
+            info!("Anchor to {} released", old.summary.app);
+        }
+        self.destination.announce(&self.host);
+    }
+
     /// Remembers the focused control before the dictation's first paste.
     fn note_paste_target(&self) {
         let mut into = lock(&self.pasted_into);
@@ -439,6 +595,25 @@ fn bind_notepad_shortcut(
     })
 }
 
+/// Binds the anchor shortcut (`None` unbinds) to anchor to the focused field.
+fn bind_anchor_shortcut(
+    shortcuts: &Shortcuts,
+    shortcut: Option<&str>,
+    pipeline: &Arc<CorePipeline>,
+) -> Result<()> {
+    let pipeline = Arc::clone(pipeline);
+    shortcuts.set_anchor(shortcut.filter(|s| !s.trim().is_empty()), move || {
+        // The shortcut thread must not wait on the focused app.
+        let pipeline = Arc::clone(&pipeline);
+        if let Err(e) = std::thread::Builder::new()
+            .name("anchor".into())
+            .spawn(move || pipeline.anchor_focused())
+        {
+            warn!("Anchoring: no thread: {e}");
+        }
+    })
+}
+
 /// The dictation core. Every method may be called from the UI thread; slow
 /// work (model loads, downloads, transcription, pasting) runs elsewhere.
 pub struct Core {
@@ -508,6 +683,7 @@ impl Core {
         let destination = Arc::new(Destination::default());
         let playback = Arc::new(Playback::new());
         let pipeline = Arc::new(CorePipeline {
+            host: host.clone(),
             settings: settings.clone(),
             models: Arc::clone(&models),
             tm: tm.clone(),
@@ -547,6 +723,15 @@ impl Core {
                 host.notice(
                     Notice::new(NoticeCode::ShortcutUnavailable)
                         .with_detail(format!("{np}: {e:#}")),
+                );
+            }
+        }
+        if let (Some(s), Some(sc)) = (&shortcuts, settings.get().anchor.shortcut) {
+            if let Err(e) = bind_anchor_shortcut(s, Some(&sc), &pipeline) {
+                warn!("Anchor shortcut {sc:?} unavailable: {e:#}");
+                host.notice(
+                    Notice::new(NoticeCode::ShortcutUnavailable)
+                        .with_detail(format!("{sc}: {e:#}")),
                 );
             }
         }
@@ -593,7 +778,32 @@ impl Core {
     /// An input from any source (keyboard, dictation device, tray, CLI).
     /// Never blocks: safe to call from the UI event loop.
     pub fn input(&self, input: DictationInput) {
-        self.dictation.input(input);
+        match input {
+            DictationInput::Anchor(_) => {
+                let pipeline = Arc::clone(&self.pipeline);
+                let spawned = std::thread::Builder::new()
+                    .name("anchor".into())
+                    .spawn(move || pipeline.anchor_focused());
+                if let Err(e) = spawned {
+                    warn!("Anchoring: no thread: {e}");
+                }
+            }
+            DictationInput::ReleaseAnchor(_) => self.pipeline.release_anchor(),
+            input => self.dictation.input(input),
+        }
+    }
+
+    /// Anchors dictation to the focused text field, or raises a notice
+    /// (`AnchorElevated`, `AnchorUnavailable`). Waits on the focused app:
+    /// call it off the UI thread ([`input`](Self::input) with
+    /// `DictationInput::Anchor` does).
+    pub fn anchor_focused(&self) {
+        self.pipeline.anchor_focused();
+    }
+
+    /// Releases the anchor, if any. Never blocks.
+    pub fn release_anchor(&self) {
+        self.pipeline.release_anchor();
     }
 
     /// Raises a notice from the app (e.g. `DeviceDisconnected`). Dictation
@@ -724,6 +934,25 @@ impl Core {
             None
         };
         let notepad_rebound = next.notepad.shortcut != before.notepad.shortcut;
+        let anchor_rebound = next.anchor.shortcut != before.anchor.shortcut;
+        // Puts back the shortcuts changed so far (`anchor`: that one too).
+        let undo = |anchor: bool| {
+            if rebound.is_some() {
+                if let Err(e) = self.rebind_shortcut(&before.shortcut) {
+                    warn!("Could not restore the previous shortcut: {e:#}");
+                }
+            }
+            if notepad_rebound {
+                if let Err(e) = self.rebind_notepad_shortcut(before.notepad.shortcut.as_deref()) {
+                    warn!("Could not restore the previous notepad shortcut: {e:#}");
+                }
+            }
+            if anchor {
+                if let Err(e) = self.rebind_anchor_shortcut(before.anchor.shortcut.as_deref()) {
+                    warn!("Could not restore the previous anchor shortcut: {e:#}");
+                }
+            }
+        };
         if notepad_rebound {
             if let Err(e) = self.rebind_notepad_shortcut(next.notepad.shortcut.as_deref()) {
                 if rebound.is_some() {
@@ -734,24 +963,20 @@ impl Core {
                 return Err(e);
             }
         }
+        if anchor_rebound {
+            if let Err(e) = self.rebind_anchor_shortcut(next.anchor.shortcut.as_deref()) {
+                undo(false);
+                return Err(e);
+            }
+        }
         let after = match self
             .settings
             .update(|current| apply_changes(&before, &next, current))
         {
             Ok(after) => after,
             Err(e) => {
-                // Saving failed: the old shortcut stays in force.
-                if rebound.is_some() {
-                    if let Err(e) = self.rebind_shortcut(&before.shortcut) {
-                        warn!("Could not restore the previous shortcut: {e:#}");
-                    }
-                }
-                if notepad_rebound {
-                    if let Err(e) = self.rebind_notepad_shortcut(before.notepad.shortcut.as_deref())
-                    {
-                        warn!("Could not restore the previous notepad shortcut: {e:#}");
-                    }
-                }
+                // Saving failed: the old shortcuts stay in force.
+                undo(anchor_rebound);
                 return Err(e);
             }
         };
@@ -776,6 +1001,16 @@ impl Core {
                 *guard = Some(start_shortcuts(&self.host, &self.dictation, shortcut)?);
                 Ok(())
             }
+        }
+    }
+
+    /// Binds the anchor shortcut (`None` unbinds), like the notepad's.
+    fn rebind_anchor_shortcut(&self, shortcut: Option<&str>) -> Result<()> {
+        let guard = self.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(s) => bind_anchor_shortcut(s, shortcut, &self.pipeline),
+            None if shortcut.is_none() => Ok(()),
+            None => bail!("the keyboard hook is not running"),
         }
     }
 

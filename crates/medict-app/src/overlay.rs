@@ -316,6 +316,11 @@ impl Controller {
         if let CoreEvent::DestinationChanged(target) = event {
             self.window
                 .set_notepad(*target == medict_core::target::Target::Notepad);
+            let app = match target {
+                medict_core::target::Target::Anchored(a) => crate::tray::app_name(&a.app),
+                _ => "",
+            };
+            self.window.set_anchor_app(app.into());
             return;
         }
         self.model.on_event(event, Instant::now());

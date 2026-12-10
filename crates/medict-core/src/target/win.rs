@@ -3,14 +3,14 @@
 //! anything else through UI Automation (`TextPattern`, then `ValuePattern`).
 //! Runs only on the focus reader thread.
 
-use super::diagnose::{Capabilities, TargetDiagnosis};
+use super::diagnose::{Capabilities, TargetDiagnosis, MAX_VALUE_CHARS};
 use super::focus::{utf16_to_byte, Snapshot};
-use super::TargetError;
+use super::{InsertReport, TargetError};
 use crate::output::elevated::foreground_window_is_elevated;
 use crate::store::{TargetBackend, TargetInfo};
 use log::debug;
 use std::ffi::c_void;
-use windows::core::Interface;
+use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
@@ -21,10 +21,12 @@ use windows::Win32::System::Ole::{
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement,
     IUIAutomationTextPattern, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
-    UIA_TextPatternId, UIA_ValuePatternId,
+    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_TextPatternId,
+    UIA_ValuePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowThreadProcessId,
@@ -43,10 +45,17 @@ const UIA_TIMEOUT_MS: u32 = 1500;
 pub(crate) struct Session {
     com: bool,
     uia: Option<IUIAutomation>,
+    /// Elements seen by `diagnose` (anchoring), by runtime id, newest last.
+    elements: Vec<(Vec<i32>, IUIAutomationElement)>,
 }
+
+/// How many diagnosed elements `Session` keeps (anchors are few).
+const KEEP_ELEMENTS: usize = 4;
+const EM_REPLACESEL: u32 = 0x00C2;
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.elements.clear();
         self.uia = None;
         if self.com {
             // SAFETY: balances the successful CoInitializeEx in `new` on this thread.
@@ -71,7 +80,11 @@ impl Session {
     pub(crate) fn new() -> Self {
         // SAFETY: called once at the start of the reader thread.
         let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        Session { com, uia: None }
+        Session {
+            com,
+            uia: None,
+            elements: Vec::new(),
+        }
     }
 
     fn uia(&mut self) -> Result<&IUIAutomation, TargetError> {
@@ -193,6 +206,7 @@ impl Session {
                 ..Capabilities::default()
             },
             control_class,
+            caret: None,
         };
         if d.caps.own_window || d.caps.elevated {
             return Ok(d);
@@ -206,8 +220,10 @@ impl Session {
         d.info = snap.info;
         let uia = self.uia()?;
         // SAFETY: UIA calls on this COM thread; failures leave the defaults.
+        let element = unsafe { uia.GetFocusedElement() }.ok();
+        // SAFETY: UIA calls on this COM thread; failures leave the defaults.
         unsafe {
-            if let Ok(el) = uia.GetFocusedElement() {
+            if let Some(el) = &element {
                 d.caps.uia_text = el
                     .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
                     .is_ok();
@@ -219,7 +235,128 @@ impl Session {
                 }
             }
         }
+        d.caret = snap.caret;
+        if let (Some(el), Some(id)) = (element, d.info.uia_runtime_id.clone()) {
+            self.elements.retain(|(k, _)| *k != id);
+            self.elements.push((id, el));
+            let excess = self.elements.len().saturating_sub(KEEP_ELEMENTS);
+            self.elements.drain(..excess);
+        }
         Ok(d)
+    }
+
+    /// The UIA element `info` describes: the one seen when anchoring while
+    /// it still answers, else found again by automation id and class in its
+    /// top-level window.
+    fn element(&mut self, info: &TargetInfo) -> Result<IUIAutomationElement, TargetError> {
+        let cached = info.uia_runtime_id.as_ref().and_then(|id| {
+            self.elements
+                .iter()
+                .find(|(k, _)| k == id)
+                .map(|(_, el)| el.clone())
+        });
+        // SAFETY: UIA calls on this COM thread; failures are errors.
+        unsafe {
+            if let Some(el) = cached.filter(|el| el.CurrentProcessId().is_ok()) {
+                return Ok(el);
+            }
+            if info.automation_id.is_empty() {
+                return Err(TargetError::Gone);
+            }
+            let top = to_hwnd(info.top_hwnd.ok_or(TargetError::Gone)?);
+            if !IsWindow(Some(top)).as_bool() {
+                return Err(TargetError::Gone);
+            }
+            let uia = self.uia()?;
+            let root = uia
+                .ElementFromHandle(top)
+                .map_err(|e| failed("the anchored window", e))?;
+            let by_id = uia
+                .CreatePropertyCondition(
+                    UIA_AutomationIdPropertyId,
+                    &VARIANT::from(info.automation_id.as_str()),
+                )
+                .map_err(|e| failed("a UIA condition", e))?;
+            let by_class = uia
+                .CreatePropertyCondition(
+                    UIA_ClassNamePropertyId,
+                    &VARIANT::from(info.class_name.as_str()),
+                )
+                .map_err(|e| failed("a UIA condition", e))?;
+            let both = uia
+                .CreateAndCondition(&by_id, &by_class)
+                .map_err(|e| failed("a UIA condition", e))?;
+            root.FindFirst(TreeScope_Descendants, &both)
+                .map_err(|_| TargetError::Gone)
+        }
+    }
+
+    pub(crate) fn insert(
+        &mut self,
+        mut info: TargetInfo,
+        text: &str,
+        caret: Option<usize>,
+    ) -> Result<(InsertReport, TargetInfo), TargetError> {
+        match info.backend {
+            TargetBackend::Win32Edit => {
+                let mut h = to_hwnd(info.control_hwnd.ok_or(TargetError::Gone)?);
+                // SAFETY: IsWindow accepts any handle value.
+                if !unsafe { IsWindow(Some(h)) }.as_bool() {
+                    // The control was recreated: find it again in its window.
+                    let el = self.element(&info)?;
+                    // SAFETY: UIA property read on this COM thread.
+                    h = unsafe { el.CurrentNativeWindowHandle() }
+                        .ok()
+                        .filter(|h| !h.is_invalid())
+                        .ok_or(TargetError::Gone)?;
+                    info.control_hwnd = Some(to_u64(h));
+                }
+                let offset = read_edit(h, &info.class_name)?.1.unwrap_or(0);
+                // Edit controls break lines with CRLF.
+                let crlf = text.replace("\r\n", "\n").replace('\n', "\r\n");
+                let wide: Vec<u16> = crlf.encode_utf16().chain(Some(0)).collect();
+                // wParam TRUE: the control's own Undo can take it back.
+                send(h, EM_REPLACESEL, 1, wide.as_ptr() as isize).ok_or_else(|| {
+                    TargetError::Failed("the edit control refused the text".into())
+                })?;
+                Ok((InsertReport { offset }, info))
+            }
+            TargetBackend::UiaValue => {
+                let el = self.element(&info)?;
+                // SAFETY: UIA calls on this COM thread; failures are errors.
+                unsafe {
+                    let vp: IUIAutomationValuePattern = el
+                        .GetCurrentPatternAs(UIA_ValuePatternId)
+                        .map_err(|e| failed("ValuePattern", e))?;
+                    if vp.CurrentIsReadOnly().is_ok_and(|b| b.as_bool()) {
+                        return Err(TargetError::Failed("the field is read-only".into()));
+                    }
+                    let value = vp
+                        .CurrentValue()
+                        .map_err(|e| failed("reading the value", e))?
+                        .to_string();
+                    let at = caret
+                        .filter(|&c| value.is_char_boundary(c))
+                        .unwrap_or(value.len());
+                    let new = format!("{}{text}{}", &value[..at], &value[at..]);
+                    if new.chars().count() > MAX_VALUE_CHARS {
+                        return Err(TargetError::Failed(format!(
+                            "the field would exceed {MAX_VALUE_CHARS} characters"
+                        )));
+                    }
+                    vp.SetValue(&BSTR::from(new.as_str()))
+                        .map_err(|e| failed("writing the value", e))?;
+                    Ok((InsertReport { offset: at }, info))
+                }
+            }
+            _ => Err(TargetError::Unsupported),
+        }
+    }
+
+    pub(crate) fn focus_control(&mut self, info: &TargetInfo) -> Result<(), TargetError> {
+        let el = self.element(info)?;
+        // SAFETY: UIA call on this COM thread.
+        unsafe { el.SetFocus() }.map_err(|e| failed("focusing the control", e))
     }
 
     pub(crate) fn read(
@@ -236,24 +373,39 @@ impl Session {
                 read_edit(h, &info.class_name)
             }
             TargetBackend::UiaText | TargetBackend::UiaValue => {
-                let uia = self.uia()?;
-                // SAFETY: UIA call on this COM thread.
-                let el = unsafe { uia.GetFocusedElement() }
-                    .map_err(|e| failed("the focused element", e))?;
-                if info.uia_runtime_id.is_some() && runtime_id(&el) != info.uia_runtime_id {
-                    return Err(TargetError::Failed("the control lost the focus".into()));
-                }
+                // An anchored element works unfocused; otherwise the focused
+                // one, if it is still the same control.
+                let el = match self.element(info) {
+                    Ok(el) => el,
+                    Err(_) => {
+                        let uia = self.uia()?;
+                        // SAFETY: UIA call on this COM thread.
+                        let el = unsafe { uia.GetFocusedElement() }
+                            .map_err(|e| failed("the focused element", e))?;
+                        if info.uia_runtime_id.is_some() && runtime_id(&el) != info.uia_runtime_id {
+                            return Err(TargetError::Failed("the control lost the focus".into()));
+                        }
+                        el
+                    }
+                };
                 read_uia(&el, info.backend)
             }
-            TargetBackend::Unknown | TargetBackend::WordCom => Err(TargetError::Unsupported),
+            TargetBackend::Unknown | TargetBackend::WordCom | TargetBackend::FocusHop => {
+                Err(TargetError::Unsupported)
+            }
         }
     }
 
+    /// The control's window exists, or its top-level window does and the
+    /// control can be found again there (automation id) or doesn't need to
+    /// be (focus hop).
     pub(crate) fn is_alive(&mut self, info: &TargetInfo) -> bool {
-        info.control_hwnd
-            .or(info.top_hwnd)
-            // SAFETY: IsWindow accepts any handle value.
-            .is_some_and(|h| unsafe { IsWindow(Some(to_hwnd(h))) }.as_bool())
+        // SAFETY: IsWindow accepts any handle value.
+        let alive =
+            |h: Option<u64>| h.is_some_and(|h| unsafe { IsWindow(Some(to_hwnd(h))) }.as_bool());
+        alive(info.control_hwnd)
+            || (alive(info.top_hwnd)
+                && (info.backend == TargetBackend::FocusHop || !info.automation_id.is_empty()))
     }
 }
 

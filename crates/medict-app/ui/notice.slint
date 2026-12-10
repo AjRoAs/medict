@@ -20,6 +20,10 @@ export enum NoticeKind {
     store-write-failed,
     notepad-send-failed,
     no-audio-for-text,
+    anchor-lost,
+    anchor-insert-failed,
+    anchor-elevated,
+    anchor-unavailable,
 }
 
 export global NoticeText {
@@ -39,6 +43,10 @@ export global NoticeText {
         if kind == NoticeKind.store-write-failed { return @tr("Dictation Not Saved to History"); }
         if kind == NoticeKind.notepad-send-failed { return @tr("Notepad Text Not Sent, Copied Instead"); }
         if kind == NoticeKind.no-audio-for-text { return @tr("This Text Has No Saved Audio"); }
+        if kind == NoticeKind.anchor-lost { return @tr("Anchored Field Gone, Text Copied"); }
+        if kind == NoticeKind.anchor-insert-failed { return @tr("Could Not Write to the Anchored Field, Text Copied"); }
+        if kind == NoticeKind.anchor-elevated { return @tr("Field Runs as Administrator, Cannot Anchor"); }
+        if kind == NoticeKind.anchor-unavailable { return @tr("This Field Cannot Be Anchored"); }
         return "";
     }
 }

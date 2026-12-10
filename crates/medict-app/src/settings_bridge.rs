@@ -33,6 +33,8 @@ pub struct SettingsData {
     /// Not shown by the window (the notepad edits its own); carried along.
     pub playback: medict_core::PlaybackSettings,
     pub notepad: medict_core::NotepadSettings,
+    /// Not shown by the window yet (settings file only); carried along.
+    pub anchor: medict_core::AnchorSettings,
 }
 
 impl SettingsData {
@@ -55,6 +57,7 @@ impl SettingsData {
             recording_store: s.recording_store.clone(),
             playback: s.playback.clone(),
             notepad: s.notepad.clone(),
+            anchor: s.anchor.clone(),
         }
     }
 
@@ -80,6 +83,7 @@ impl SettingsData {
         s.recording_store = self.recording_store.clone();
         s.playback = self.playback.clone();
         s.notepad = self.notepad.clone();
+        s.anchor = self.anchor.clone();
     }
 }
 
@@ -213,7 +217,7 @@ pub fn button_names(map: &BTreeMap<String, ButtonAction>) -> Vec<String> {
 
 /// The fixed actions of the drop-down, in the order of the Slint
 /// `fixed-action-labels` (which ends with `None`'s label).
-const FIXED_ACTIONS: [ButtonAction; 10] = [
+const FIXED_ACTIONS: [ButtonAction; 12] = [
     ButtonAction::ToggleRecording,
     ButtonAction::HoldToRecord,
     ButtonAction::StopAndPaste,
@@ -224,6 +228,8 @@ const FIXED_ACTIONS: [ButtonAction; 10] = [
     ButtonAction::StopPlayback,
     ButtonAction::SeekBack,
     ButtonAction::SeekForward,
+    ButtonAction::AnchorToFocused,
+    ButtonAction::ReleaseAnchor,
 ];
 
 /// The choices of the action drop-down: the fixed actions, one
@@ -513,6 +519,10 @@ mod tests {
                 clear_after_send: medict_core::ClearAfterSend::Never,
                 profile: Some("cardio".into()),
             },
+            anchor: medict_core::AnchorSettings {
+                shortcut: Some("ctrl+alt+a".into()),
+                allow_focus_hop: false,
+            },
         }
     }
 
@@ -597,12 +607,13 @@ mod tests {
     fn button_map_editor_conversions() {
         let profiles = vec!["general".to_string(), "cardio".to_string()];
         let options = action_options(&profiles);
-        assert_eq!(options.len(), 13);
-        assert_eq!(options[10], ButtonAction::SetProfile("general".into()));
-        assert_eq!(options[12], ButtonAction::None);
+        assert_eq!(options.len(), 15);
+        assert_eq!(options[12], ButtonAction::SetProfile("general".into()));
+        assert_eq!(options[14], ButtonAction::None);
 
         let fixed: Vec<String> = [
-            "tog", "hold", "stop", "cancel", "next", "pad", "play", "halt", "rew", "ff", "none",
+            "tog", "hold", "stop", "cancel", "next", "pad", "play", "halt", "rew", "ff", "anchor",
+            "release", "none",
         ]
         .map(String::from)
         .to_vec();
@@ -612,8 +623,8 @@ mod tests {
             &["General".to_string(), "Cardio".to_string()],
         );
         assert_eq!(labels.len(), options.len());
-        assert_eq!(labels[11], "Profile: Cardio");
-        assert_eq!(labels[12], "none");
+        assert_eq!(labels[13], "Profile: Cardio");
+        assert_eq!(labels[14], "none");
 
         let mut map = Settings::default().button_map;
         // Every default action is in the options and maps back to itself.
@@ -624,13 +635,13 @@ mod tests {
         assert_eq!(map, Settings::default().button_map);
 
         // Unmapped shows as None; a stale profile also shows as None.
-        assert_eq!(action_index(None, &options), 12);
+        assert_eq!(action_index(None, &options), 14);
         let stale = ButtonAction::SetProfile("deleted".into());
-        assert_eq!(action_index(Some(&stale), &options), 12);
+        assert_eq!(action_index(Some(&stale), &options), 14);
 
-        set_button_action(&mut map, "Play", &options, 11);
+        set_button_action(&mut map, "Play", &options, 13);
         assert_eq!(map["Play"], ButtonAction::SetProfile("cardio".into()));
-        set_button_action(&mut map, "Play", &options, 12);
+        set_button_action(&mut map, "Play", &options, 14);
         assert!(!map.contains_key("Play"));
         set_button_action(&mut map, "Record", &options, 3);
         assert_eq!(map["Record"], ButtonAction::Cancel);

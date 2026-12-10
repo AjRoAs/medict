@@ -347,6 +347,27 @@ fn run(
         tray.on_open_settings(move || show_settings(&window, &settings));
     }
     tray.on_open_notepad(notepad::toggle);
+    {
+        let core = Arc::downgrade(&core);
+        tray.on_anchor_field(move || {
+            let core = core.clone();
+            // The menu has the focus now: give the user time to click the field.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                if let Some(core) = core.upgrade() {
+                    core.anchor_focused();
+                }
+            });
+        });
+    }
+    {
+        let core = Arc::downgrade(&core);
+        tray.on_release_anchor(move || {
+            if let Some(core) = core.upgrade() {
+                core.input(DictationInput::ReleaseAnchor(InputSource::Tray));
+            }
+        });
+    }
     let core_slot = Arc::new(Mutex::new(Some(Arc::clone(&core))));
     {
         let slot = Arc::clone(&core_slot);

@@ -11,7 +11,7 @@ use super::{InsertReport, TargetError, TextTarget};
 use crate::store::TargetInfo;
 use crossbeam_channel::{bounded, unbounded, Sender};
 use log::warn;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 #[cfg(windows)]
@@ -90,11 +90,34 @@ impl FocusReader {
         self.call(|s| s.diagnose())
     }
 
-    /// The control as a read-only [`TextTarget`].
-    pub fn target(self: &Arc<Self>, info: TargetInfo) -> ControlTarget {
+    /// Inserts `text` into the control `info` describes at `caret` (a byte
+    /// offset; `UiaValue` only, `None`: the end). Re-finds the control by
+    /// automation id and class in its window when it was recreated; returns
+    /// the identity it has now.
+    pub fn insert(
+        &self,
+        info: &TargetInfo,
+        text: &str,
+        caret: Option<usize>,
+    ) -> Result<(InsertReport, TargetInfo), TargetError> {
+        let (info, text) = (info.clone(), text.to_string());
+        self.call(move |s| s.insert(info, &text, caret))
+    }
+
+    /// Gives the control the keyboard focus (UI Automation), for the focus
+    /// hop once its window is in front.
+    pub fn focus_control(&self, info: &TargetInfo) -> Result<(), TargetError> {
+        let info = info.clone();
+        self.call(move |s| s.focus_control(&info))
+    }
+
+    /// The control as a [`TextTarget`]; `caret` is where a `UiaValue`
+    /// backend inserts first.
+    pub fn target(self: &Arc<Self>, info: TargetInfo, caret: Option<usize>) -> ControlTarget {
         ControlTarget {
             reader: Arc::clone(self),
-            info,
+            info: Mutex::new(info),
+            caret: Mutex::new(caret),
         }
     }
 }
@@ -118,35 +141,50 @@ fn start() -> Option<Sender<Job>> {
     }
 }
 
-/// A control of another app, read through a [`FocusReader`]. Writing comes
-/// with anchoring (phase 5).
+/// A control of another app, read and written through a [`FocusReader`]
+/// with the backend in its [`TargetInfo`]. A `FocusHop` target can't write
+/// by itself (the core pastes after bringing it to the front).
 pub struct ControlTarget {
     reader: Arc<FocusReader>,
-    info: TargetInfo,
+    info: Mutex<TargetInfo>,
+    /// Where the next `UiaValue` insertion goes (bytes).
+    caret: Mutex<Option<usize>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl ControlTarget {
-    /// The control's identity.
-    pub fn info(&self) -> &TargetInfo {
-        &self.info
+    /// The control's identity as last seen.
+    pub fn info(&self) -> TargetInfo {
+        lock(&self.info).clone()
     }
 }
 
 impl TextTarget for ControlTarget {
-    fn insert_at_caret(&self, _text: &str) -> Result<InsertReport, TargetError> {
-        Err(TargetError::Unsupported)
+    fn insert_at_caret(&self, text: &str) -> Result<InsertReport, TargetError> {
+        let caret = *lock(&self.caret);
+        let (report, info) = self.reader.insert(&self.info(), text, caret)?;
+        *lock(&self.info) = info;
+        *lock(&self.caret) = Some(report.offset + text.len());
+        Ok(report)
     }
 
     fn read_text(&self) -> Result<String, TargetError> {
-        self.reader.read(&self.info).map(|(text, _)| text)
+        self.reader.read(&self.info()).map(|(text, _)| text)
     }
 
     fn caret(&self) -> Result<Option<usize>, TargetError> {
-        self.reader.read(&self.info).map(|(_, caret)| caret)
+        self.reader.read(&self.info()).map(|(_, caret)| caret)
     }
 
     fn is_alive(&self) -> bool {
-        self.reader.is_alive(&self.info)
+        self.reader.is_alive(&self.info())
+    }
+
+    fn target_info(&self) -> Option<TargetInfo> {
+        Some(self.info())
     }
 }
 
@@ -192,6 +230,19 @@ impl Session {
     }
 
     fn diagnose(&mut self) -> Result<TargetDiagnosis, TargetError> {
+        Err(TargetError::Unsupported)
+    }
+
+    fn insert(
+        &mut self,
+        _info: TargetInfo,
+        _text: &str,
+        _caret: Option<usize>,
+    ) -> Result<(InsertReport, TargetInfo), TargetError> {
+        Err(TargetError::Unsupported)
+    }
+
+    fn focus_control(&mut self, _info: &TargetInfo) -> Result<(), TargetError> {
         Err(TargetError::Unsupported)
     }
 }

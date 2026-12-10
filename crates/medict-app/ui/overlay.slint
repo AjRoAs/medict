@@ -26,6 +26,8 @@ export component Overlay inherits Window {
     in property <bool> on-screen: false;
     /// Dictation goes into the notepad: the recording pill says so.
     in property <bool> notepad: false;
+    /// Dictation goes into a field of this application (anchored); empty: no anchor.
+    in property <string> anchor-app;
     /// Size of the pill/panel inside the window, which is always as big as
     /// the largest of them: resizing a transparent window is where platforms
     /// leave stale frames behind. The window is click-through, so the empty
@@ -88,6 +90,24 @@ export component Overlay inherits Window {
                 height: 16px;
                 tint: #ffffffcc;
                 commands: "M6 3h9l4 4v14h-13z M9 11h7 M9 15h7 M9 19h4";
+            }
+            if !root.notepad && root.anchor-app != "": HorizontalLayout {
+                spacing: 4px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    width: 14px;
+                    height: 14px;
+                    tint: #ffffffcc;
+                    commands: "M12 3a2 2 0 1 0 0.01 0 M12 7v14 M8 10h8 M5 14a7 7 0 0 0 14 0";
+                }
+                Text {
+                    max-width: 52px;
+                    text: root.anchor-app;
+                    font-size: 11px;
+                    color: #ffffffcc;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
             }
         }
 

@@ -1,6 +1,7 @@
 //! Target diagnostic (spec §5.7): what medict can do with the focused text
 //! field, to decide per application which anchoring backend is worth it.
 
+use crate::events::NoticeCode;
 use crate::store::{TargetBackend, TargetInfo};
 use std::fmt;
 
@@ -49,11 +50,30 @@ pub fn verdict(caps: &Capabilities) -> Verdict {
     } else if caps.win32_edit {
         Verdict::Anchor(TargetBackend::Win32Edit)
     } else if caps.word {
-        Verdict::Anchor(TargetBackend::WordCom)
+        // shortcut: no Word COM backend yet (needs an STA thread and
+        // IDispatch); Word is reached with the focus hop. Add `WordCom` if
+        // the flicker matters to users.
+        Verdict::FocusHop
     } else if caps.value_pattern && !caps.value_read_only && caps.text_len <= MAX_VALUE_CHARS {
         Verdict::Anchor(TargetBackend::UiaValue)
     } else {
         Verdict::FocusHop
+    }
+}
+
+/// The backend to anchor a field with, or the notice explaining why it
+/// can't be anchored.
+pub fn anchor_backend(
+    caps: &Capabilities,
+    allow_focus_hop: bool,
+) -> Result<TargetBackend, NoticeCode> {
+    if caps.elevated {
+        return Err(NoticeCode::AnchorElevated);
+    }
+    match verdict(caps) {
+        Verdict::Anchor(b) => Ok(b),
+        Verdict::FocusHop if allow_focus_hop => Ok(TargetBackend::FocusHop),
+        Verdict::FocusHop | Verdict::NotepadOnly => Err(NoticeCode::AnchorUnavailable),
     }
 }
 
@@ -66,6 +86,8 @@ pub struct TargetDiagnosis {
     /// Class of the focused control's own window (Win32).
     pub control_class: String,
     pub caps: Capabilities,
+    /// Caret byte offset in the field's text, when readable.
+    pub caret: Option<usize>,
 }
 
 impl TargetDiagnosis {
@@ -154,7 +176,7 @@ mod tests {
             uia_text: true,
             ..base.clone()
         };
-        assert_eq!(verdict(&word), Verdict::Anchor(TargetBackend::WordCom));
+        assert_eq!(verdict(&word), Verdict::FocusHop);
         let value = Capabilities {
             value_pattern: true,
             text_len: 1000,
@@ -181,5 +203,36 @@ mod tests {
             ..base
         };
         assert_eq!(verdict(&own), Verdict::NotepadOnly);
+    }
+
+    #[test]
+    fn anchor_backend_choice() {
+        let base = Capabilities::default();
+        let edit = Capabilities {
+            win32_edit: true,
+            ..base.clone()
+        };
+        assert_eq!(anchor_backend(&edit, false), Ok(TargetBackend::Win32Edit));
+        assert_eq!(anchor_backend(&base, true), Ok(TargetBackend::FocusHop));
+        assert_eq!(
+            anchor_backend(&base, false),
+            Err(NoticeCode::AnchorUnavailable)
+        );
+        let elevated = Capabilities {
+            elevated: true,
+            ..edit
+        };
+        assert_eq!(
+            anchor_backend(&elevated, true),
+            Err(NoticeCode::AnchorElevated)
+        );
+        let own = Capabilities {
+            own_window: true,
+            ..base
+        };
+        assert_eq!(
+            anchor_backend(&own, true),
+            Err(NoticeCode::AnchorUnavailable)
+        );
     }
 }

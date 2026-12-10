@@ -26,6 +26,7 @@ pub use host::{Host, Paths};
 pub use output::{InlineMainThread, MainThread};
 pub use profiles::{Profile, ProfileStore, PunctuationMode, Replacement};
 pub use settings::{
-    Activation, ButtonAction, ChunkingSettings, ClearAfterSend, NotepadSettings, PasteMethod,
-    PlaybackSettings, RecordingStoreSettings, Settings, SettingsStore, StreamingOutput,
+    Activation, AnchorSettings, ButtonAction, ChunkingSettings, ClearAfterSend, NotepadSettings,
+    PasteMethod, PlaybackSettings, RecordingStoreSettings, Settings, SettingsStore,
+    StreamingOutput,
 };

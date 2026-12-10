@@ -110,8 +110,11 @@ pub enum TargetBackend {
     UiaText,
     /// UI Automation `ValuePattern` (text only, no caret).
     UiaValue,
-    /// Microsoft Word through COM (phase 5).
+    /// Microsoft Word through COM (not implemented: Word anchors with the
+    /// focus hop for now).
     WordCom,
+    /// Bring the window to the front, focus the control, paste, go back.
+    FocusHop,
 }
 
 /// Position of the inserted text in its field and a few words around it.

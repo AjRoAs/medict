@@ -42,6 +42,18 @@ pub enum NoticeCode {
     NotepadSendFailed,
     /// Play found no dictation audio under the cursor.
     NoAudioForText,
+    /// The anchored field is gone (window closed): the anchor was released
+    /// and the text left on the clipboard.
+    AnchorLost,
+    /// Writing into the anchored field failed; the text is on the clipboard.
+    /// Detail: the error.
+    AnchorInsertFailed,
+    /// The field to anchor belongs to an app running as administrator,
+    /// which Windows does not let medict reach.
+    AnchorElevated,
+    /// The focused field can't be anchored (medict's own window, or it
+    /// needs the focus hop and that is turned off).
+    AnchorUnavailable,
 }
 
 impl NoticeCode {
@@ -52,7 +64,9 @@ impl NoticeCode {
             | NoticeCode::ShortcutUnavailable
             | NoticeCode::ProgressiveIncomplete
             | NoticeCode::StoreWriteFailed
-            | NoticeCode::NoAudioForText => NoticeLevel::Warning,
+            | NoticeCode::NoAudioForText
+            | NoticeCode::AnchorElevated
+            | NoticeCode::AnchorUnavailable => NoticeLevel::Warning,
             NoticeCode::NoModelSelected
             | NoticeCode::ModelLoadFailed
             | NoticeCode::MicrophoneUnavailable
@@ -62,7 +76,9 @@ impl NoticeCode {
             // A disconnect cancels the dictation: nothing came out.
             | NoticeCode::DeviceDisconnected
             | NoticeCode::InvalidConfig
-            | NoticeCode::NotepadSendFailed => NoticeLevel::Error,
+            | NoticeCode::NotepadSendFailed
+            | NoticeCode::AnchorLost
+            | NoticeCode::AnchorInsertFailed => NoticeLevel::Error,
         }
     }
 }

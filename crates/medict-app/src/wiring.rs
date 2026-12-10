@@ -67,6 +67,8 @@ pub fn map_button(
         (ButtonAction::StopPlayback, true) => Some(ButtonCommand::StopPlayback),
         (ButtonAction::SeekBack, true) => Some(ButtonCommand::Seek { back: true }),
         (ButtonAction::SeekForward, true) => Some(ButtonCommand::Seek { back: false }),
+        (ButtonAction::AnchorToFocused, true) => input(DictationInput::Anchor(source())),
+        (ButtonAction::ReleaseAnchor, true) => input(DictationInput::ReleaseAnchor(source())),
         _ => None,
     }
 }

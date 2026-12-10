@@ -723,3 +723,27 @@ msgstr "Sí ({} caracteres)"
 
 msgid "Cursor position readable"
 msgstr "Posición del cursor legible"
+
+msgid "Anchored Field Gone, Text Copied"
+msgstr "El campo anclado ya no existe, texto copiado"
+
+msgid "Could Not Write to the Anchored Field, Text Copied"
+msgstr "No se pudo escribir en el campo anclado, texto copiado"
+
+msgid "Field Runs as Administrator, Cannot Anchor"
+msgstr "El campo se ejecuta como administrador, no se puede anclar"
+
+msgid "This Field Cannot Be Anchored"
+msgstr "Este campo no se puede anclar"
+
+msgid "Anchor to the current field"
+msgstr "Anclar al campo actual"
+
+msgid "Release the anchor"
+msgstr "Soltar el ancla"
+
+msgid "Anchor to the field you click next (3 s)"
+msgstr "Anclar al campo que pulse a continuación (3 s)"
+
+msgid "Release anchor ({})"
+msgstr "Soltar ancla ({})"

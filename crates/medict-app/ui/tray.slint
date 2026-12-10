@@ -25,11 +25,15 @@ export component Tray inherits SystemTrayIcon {
     in property <[ProfileItem]> profiles;
     /// Dictation goes into the notepad.
     in property <bool> notepad: false;
+    /// The anchored application; empty when there is no anchor.
+    in property <string> anchor;
 
     callback toggle-dictation();
     callback select-profile(string);
     callback open-settings();
     callback open-notepad();
+    callback anchor-field();
+    callback release-anchor();
     callback quit();
 
     tooltip: (notepad ? "medict (" + @tr("Dictation notepad") + ")" : "medict")
@@ -67,6 +71,14 @@ export component Tray inherits SystemTrayIcon {
             checkable: true;
             checked: root.notepad;
             activated => { root.open-notepad(); }
+        }
+        if root.anchor == "": MenuItem {
+            title: @tr("Anchor to the field you click next (3 s)");
+            activated => { root.anchor-field(); }
+        }
+        if root.anchor != "": MenuItem {
+            title: @tr("Release anchor ({})", root.anchor);
+            activated => { root.release-anchor(); }
         }
         MenuSeparator { }
         MenuItem {

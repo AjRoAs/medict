@@ -723,3 +723,27 @@ msgstr "Yes ({} characters)"
 
 msgid "Cursor position readable"
 msgstr "Cursor position readable"
+
+msgid "Anchored Field Gone, Text Copied"
+msgstr "Anchored Field Gone, Text Copied"
+
+msgid "Could Not Write to the Anchored Field, Text Copied"
+msgstr "Could Not Write to the Anchored Field, Text Copied"
+
+msgid "Field Runs as Administrator, Cannot Anchor"
+msgstr "Field Runs as Administrator, Cannot Anchor"
+
+msgid "This Field Cannot Be Anchored"
+msgstr "This Field Cannot Be Anchored"
+
+msgid "Anchor to the current field"
+msgstr "Anchor to the current field"
+
+msgid "Release the anchor"
+msgstr "Release the anchor"
+
+msgid "Anchor to the field you click next (3 s)"
+msgstr "Anchor to the field you click next (3 s)"
+
+msgid "Release anchor ({})"
+msgstr "Release anchor ({})"

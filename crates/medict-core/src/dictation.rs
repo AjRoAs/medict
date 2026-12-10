@@ -109,7 +109,18 @@ fn is_dictation_notice(code: NoticeCode) -> bool {
             | NoticeCode::DeviceDisconnected
             | NoticeCode::FocusChangedDuringProgressive
             | NoticeCode::ProgressiveIncomplete
+            | NoticeCode::AnchorLost
+            | NoticeCode::AnchorInsertFailed
     )
+}
+
+/// The notice for a failed paste: the anchor's own code when writing into
+/// an anchored field failed, `PasteFailed` otherwise.
+fn paste_notice(e: &anyhow::Error) -> Notice {
+    match e.downcast_ref::<crate::target::AnchorFailure>() {
+        Some(f) => Notice::new(f.code).with_detail(f.detail.clone()),
+        None => Notice::new(NoticeCode::PasteFailed).with_detail(format!("{e:#}")),
+    }
 }
 
 fn mode_for(source: &InputSource, activation: Activation) -> Mode {
@@ -226,6 +237,9 @@ impl Dictation {
                 // something is running. A stale cancel can never stop a
                 // newer recording.
                 coordinator.notify_cancel(was_recording);
+            }
+            DictationInput::Anchor(_) | DictationInput::ReleaseAnchor(_) => {
+                debug!("Anchor inputs go to the core, not the dictation");
             }
         }
     }
@@ -417,7 +431,7 @@ impl Inner {
             }
             Err(e) => {
                 error!("Failed to paste the transcription: {e:#}");
-                self.raise(Notice::new(NoticeCode::PasteFailed).with_detail(format!("{e:#}")));
+                self.raise(paste_notice(&e));
             }
         }
     }
@@ -458,8 +472,8 @@ impl Inner {
             // the whole text from the clipboard.
             self.raise(Notice::new(NoticeCode::ProgressiveIncomplete));
         }
-        if let Some(e) = report.paste_error {
-            self.raise(Notice::new(NoticeCode::PasteFailed).with_detail(e));
+        if let Some(notice) = report.paste_error {
+            self.raise(notice);
         }
         if !report.pasted.is_empty() {
             self.host.emit(CoreEvent::Pasted {
@@ -542,7 +556,7 @@ struct PasteReport {
     /// clipboard.
     diverted: String,
     focus_changed: bool,
-    paste_error: Option<String>,
+    paste_error: Option<Notice>,
     /// The processed final text, when it did not extend the committed text
     /// already fed (it goes to the clipboard only).
     unmatched_final: Option<String>,
@@ -612,7 +626,7 @@ impl Progressive {
                         Ok(()) => report.pasted.push_str(&text),
                         Err(e) => {
                             error!("Progressive paste failed: {e:#}");
-                            report.paste_error = Some(format!("{e:#}"));
+                            report.paste_error = Some(paste_notice(&e));
                             report.diverted.push_str(&text);
                         }
                     }
@@ -686,7 +700,9 @@ impl Progressive {
         let mut report = match worker.map(JoinHandle::join) {
             Some(Ok(report)) => report,
             Some(Err(_)) => PasteReport {
-                paste_error: Some("the paste thread panicked".into()),
+                paste_error: Some(
+                    Notice::new(NoticeCode::PasteFailed).with_detail("the paste thread panicked"),
+                ),
                 ..PasteReport::default()
             },
             None => PasteReport::default(),
