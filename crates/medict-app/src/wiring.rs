@@ -32,6 +32,7 @@ pub enum ButtonCommand {
     SetProfile(String),
     ToggleNotepad,
     Play,
+    ReviewLast,
     StopPlayback,
     /// Seek back (`true`) or forward by `playback.seek_ms`.
     Seek {
@@ -69,6 +70,7 @@ pub fn map_button(
         (ButtonAction::SeekForward, true) => Some(ButtonCommand::Seek { back: false }),
         (ButtonAction::AnchorToFocused, true) => input(DictationInput::Anchor(source())),
         (ButtonAction::ReleaseAnchor, true) => input(DictationInput::ReleaseAnchor(source())),
+        (ButtonAction::ReviewLastDictation, true) => Some(ButtonCommand::ReviewLast),
         _ => None,
     }
 }
@@ -304,6 +306,15 @@ fn device_event_loop(
                         });
                     }
                     Some(ButtonCommand::StopPlayback) => core.playback().stop(),
+                    Some(ButtonCommand::ReviewLast) => {
+                        // Reads another app's field: off this loop.
+                        let core = Arc::downgrade(&core);
+                        std::thread::spawn(move || {
+                            if let Some(core) = core.upgrade() {
+                                core.review_last();
+                            }
+                        });
+                    }
                     Some(ButtonCommand::Seek { back }) => {
                         let ms = i64::from(core.settings().playback.seek_ms);
                         core.playback().seek(if back { -ms } else { ms });

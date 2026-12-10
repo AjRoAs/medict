@@ -217,7 +217,7 @@ pub fn button_names(map: &BTreeMap<String, ButtonAction>) -> Vec<String> {
 
 /// The fixed actions of the drop-down, in the order of the Slint
 /// `fixed-action-labels` (which ends with `None`'s label).
-const FIXED_ACTIONS: [ButtonAction; 12] = [
+const FIXED_ACTIONS: [ButtonAction; 13] = [
     ButtonAction::ToggleRecording,
     ButtonAction::HoldToRecord,
     ButtonAction::StopAndPaste,
@@ -230,6 +230,7 @@ const FIXED_ACTIONS: [ButtonAction; 12] = [
     ButtonAction::SeekForward,
     ButtonAction::AnchorToFocused,
     ButtonAction::ReleaseAnchor,
+    ButtonAction::ReviewLastDictation,
 ];
 
 /// The choices of the action drop-down: the fixed actions, one
@@ -607,13 +608,13 @@ mod tests {
     fn button_map_editor_conversions() {
         let profiles = vec!["general".to_string(), "cardio".to_string()];
         let options = action_options(&profiles);
-        assert_eq!(options.len(), 15);
-        assert_eq!(options[12], ButtonAction::SetProfile("general".into()));
-        assert_eq!(options[14], ButtonAction::None);
+        assert_eq!(options.len(), 16);
+        assert_eq!(options[13], ButtonAction::SetProfile("general".into()));
+        assert_eq!(options[15], ButtonAction::None);
 
         let fixed: Vec<String> = [
             "tog", "hold", "stop", "cancel", "next", "pad", "play", "halt", "rew", "ff", "anchor",
-            "release", "none",
+            "release", "review", "none",
         ]
         .map(String::from)
         .to_vec();
@@ -623,8 +624,8 @@ mod tests {
             &["General".to_string(), "Cardio".to_string()],
         );
         assert_eq!(labels.len(), options.len());
-        assert_eq!(labels[13], "Profile: Cardio");
-        assert_eq!(labels[14], "none");
+        assert_eq!(labels[14], "Profile: Cardio");
+        assert_eq!(labels[15], "none");
 
         let mut map = Settings::default().button_map;
         // Every default action is in the options and maps back to itself.
@@ -635,13 +636,13 @@ mod tests {
         assert_eq!(map, Settings::default().button_map);
 
         // Unmapped shows as None; a stale profile also shows as None.
-        assert_eq!(action_index(None, &options), 14);
+        assert_eq!(action_index(None, &options), 15);
         let stale = ButtonAction::SetProfile("deleted".into());
-        assert_eq!(action_index(Some(&stale), &options), 14);
+        assert_eq!(action_index(Some(&stale), &options), 15);
 
-        set_button_action(&mut map, "Play", &options, 13);
-        assert_eq!(map["Play"], ButtonAction::SetProfile("cardio".into()));
         set_button_action(&mut map, "Play", &options, 14);
+        assert_eq!(map["Play"], ButtonAction::SetProfile("cardio".into()));
+        set_button_action(&mut map, "Play", &options, 15);
         assert!(!map.contains_key("Play"));
         set_button_action(&mut map, "Record", &options, 3);
         assert_eq!(map["Record"], ButtonAction::Cancel);

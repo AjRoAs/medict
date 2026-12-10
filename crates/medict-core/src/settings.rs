@@ -45,6 +45,8 @@ pub enum ButtonAction {
     AnchorToFocused,
     /// Releases the anchor: dictation goes to the focused window again.
     ReleaseAnchor,
+    /// Reads back the field of the last dictation now to log corrections.
+    ReviewLastDictation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

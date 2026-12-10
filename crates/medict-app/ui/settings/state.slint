@@ -112,6 +112,7 @@ export global SettingsState {
         @tr("Fast forward"),
         @tr("Anchor to the current field"),
         @tr("Release the anchor"),
+        @tr("Review the last dictation"),
         @tr("Nothing"),
     ];
 
@@ -218,4 +219,19 @@ export global SettingsState {
     callback set-retention-days(int);
     /// Deletes every stored dictation (the page asks for confirmation first).
     callback delete-all-dictations();
+
+    // Training data export (spec §6.4).
+    in-out property <string> export-folder;
+    in-out property <int> export-days: 30;
+    in-out property <bool> export-only-corrected: false;
+    in-out property <bool> export-include-unreviewed: false;
+    in property <bool> exporting: false;
+    in property <bool> export-done: false;
+    /// Why the export failed (empty when it worked).
+    in property <string> export-error;
+    in property <int> export-dictations;
+    in property <int> export-examples;
+    in property <int> export-minutes;
+    in property <string> export-dir;
+    callback export-training-data();
 }

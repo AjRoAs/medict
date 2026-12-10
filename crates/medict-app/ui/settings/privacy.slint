@@ -1,13 +1,14 @@
 // Data and privacy: the dictation store (spec §4.3).
 
-import { SpinBox } from "std-widgets.slint";
+import { SpinBox, LineEdit, CheckBox } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
-import { PageHeader, SectionTitle, SettingRow, Card, Divider } from "widgets.slint";
-import { Btn, Toggle } from "../theme.slint";
+import { PageHeader, SectionTitle, SettingRow, Card, Divider, Hint } from "widgets.slint";
+import { Btn, Toggle, Theme } from "../theme.slint";
 
 export component PrivacyPage inherits VerticalLayout {
     spacing: 24px;
     property <bool> confirm-delete: false;
+    property <bool> confirm-export: false;
 
     PageHeader {
         title: @tr("Data and privacy");
@@ -69,6 +70,102 @@ export component PrivacyPage inherits VerticalLayout {
                             root.confirm-delete = false;
                             SettingsState.delete-all-dictations();
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Training data");
+        }
+        Card {
+            VerticalLayout {
+                SettingRow {
+                    label: @tr("Export training data…");
+                    hint: @tr("Writes the audio and corrected texts of your dictations to a folder, to fine-tune a speech model.");
+                    Btn {
+                        text: @tr("Export…");
+                        enabled: !SettingsState.exporting;
+                        clicked => {
+                            root.confirm-export = true;
+                        }
+                    }
+                }
+                if root.confirm-export: VerticalLayout {
+                    padding: 18px;
+                    padding-top: 0px;
+                    spacing: 12px;
+                    Text {
+                        text: @tr("The exported files are NOT encrypted and contain patient data (voices and reports). Export only to protected storage and delete them when you are done.");
+                        font-size: 13px;
+                        color: Theme.danger;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: @tr("Folder");
+                            vertical-alignment: center;
+                            font-size: 13px;
+                            color: Theme.text;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> SettingsState.export-folder;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: @tr("Dictations from the last (days)");
+                            vertical-alignment: center;
+                            font-size: 13px;
+                            color: Theme.text;
+                        }
+                        SpinBox {
+                            min-width: 120px;
+                            minimum: 1;
+                            maximum: 3650;
+                            value <=> SettingsState.export-days;
+                        }
+                    }
+                    CheckBox {
+                        text: @tr("Only dictations with recognition corrections");
+                        checked <=> SettingsState.export-only-corrected;
+                    }
+                    CheckBox {
+                        text: @tr("Include dictations that were never reviewed");
+                        checked <=> SettingsState.export-include-unreviewed;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: end;
+                        Btn {
+                            text: @tr("Cancel");
+                            clicked => {
+                                root.confirm-export = false;
+                            }
+                        }
+                        Btn {
+                            text: @tr("Export unencrypted files");
+                            danger: true;
+                            clicked => {
+                                root.confirm-export = false;
+                                SettingsState.export-training-data();
+                            }
+                        }
+                    }
+                }
+                if SettingsState.exporting || SettingsState.export-done: VerticalLayout {
+                    padding: 18px;
+                    padding-top: 0px;
+                    Hint {
+                    text: SettingsState.exporting ? @tr("Exporting…")
+                        : SettingsState.export-error != "" ? @tr("Export failed: {}", SettingsState.export-error)
+                        : @tr("Exported {} dictations ({} examples, {} min) to {}", SettingsState.export-dictations, SettingsState.export-examples, SettingsState.export-minutes, SettingsState.export-dir);
                     }
                 }
             }

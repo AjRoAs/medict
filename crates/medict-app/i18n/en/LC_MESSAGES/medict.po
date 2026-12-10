@@ -747,3 +747,45 @@ msgstr "Anchor to the field you click next (3 s)"
 
 msgid "Release anchor ({})"
 msgstr "Release anchor ({})"
+
+msgid "Review the last dictation"
+msgstr "Review the last dictation"
+
+msgid "Training data"
+msgstr "Training data"
+
+msgid "Export training data…"
+msgstr "Export training data…"
+
+msgid "Writes the audio and corrected texts of your dictations to a folder, to fine-tune a speech model."
+msgstr "Writes the audio and corrected texts of your dictations to a folder, to fine-tune a speech model."
+
+msgid "Export…"
+msgstr "Export…"
+
+msgid "The exported files are NOT encrypted and contain patient data (voices and reports). Export only to protected storage and delete them when you are done."
+msgstr "The exported files are NOT encrypted and contain patient data (voices and reports). Export only to protected storage and delete them when you are done."
+
+msgid "Folder"
+msgstr "Folder"
+
+msgid "Dictations from the last (days)"
+msgstr "Dictations from the last (days)"
+
+msgid "Only dictations with recognition corrections"
+msgstr "Only dictations with recognition corrections"
+
+msgid "Include dictations that were never reviewed"
+msgstr "Include dictations that were never reviewed"
+
+msgid "Export unencrypted files"
+msgstr "Export unencrypted files"
+
+msgid "Exporting…"
+msgstr "Exporting…"
+
+msgid "Export failed: {}"
+msgstr "Export failed: {}"
+
+msgid "Exported {} dictations ({} examples, {} min) to {}"
+msgstr "Exported {} dictations ({} examples, {} min) to {}"

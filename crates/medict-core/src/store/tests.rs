@@ -211,12 +211,19 @@ fn status_and_draft_round_trip() {
     store.save_draft(b"draft".to_vec());
     store.flush();
     let got = store.get(rec.id).expect("get").expect("stored");
-    assert_eq!(
-        got.status,
-        RecordStatus::Reviewed {
-            final_text: "Tome 5 mg al día".into()
-        }
-    );
+    let RecordStatus::Reviewed {
+        final_text,
+        corrections,
+        reference,
+    } = got.status
+    else {
+        panic!("not reviewed: {:?}", got.status);
+    };
+    assert_eq!(final_text, "Tome 5 mg al día");
+    // "al día" added: editorial, so the reference stays the model's text.
+    assert_eq!(corrections.len(), 1);
+    assert_eq!(corrections[0].kind, CorrectionKind::Editorial);
+    assert_eq!(reference.as_deref(), Some("tome cinco miligramos"));
     assert_eq!(store.load_draft().expect("draft"), Some(b"draft".to_vec()));
     store.clear_draft();
     store.flush();
@@ -290,4 +297,60 @@ fn payload_from_before_the_control_identity_still_reads() {
     assert_eq!(target.backend, TargetBackend::Unknown);
     assert_eq!(target.control_hwnd, None);
     assert_eq!(p.insertion.expect("insertion").offset, 3);
+}
+
+#[test]
+fn export_writes_manifest_audio_and_readme() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let store = store(tmp.path(), true, true);
+    let reviewed = record(Utc::now());
+    let fresh = record(Utc::now());
+    store.save(reviewed.clone(), vec![0.25; 16_000]);
+    store.save(fresh.clone(), vec![0.0; 8_000]);
+    store.mark_reviewed(reviewed.id, "Tome 6 mg");
+    store.flush();
+
+    let out = tmp.path().join("export");
+    let only_reviewed = store
+        .export(&out, &ExportFilter::default())
+        .expect("export");
+    assert_eq!((only_reviewed.dictations, only_reviewed.examples), (1, 1));
+    let all = store
+        .export(
+            &out,
+            &ExportFilter {
+                include_unreviewed: true,
+                split_max_secs: Some(MAX_EXAMPLE_SECS),
+                ..ExportFilter::default()
+            },
+        )
+        .expect("export");
+    assert_eq!(all.dictations, 2);
+    assert!((all.seconds - 1.5).abs() < 1e-6);
+
+    // Each export gets its own folder.
+    assert_ne!(only_reviewed.dir, all.dir);
+    let out = all.dir.clone();
+    let manifest = std::fs::read_to_string(out.join("manifest.jsonl")).expect("manifest");
+    assert_eq!(manifest.lines().count(), 2);
+    for line in manifest.lines() {
+        let v: serde_json::Value = serde_json::from_str(line).expect("json");
+        let wav = out.join(v["audio_filepath"].as_str().expect("path"));
+        let reader = hound::WavReader::open(&wav).expect("readable wav");
+        assert_eq!(reader.spec().sample_rate, 16_000);
+        assert_eq!(reader.spec().bits_per_sample, 16);
+    }
+    let readme = std::fs::read_to_string(out.join("README.md")).expect("readme");
+    assert!(readme.contains("NOT encrypted"));
+    assert!(store
+        .export(
+            &out,
+            &ExportFilter {
+                only_recognition: true,
+                include_unreviewed: true,
+                ..ExportFilter::default()
+            }
+        )
+        .map(|s| s.dictations == 0)
+        .expect("export"));
 }

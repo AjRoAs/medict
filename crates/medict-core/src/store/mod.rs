@@ -20,6 +20,8 @@
 //! a secure erase.
 
 mod crypto;
+mod export;
+pub mod review;
 
 use crate::settings::RecordingStoreSettings;
 use anyhow::{Context, Result};
@@ -34,6 +36,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub use crate::text::SpanMap;
+pub use export::{default_export_parent, ExportFilter, ExportSummary, MAX_EXAMPLE_SECS};
+pub use review::{Correction, CorrectionKind};
 pub use uuid::Uuid;
 
 /// The store's audio format.
@@ -136,8 +140,18 @@ pub enum RecordStatus {
     /// Not reviewed yet.
     #[default]
     Fresh,
-    /// The user's final text for it is known.
-    Reviewed { final_text: String },
+    /// Reviewed (spec §6). `reference` is `None` when the final text could
+    /// not be known (field gone, text rewritten): then `final_text` is empty
+    /// and there is no correction pair.
+    Reviewed {
+        final_text: String,
+        /// Differences from the inserted text, classified (§6.3).
+        #[serde(default)]
+        corrections: Vec<Correction>,
+        /// The training reference in raw-text space.
+        #[serde(default)]
+        reference: Option<String>,
+    },
     /// Not to be used (e.g. the user deleted the text).
     Discarded,
 }
@@ -259,6 +273,9 @@ enum Cmd {
     Purge(DateTime<Utc>, Sender<Result<usize>>),
     Flush(Sender<()>),
     SetStatus(Uuid, RecordStatus),
+    /// Mark reviewed with this final text (classified on the writer), or
+    /// with `None` as reviewed without a known final text.
+    Review(Uuid, Option<String>),
     /// Replace (`Some`) or delete (`None`) the notepad draft.
     Draft(Option<Vec<u8>>),
 }
@@ -329,14 +346,17 @@ impl DictationStore {
         self.send(Cmd::SetStatus(id, status));
     }
 
-    /// [`set_status`](Self::set_status) with `Reviewed { final_text }`.
+    /// Marks a dictation reviewed with the user's final text: the
+    /// differences are classified and the training reference rebuilt
+    /// ([`review`]) on the writer thread.
     pub fn mark_reviewed(&self, id: Uuid, final_text: impl Into<String>) {
-        self.set_status(
-            id,
-            RecordStatus::Reviewed {
-                final_text: final_text.into(),
-            },
-        );
+        self.send(Cmd::Review(id, Some(final_text.into())));
+    }
+
+    /// Marks a dictation reviewed with no known final text (its field is
+    /// gone or was rewritten beyond recognition).
+    pub fn mark_unreviewable(&self, id: Uuid) {
+        self.send(Cmd::Review(id, None));
     }
 
     /// Queues the notepad draft (any bytes; sealed like the dictations).
@@ -618,6 +638,12 @@ impl Writer {
                 Ok(Cmd::Flush(reply)) => {
                     let _ = reply.send(());
                 }
+                Ok(Cmd::Review(id, final_text)) => {
+                    if let Err(e) = self.review(id, final_text) {
+                        warn!("Could not review dictation {id}: {e:#}");
+                        on_error(e);
+                    }
+                }
                 Ok(Cmd::SetStatus(id, status)) => {
                     if let Err(e) = self.set_status(id, status) {
                         warn!("Could not update dictation {id}: {e:#}");
@@ -760,6 +786,36 @@ impl Writer {
             params![payload, id.to_string()],
         )?;
         Ok(())
+    }
+
+    fn review(&mut self, id: Uuid, final_text: Option<String>) -> Result<()> {
+        if !(self.settings)().enabled {
+            return Ok(());
+        }
+        let Some(conn) = self.conn(false)? else {
+            return Ok(());
+        };
+        let row = conn
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM dictations WHERE id = ?1"),
+                [id.to_string()],
+                StoredRow::read,
+            )
+            .optional()?;
+        let Some(row) = row else {
+            debug!("Dictation {id} is not stored; not reviewed");
+            return Ok(());
+        };
+        let rec = row.decode()?;
+        let status = match final_text {
+            Some(text) => review::reviewed(&rec, &text),
+            None => RecordStatus::Reviewed {
+                final_text: String::new(),
+                corrections: Vec::new(),
+                reference: None,
+            },
+        };
+        self.set_status(id, status)
     }
 
     fn draft(&mut self, draft: Option<Vec<u8>>) -> Result<()> {

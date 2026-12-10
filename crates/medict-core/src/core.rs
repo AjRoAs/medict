@@ -144,7 +144,23 @@ struct CorePipeline {
     focus: Arc<FocusReader>,
     /// The control the current dictation was pasted into (store enabled).
     pasted_into: Mutex<Option<TargetInfo>>,
+    /// Dictations pasted into other apps whose final text isn't known yet.
+    reviews: Arc<Mutex<Vec<Pending>>>,
 }
+
+/// A dictation waiting for review (spec §6.1).
+struct Pending {
+    id: uuid::Uuid,
+    info: TargetInfo,
+    inserted: String,
+    insertion: Option<crate::store::Insertion>,
+    at: std::time::Instant,
+}
+
+/// At most this many dictations wait for review (the oldest is dropped).
+const MAX_PENDING_REVIEWS: usize = 50;
+/// How often the review timer looks for dictations due for review.
+const REVIEW_TICK: Duration = Duration::from_secs(30);
 
 /// How long after pasting the field is read back for the insertion's
 /// context: the target app processes the paste asynchronously.
@@ -403,6 +419,11 @@ impl CorePipeline {
                 warn!("Could not put the dictation on the clipboard: {e}");
             }
         };
+        if self.settings.get().recording_store.enabled && lock(&self.pasted_into).is_none() {
+            if let Some(info) = anchor.target.target_info() {
+                self.review_where(|p| p.info.same_control(&info), false);
+            }
+        }
         let result = if anchor.summary.backend == TargetBackend::FocusHop {
             self.focus_hop(anchor, text).map_err(|e| {
                 copy(text);
@@ -507,10 +528,54 @@ impl CorePipeline {
     }
 
     fn release_anchor(&self) {
-        if let Some(old) = self.destination.set_anchor(None) {
-            info!("Anchor to {} released", old.summary.app);
-        }
+        let old = self.destination.set_anchor(None);
         self.destination.announce(&self.host);
+        if let Some(old) = old {
+            info!("Anchor to {} released", old.summary.app);
+            // Releasing the anchor ends the review window of its dictations (§6.1).
+            if let Some(info) = old.target.target_info() {
+                self.review_where(|p| p.info.same_control(&info), false);
+            }
+        }
+    }
+
+    /// Reviews (spec §6.1) the pending dictations `pick` selects: reads
+    /// their field back, locates each one's text and stores the final text.
+    /// With `last_chance`, one whose field can't be read is marked reviewed
+    /// without a final text; otherwise it stays pending.
+    fn review_where(&self, pick: impl Fn(&Pending) -> bool, last_chance: bool) {
+        let picked: Vec<Pending> = {
+            let mut pending = lock(&self.reviews);
+            let (picked, kept) = std::mem::take(&mut *pending).into_iter().partition(&pick);
+            *pending = kept;
+            picked
+        };
+        for p in picked {
+            if !self.review(&p, last_chance) {
+                lock(&self.reviews).push(p);
+            }
+        }
+    }
+
+    /// Reviews one dictation; `false` when it should stay pending.
+    fn review(&self, p: &Pending, last_chance: bool) -> bool {
+        match self.focus.read(&p.info) {
+            Ok((text, _)) => match locate::locate(&text, &p.inserted, p.insertion.as_ref()) {
+                Some(found) => self.store.mark_reviewed(p.id, &text[found.range]),
+                // Rewritten beyond recognition: no correction pair (§6.2).
+                None => self.store.mark_unreviewable(p.id),
+            },
+            Err(TargetError::Gone) => self.store.mark_unreviewable(p.id),
+            Err(e) if last_chance => {
+                debug!("Reviewing dictation {}: {e}; no final text", p.id);
+                self.store.mark_unreviewable(p.id);
+            }
+            Err(e) => {
+                debug!("Reviewing dictation {} later: {e}", p.id);
+                return false;
+            }
+        }
+        true
     }
 
     /// Remembers the focused control before the dictation's first paste.
@@ -524,6 +589,15 @@ impl CorePipeline {
             Ok(_) => {}
             Err(e) => debug!("Not recording the paste target: {e}"),
         }
+        let target = into.clone();
+        drop(into);
+        // Dictating again into a field ends the review of what it got before.
+        if let Some(info) = target {
+            self.review_where(
+                |p| p.info.process_name == info.process_name && p.info.same_control(&info),
+                false,
+            );
+        }
     }
 
     /// Saves a dictation pasted into another app: once the paste has
@@ -536,6 +610,7 @@ impl CorePipeline {
         };
         let focus = Arc::clone(&self.focus);
         let store = Arc::clone(&self.store);
+        let reviews = Arc::clone(&self.reviews);
         let spawned = std::thread::Builder::new()
             .name("insertion-context".into())
             .spawn(move || {
@@ -547,6 +622,19 @@ impl CorePipeline {
                         None
                     }
                 };
+                {
+                    let mut pending = lock(&reviews);
+                    if pending.len() >= MAX_PENDING_REVIEWS {
+                        pending.remove(0);
+                    }
+                    pending.push(Pending {
+                        id: record.id,
+                        info: info.clone(),
+                        inserted: record.inserted_text.clone(),
+                        insertion: record.insertion.clone(),
+                        at: std::time::Instant::now(),
+                    });
+                }
                 record.target = Some(info);
                 store.save(record, samples);
             });
@@ -697,6 +785,7 @@ impl Core {
             playback: Arc::clone(&playback),
             focus: Arc::new(FocusReader::new()),
             pasted_into: Mutex::new(None),
+            reviews: Arc::new(Mutex::new(Vec::new())),
         });
         let dictation = Arc::new(Dictation::new(
             host.clone(),
@@ -753,6 +842,25 @@ impl Core {
             });
         }
 
+        {
+            // The review timer (§6.1): dictations older than
+            // `review_after_minutes` are reviewed. Ends with the core.
+            let pipeline = Arc::downgrade(&pipeline);
+            let spawned = std::thread::Builder::new()
+                .name("review-timer".into())
+                .spawn(move || loop {
+                    std::thread::sleep(REVIEW_TICK);
+                    let Some(p) = pipeline.upgrade() else { break };
+                    let after = Duration::from_secs(
+                        u64::from(p.settings.get().recording_store.review_after_minutes) * 60,
+                    );
+                    p.review_where(|r| r.at.elapsed() >= after, true);
+                });
+            if let Err(e) = spawned {
+                warn!("Starting the review timer: {e}");
+            }
+        }
+
         info!("Core started");
         Ok((
             Core {
@@ -799,6 +907,20 @@ impl Core {
     /// `DictationInput::Anchor` does).
     pub fn anchor_focused(&self) {
         self.pipeline.anchor_focused();
+    }
+
+    /// Reviews the most recent dictation pasted into another app now (the
+    /// "Review last dictation" action, spec §6.1). Reads the field: call it
+    /// off the UI thread.
+    pub fn review_last(&self) {
+        let newest = lock(&self.pipeline.reviews)
+            .iter()
+            .map(|p| p.id)
+            .next_back();
+        match newest {
+            Some(id) => self.pipeline.review_where(|p| p.id == id, true),
+            None => info!("No dictation waiting for review"),
+        }
     }
 
     /// Releases the anchor, if any. Never blocks.

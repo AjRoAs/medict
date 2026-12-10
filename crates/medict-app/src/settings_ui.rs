@@ -1034,6 +1034,16 @@ fn connect_privacy(ctl: &Handle, state: &SettingsState<'_>) {
         // Clamped by the core on save.
         move |v| ctl.change(move |s| s.recording_store.retention_days = v.max(1) as u32)
     });
+    state.set_export_folder(
+        medict_core::store::default_export_parent()
+            .display()
+            .to_string()
+            .into(),
+    );
+    state.on_export_training_data({
+        let ctl = Arc::clone(ctl);
+        move || export_training_data(&ctl)
+    });
     state.on_delete_all_dictations({
         let ctl = Arc::clone(ctl);
         move || {
@@ -1043,6 +1053,62 @@ fn connect_privacy(ctl: &Handle, state: &SettingsState<'_>) {
                     c.fail(SettingsError::Setting, &e);
                 }
             });
+        }
+    });
+}
+
+/// Exports the training data with the page's choices, on its own thread
+/// (it reads and decrypts every selected dictation).
+fn export_training_data(ctl: &Handle) {
+    let ctl = Arc::clone(ctl);
+    ctl.on_ui({
+        let ctl = Arc::clone(&ctl);
+        move |w| {
+            let s = w.global::<SettingsState>();
+            s.set_exporting(true);
+            s.set_export_done(false);
+            let folder = std::path::PathBuf::from(s.get_export_folder().as_str());
+            let filter = medict_core::store::ExportFilter {
+                only_recognition: s.get_export_only_corrected(),
+                include_unreviewed: s.get_export_include_unreviewed(),
+                split_max_secs: Some(medict_core::store::MAX_EXAMPLE_SECS),
+                ..Default::default()
+            }
+            .last_days(u32::try_from(s.get_export_days()).unwrap_or(1).max(1));
+            let spawned = std::thread::Builder::new()
+                .name("export".into())
+                .spawn(move || {
+                    let result = match ctl.core() {
+                        Some(core) => core.store().export(&folder, &filter),
+                        None => return,
+                    };
+                    ctl.on_ui(move |w| {
+                        let s = w.global::<SettingsState>();
+                        match result {
+                            Ok(sum) => {
+                                s.set_export_error(SharedString::new());
+                                s.set_export_dictations(
+                                    i32::try_from(sum.dictations).unwrap_or(i32::MAX),
+                                );
+                                s.set_export_examples(
+                                    i32::try_from(sum.examples).unwrap_or(i32::MAX),
+                                );
+                                s.set_export_minutes((sum.seconds / 60.0).ceil() as i32);
+                                s.set_export_dir(sum.dir.display().to_string().into());
+                            }
+                            Err(e) => {
+                                warn!("Export failed: {e:#}");
+                                s.set_export_error(format!("{e:#}").into());
+                            }
+                        }
+                        s.set_exporting(false);
+                        s.set_export_done(true);
+                    });
+                });
+            if let Err(e) = spawned {
+                warn!("Starting the export: {e}");
+                s.set_exporting(false);
+            }
         }
     });
 }

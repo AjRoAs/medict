@@ -49,12 +49,14 @@ impl Located {
 }
 
 /// One word: byte range in its text and its comparison key.
-struct Word {
-    range: Range<usize>,
-    key: String,
+pub(crate) struct Word {
+    pub(crate) range: Range<usize>,
+    pub(crate) key: String,
 }
 
-fn words(text: &str) -> Vec<Word> {
+/// The words of `text` (runs of non-whitespace), keyed lowercase without
+/// surrounding punctuation.
+pub(crate) fn words(text: &str) -> Vec<Word> {
     let mut out = Vec::new();
     let mut start = None;
     for (i, c) in text
