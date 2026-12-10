@@ -51,8 +51,8 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = ["
 [build-dependencies]
 slint-build = "1.19.1"
 
-# Packaging: `cargo packager --release -p medict-app --formats nsis -- --no-default-features`
-# (see BUILD-native.md). Paths are relative to this crate.
+# Packaging: build first with `cargo build -p medict-app --release --no-default-features`, then
+# `cargo packager -p medict-app --release --formats nsis --out-dir target/release` (see BUILD-native.md). Paths are relative to this crate.
 [package.metadata.packager]
 product-name = "Medict"
 identifier = "com.ajroas.medict"

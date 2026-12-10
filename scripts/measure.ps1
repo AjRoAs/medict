@@ -7,9 +7,11 @@
     1. Start the exe (optionally with -AppArgs) and start a stopwatch.
     2. "Ready" = the first of:
          - the -ReadyPattern regex appears in the (new part of the) -ReadyLog file, or
-         - without -ReadyLog: a top-level visible window or a notification-area
-           process is not detectable portably, so use the first moment any process
-           of the tree owns a top-level window (MainWindowHandle != 0).
+         - without -ReadyLog: a tray icon is not detectable portably, so use the
+           first moment any process of the tree owns a visible top-level window
+           (MainWindowHandle != 0).
+       Note: "ready" is app-defined, so compare like with like (e.g. medict's
+       "Tray created" log line vs Handy's first window).
        Max wait 30 s (startup_ms = -1 on timeout).
     3. Wait -IdleSeconds (default 10) with the app untouched.
     4. Sum WorkingSet64 and PrivateMemorySize64 over the whole tree
