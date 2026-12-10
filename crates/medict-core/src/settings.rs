@@ -32,6 +32,21 @@ pub enum ButtonAction {
     NextProfile,
     SetProfile(String),
     None,
+    /// Opens or closes the dictation notepad.
+    ToggleNotepad,
+    /// Plays the dictation under the cursor; pressed again, pauses.
+    PlayDictationAudio,
+    StopPlayback,
+    /// Moves the playback back by `playback.seek_ms`.
+    SeekBack,
+    /// Moves the playback forward by `playback.seek_ms`.
+    SeekForward,
+    /// Anchors dictation to the focused text field (spec §5.1).
+    AnchorToFocused,
+    /// Releases the anchor: dictation goes to the focused window again.
+    ReleaseAnchor,
+    /// Reads back the field of the last dictation now to log corrections.
+    ReviewLastDictation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +103,107 @@ impl ChunkingSettings {
     }
 }
 
+/// The dictation store (spec §4.3). Off by default: nothing is kept until
+/// the user turns it on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordingStoreSettings {
+    /// Keep each dictation's audio and text on this computer.
+    pub enabled: bool,
+    /// Dictations older than this are deleted (1-3650).
+    pub retention_days: u32,
+    /// Encrypt what is stored (Windows DPAPI, current user).
+    pub encrypt: bool,
+    /// After this long a dictation's field is read back for corrections (§6).
+    pub review_after_minutes: u32,
+}
+
+impl Default for RecordingStoreSettings {
+    fn default() -> Self {
+        RecordingStoreSettings {
+            enabled: false,
+            retention_days: 30,
+            encrypt: true,
+            review_after_minutes: 15,
+        }
+    }
+}
+
+impl RecordingStoreSettings {
+    /// Forces the retention into 1-3650 days.
+    pub fn clamped(mut self) -> Self {
+        self.retention_days = self.retention_days.clamp(1, 3650);
+        self
+    }
+}
+
+/// Audio playback of stored dictations (spec §7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaybackSettings {
+    /// How far Rewind / FastForward move, in milliseconds.
+    pub seek_ms: u32,
+}
+
+impl Default for PlaybackSettings {
+    fn default() -> Self {
+        PlaybackSettings { seek_ms: 3000 }
+    }
+}
+
+/// What the notepad does with its text after sending it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClearAfterSend {
+    #[default]
+    Ask,
+    Always,
+    Never,
+}
+
+/// The dictation notepad (spec §8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotepadSettings {
+    /// Global shortcut that opens and closes the notepad; `None`: no shortcut.
+    pub shortcut: Option<String>,
+    pub always_on_top: bool,
+    pub clear_after_send: ClearAfterSend,
+    /// Profile for dictations into the notepad; `None`: the active profile.
+    pub profile: Option<String>,
+}
+
+impl Default for NotepadSettings {
+    fn default() -> Self {
+        NotepadSettings {
+            shortcut: None,
+            always_on_top: true,
+            clear_after_send: ClearAfterSend::Ask,
+            profile: None,
+        }
+    }
+}
+
+/// Anchoring dictation to a text field (spec §5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnchorSettings {
+    /// Global shortcut that anchors to the focused field; `None`: no shortcut.
+    pub shortcut: Option<String>,
+    /// Whether a field reachable only by bringing its window to the front
+    /// (focus hop, visible flicker) may be anchored.
+    pub allow_focus_hop: bool,
+}
+
+impl Default for AnchorSettings {
+    fn default() -> Self {
+        AnchorSettings {
+            shortcut: None,
+            allow_focus_hop: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -107,6 +223,10 @@ pub struct Settings {
     /// Keyed by the dictation button's name ("Record", "Trigger", ...).
     pub button_map: BTreeMap<String, ButtonAction>,
     pub paste_method: PasteMethod,
+    pub recording_store: RecordingStoreSettings,
+    pub playback: PlaybackSettings,
+    pub notepad: NotepadSettings,
+    pub anchor: AnchorSettings,
 }
 
 impl Default for Settings {
@@ -118,6 +238,10 @@ impl Default for Settings {
             ("Insert", ButtonAction::StopAndPaste),
             ("F4", ButtonAction::Cancel),
             ("F1", ButtonAction::NextProfile),
+            ("Play", ButtonAction::PlayDictationAudio),
+            ("Stop", ButtonAction::StopPlayback),
+            ("Rewind", ButtonAction::SeekBack),
+            ("FastForward", ButtonAction::SeekForward),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
@@ -142,6 +266,10 @@ impl Default for Settings {
             use_device_microphone: false,
             button_map,
             paste_method: PasteMethod::default(),
+            recording_store: RecordingStoreSettings::default(),
+            playback: PlaybackSettings::default(),
+            notepad: NotepadSettings::default(),
+            anchor: AnchorSettings::default(),
         }
     }
 }
@@ -180,6 +308,10 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         use_device_microphone,
         button_map,
         paste_method,
+        recording_store,
+        playback,
+        notepad,
+        anchor,
     } = edited;
     macro_rules! take {
         ($($field:ident),*) => {
@@ -202,7 +334,11 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         streaming_output,
         use_device_microphone,
         button_map,
-        paste_method
+        paste_method,
+        recording_store,
+        playback,
+        notepad,
+        anchor
     );
 }
 
@@ -210,7 +346,7 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
 enum Loaded {
     /// The file's settings, or the defaults when there is none (or it was
     /// not valid JSON and was moved aside): saving may replace the file.
-    Writable(Settings),
+    Writable(Box<Settings>),
     /// The file exists but could not be read: it must never be replaced by
     /// settings that didn't come from it. The error, for the notice.
     Unreadable(String),
@@ -234,7 +370,7 @@ fn read_settings(host: &Host, path: &Path) -> Loaded {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Loaded::Writable(Settings::default())
+            return Loaded::Writable(Box::default())
         }
         Err(e) => return unreadable(e.to_string()),
     };
@@ -250,14 +386,15 @@ fn read_settings(host: &Host, path: &Path) -> Loaded {
     match serde_json::from_str::<Settings>(&text) {
         Ok(mut s) => {
             s.chunking = s.chunking.clamped();
-            Loaded::Writable(s)
+            s.recording_store = s.recording_store.clamped();
+            Loaded::Writable(Box::new(s))
         }
         Err(_) => {
             let _ = std::fs::rename(path, &bad);
             host.notice(
                 Notice::new(NoticeCode::InvalidConfig).with_detail(path.display().to_string()),
             );
-            Loaded::Writable(Settings::default())
+            Loaded::Writable(Box::default())
         }
     }
 }
@@ -286,7 +423,7 @@ impl SettingsStore {
         let path = host.paths().data_dir.join("settings.json");
         let current = match read_settings(host, &path) {
             Loaded::Writable(settings) => Current {
-                settings,
+                settings: *settings,
                 unreadable: false,
             },
             Loaded::Unreadable(_) => Current {
@@ -322,7 +459,7 @@ impl SettingsStore {
             match read_settings(&self.inner.host, &self.inner.path) {
                 Loaded::Writable(settings) => {
                     *guard = Current {
-                        settings,
+                        settings: *settings,
                         unreadable: false,
                     };
                 }
@@ -337,11 +474,44 @@ impl SettingsStore {
         let mut next = guard.settings.clone();
         f(&mut next);
         next.chunking = next.chunking.clamped();
+        next.recording_store = next.recording_store.clamped();
         let json = serde_json::to_vec_pretty(&next)?;
         atomic_write(&self.inner.path, &json)?;
         guard.settings = next.clone();
         drop(guard);
         self.inner.host.emit(CoreEvent::SettingsChanged);
         Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_settings_files_still_load() {
+        // A file from before the notepad: no playback/notepad sections, and a
+        // button map with only the old actions.
+        let old = r#"{"shortcut":"ctrl+space","button_map":{"Record":"ToggleRecording",
+            "F2":{"SetProfile":"cardio"},"F3":"None"}}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.button_map["Record"], ButtonAction::ToggleRecording);
+        assert_eq!(
+            s.button_map["F2"],
+            ButtonAction::SetProfile("cardio".into())
+        );
+        assert_eq!(s.playback.seek_ms, 3000);
+        assert_eq!(s.notepad, NotepadSettings::default());
+    }
+
+    #[test]
+    fn new_actions_round_trip() {
+        let s = Settings::default();
+        assert_eq!(s.button_map["Play"], ButtonAction::PlayDictationAudio);
+        assert_eq!(s.button_map["Rewind"], ButtonAction::SeekBack);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"clear_after_send\":\"ask\""));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, s);
     }
 }

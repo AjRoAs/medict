@@ -10,11 +10,12 @@ use transcribe_cpp::StreamOptions;
 use super::chunked::ChunkedDecode;
 use super::policy::LiveDecode;
 use super::{
-    emit_stream_text, join_chunks, lock_perf, RunOutcome, RunSetup, StreamPerf,
-    TranscriptionManager,
+    emit_stream_text, join_chunks, lock_perf, samples_ms, word_timings, RunOutcome, RunSetup,
+    StreamPerf, TranscriptionManager,
 };
 use crate::audio::stream_router::StreamFinalizeReply;
 use crate::engine::{EngineError, LoadedInfo, StreamHandle, StreamProgress};
+use crate::store::WordTiming;
 
 /// One recording's live decode.
 pub(super) struct LiveSession<'a> {
@@ -76,10 +77,13 @@ impl<'a> LiveSession<'a> {
     pub(super) fn finish(self, recorded_samples: usize) -> StreamFinalizeReply {
         match self.decoder {
             LiveDecoder::Stream(stream, setup) => {
+                // A stream reports no word times: one row for the whole
+                // recording (playback by chunk, spec §4.5).
                 Ok(stream
                     .finish()?
                     .map(|(text, model_detected_language)| RunOutcome {
                         setup: *setup,
+                        words: whole_recording(&text, recorded_samples),
                         text,
                         model_detected_language,
                     }))
@@ -87,6 +91,21 @@ impl<'a> LiveSession<'a> {
             LiveDecoder::Chunked(chunks) => finish_chunks(*chunks, recorded_samples),
         }
     }
+}
+
+/// One timing row spanning the whole recording, for a decode without word
+/// times; none for empty text.
+fn whole_recording(text: &str, samples: usize) -> Vec<WordTiming> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Vec::new();
+    }
+    vec![WordTiming {
+        text: text.to_string(),
+        t0_ms: 0,
+        t1_ms: samples_ms(samples),
+        p: None,
+    }]
 }
 
 fn finish_chunks(
@@ -112,11 +131,13 @@ fn finish_chunks(
                     transcripts.len()
                 );
             }
+            let words = word_timings(&transcripts);
             let (text, model_detected_language) = join_chunks(transcripts);
             Ok(Some(RunOutcome {
                 setup,
                 text,
                 model_detected_language,
+                words,
             }))
         }
         Err(EngineError::Cancelled) => Err(EngineError::Cancelled),

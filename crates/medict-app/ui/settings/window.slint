@@ -2,27 +2,215 @@
 
 import { Palette, ScrollView } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
-import { ErrorBar } from "widgets.slint";
+import { ErrorBar, Keycap } from "widgets.slint";
+import { Theme, Icon } from "../theme.slint";
 import { GeneralPage } from "general.slint";
 import { ModelsPage } from "models.slint";
 import { TextPage } from "text.slint";
 import { DevicesPage } from "devices.slint";
 import { AdvancedPage } from "advanced.slint";
-import { AboutPage } from "about.slint";
+import { PrivacyPage } from "privacy.slint";
 
 export { SettingsState, SettingsError } from "state.slint";
+
+/// The medict mark: a waveform on an accent tile.
+export component LogoMark inherits Rectangle {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: Theme.accent;
+    Icon {
+        tint: #FFFFFF;
+        stroke-width: 2.2px;
+        commands: "M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2";
+    }
+}
+
+component Sidebar inherits Rectangle {
+    in property <string> version;
+    in-out property <int> page;
+    background: Theme.rail;
+    VerticalLayout {
+        padding: 20px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 20px;
+
+        HorizontalLayout {
+            padding-left: 6px;
+            spacing: 10px;
+            alignment: start;
+            LogoMark { }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: "medict";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: @tr("Offline dictation");
+                    font-size: 11px;
+                    color: Theme.muted;
+                }
+            }
+        }
+
+        // What dictation will use right now.
+        Rectangle {
+            vertical-stretch: 0;
+            background: Theme.surface;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.line;
+            // No spacing here: the hidden (not loaded) rows would still get it.
+            VerticalLayout {
+                padding: 12px;
+                for m in SettingsState.models: HorizontalLayout {
+                    visible: m.loaded;
+                    height: m.loaded ? self.preferred-height : 0px;
+                    padding-bottom: 8px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: start;
+                        padding-top: 5px;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.ok;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: m.name;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Keycap {
+                        text: SettingsState.shortcut;
+                        font-size: 11px;
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: @tr("to dictate");
+                        font-size: 11px;
+                        color: Theme.muted;
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+            for item[i] in [
+                { label: @tr("General"), icon: "M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M16 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M10 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z" },
+                { label: @tr("Models"), icon: "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4" },
+                { label: @tr("Text and profiles"), icon: "M4 6h16 M4 11h16 M4 16h10 M4 21h6" },
+                { label: @tr("Dictation microphones"), icon: "M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0v-6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v4" },
+                { label: @tr("Advanced"), icon: "M14.7 6.3a4 4 0 0 0-5.4 5.4l-6.3 6.3l3 3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5l-2.4-0.6l-0.6-2.4z" },
+                { label: @tr("Data and privacy"), icon: "M12 3l8 3v6c0 5-3.5 8-8 9c-4.5-1-8-4-8-9v-6z M9 12l2 2l4-4" },
+            ]: Rectangle {
+                height: 40px;
+                border-radius: 8px;
+                background: root.page == i ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+                drop-shadow-blur: root.page == i ? 2px : 0px;
+                drop-shadow-offset-y: 1px;
+                drop-shadow-color: #10182814;
+                accessible-role: tab;
+                accessible-label: item.label;
+                accessible-checked: root.page == i;
+                accessible-action-default => {
+                    root.page = i;
+                }
+                ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.page = i;
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            commands: item.icon;
+                            tint: root.page == i ? Theme.text : Theme.text-2;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: item.label;
+                        overflow: elide;
+                        font-size: 14px;
+                        color: root.page == i ? Theme.text : Theme.text-2;
+                        font-weight: root.page == i ? 600 : 500;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        VerticalLayout {
+            padding-left: 6px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                Icon {
+                    width: 14px;
+                    height: 14px;
+                    tint: Theme.text-2;
+                    stroke-width: 2px;
+                    commands: "M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-10a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z M8 11v-3a4 4 0 0 1 8 0v3";
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Your audio never leaves this computer");
+                    font-size: 12px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+            }
+            Text {
+                text: "medict " + root.version;
+                font-size: 11px;
+                color: Theme.muted;
+            }
+        }
+    }
+}
 
 export component SettingsWindow inherits Window {
     title: "medict";
     icon: @image-url("../../assets/icon.png");
-    preferred-width: 900px;
-    preferred-height: 640px;
-    min-width: 700px;
-    min-height: 480px;
-    background: Palette.background;
+    preferred-width: 980px;
+    preferred-height: 700px;
+    min-width: 760px;
+    min-height: 520px;
+    background: Theme.ground;
+    default-font-size: 14px;
 
     in property <string> version;
     in-out property <int> page: 0;
+
+    // The design is light only; keep the std widgets (lists, fields) light too.
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
     changed page => {
         if (root.page != 3) {
             SettingsState.leave-devices();
@@ -30,58 +218,34 @@ export component SettingsWindow inherits Window {
     }
 
     HorizontalLayout {
-        Rectangle {
-            width: 190px;
-            background: Palette.alternate-background;
-            VerticalLayout {
-                padding: 12px;
-                spacing: 4px;
-                alignment: start;
-                for name[i] in [
-                    @tr("General"),
-                    @tr("Models"),
-                    @tr("Text and profiles"),
-                    @tr("Dictation microphones"),
-                    @tr("Advanced"),
-                    @tr("About"),
-                ]: Rectangle {
-                    height: 38px;
-                    border-radius: 6px;
-                    background: root.page == i ? Palette.accent-background.with-alpha(0.2) : transparent;
-                    TouchArea {
-                        clicked => {
-                            root.page = i;
-                        }
-                    }
-                    Text {
-                        x: 12px;
-                        width: parent.width - 24px;
-                        text: name;
-                        overflow: elide;
-                        color: Palette.foreground;
-                        font-weight: root.page == i ? 700 : 400;
-                    }
-                }
-            }
+        Sidebar {
+            width: 240px;
+            version: root.version;
+            page <=> root.page;
         }
-
+        Rectangle {
+            width: 1px;
+            background: #E1E5EA;
+        }
         VerticalLayout {
-            padding: 20px;
+            padding-top: 28px;
+            padding-left: 40px;
+            padding-right: 16px;
             spacing: 12px;
             ErrorBar { }
             ScrollView {
                 VerticalLayout {
-                    padding-right: 16px;
-                    padding-bottom: 16px;
+                    padding-right: 24px;
+                    padding-bottom: 32px;
                     alignment: start;
                     if root.page == 0: GeneralPage { }
                     if root.page == 1: ModelsPage { }
                     if root.page == 2: TextPage { }
                     if root.page == 3: DevicesPage { }
-                    if root.page == 4: AdvancedPage { }
-                    if root.page == 5: AboutPage {
+                    if root.page == 4: AdvancedPage {
                         version: root.version;
                     }
+                    if root.page == 5: PrivacyPage { }
                 }
             }
         }

@@ -3,6 +3,7 @@
 //! pushed into the Slint `Tray` on the event loop.
 
 use crate::{NoticeKind, ProfileItem, Tray, TrayState};
+use medict_core::target::Target;
 use medict_core::{CoreEvent, DictationState, NoticeCode, Profile};
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
@@ -13,6 +14,10 @@ pub struct TrayModel {
     pub state: DictationState,
     /// Active notices, oldest first. The tray shows the newest.
     notices: Vec<NoticeCode>,
+    /// Dictation goes into the notepad.
+    pub notepad: bool,
+    /// The anchored application, if any.
+    pub anchor: Option<String>,
 }
 
 impl Default for TrayModel {
@@ -20,6 +25,8 @@ impl Default for TrayModel {
         TrayModel {
             state: DictationState::Idle,
             notices: Vec::new(),
+            notepad: false,
+            anchor: None,
         }
     }
 }
@@ -42,6 +49,17 @@ impl TrayModel {
                 let before = self.notices.len();
                 self.notices.retain(|c| c != code);
                 before != self.notices.len()
+            }
+            CoreEvent::DestinationChanged(target) => {
+                let notepad = *target == Target::Notepad;
+                let anchor = match target {
+                    Target::Anchored(a) => Some(app_name(&a.app).to_string()),
+                    _ => None,
+                };
+                let changed = self.notepad != notepad || self.anchor != anchor;
+                self.notepad = notepad;
+                self.anchor = anchor;
+                changed
             }
             _ => false,
         }
@@ -81,6 +99,22 @@ pub fn notice_kind(code: NoticeCode) -> NoticeKind {
         NoticeCode::InvalidConfig => NoticeKind::InvalidConfig,
         NoticeCode::ShortcutUnavailable => NoticeKind::ShortcutUnavailable,
         NoticeCode::ProgressiveIncomplete => NoticeKind::ProgressiveIncomplete,
+        NoticeCode::StoreWriteFailed => NoticeKind::StoreWriteFailed,
+        NoticeCode::NotepadSendFailed => NoticeKind::NotepadSendFailed,
+        NoticeCode::NoAudioForText => NoticeKind::NoAudioForText,
+        NoticeCode::AnchorLost => NoticeKind::AnchorLost,
+        NoticeCode::AnchorInsertFailed => NoticeKind::AnchorInsertFailed,
+        NoticeCode::AnchorElevated => NoticeKind::AnchorElevated,
+        NoticeCode::AnchorUnavailable => NoticeKind::AnchorUnavailable,
+    }
+}
+
+/// An executable's name without `.exe`, for the tray and the pill.
+pub fn app_name(exe: &str) -> &str {
+    let cut = exe.len().saturating_sub(4);
+    match exe.get(cut..) {
+        Some(ext) if ext.eq_ignore_ascii_case(".exe") => &exe[..cut],
+        _ => exe,
     }
 }
 
@@ -100,6 +134,8 @@ pub fn profile_items(profiles: &[Profile], active: &str) -> Vec<ProfileItem> {
 pub fn apply(tray: &Tray, model: &TrayModel) {
     tray.set_state(model.tray_state());
     tray.set_notice(model.notice());
+    tray.set_notepad(model.notepad);
+    tray.set_anchor(model.anchor.clone().unwrap_or_default().into());
     tray.set_light_taskbar(light_taskbar());
 }
 

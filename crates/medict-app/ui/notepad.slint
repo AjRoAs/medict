@@ -1,0 +1,337 @@
+// The dictation notepad (spec §8): a plain-text editor that dictation writes
+// into directly, with send, playback and the list of doubtful words. Rust
+// (`src/notepad.rs`) owns the text model, the spans and the undo history;
+// this file only draws and reports edits.
+
+import { ComboBox, Palette } from "std-widgets.slint";
+import { Theme, Btn, Toggle, Badge } from "theme.slint";
+
+/// A low-confidence word: its text and its index in Rust's list.
+export struct DoubtfulWord {
+    text: string,
+    index: int,
+}
+
+/// What the confirmation bar asks.
+export enum NotepadConfirm { none, clear-after-send, close-unsent, clear }
+
+export component NotepadWindow inherits Window {
+    title: @tr("Dictation notepad");
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 640px;
+    preferred-height: 520px;
+    min-width: 420px;
+    min-height: 300px;
+    background: Theme.ground;
+    default-font-size: 14px;
+    always-on-top: root.on-top;
+
+    in-out property <string> text <=> editor.text;
+    /// Caret and selection anchor, byte offsets in `text`.
+    out property <int> cursor: editor.cursor-position-byte-offset;
+    out property <int> anchor: editor.anchor-position-byte-offset;
+    /// Dictation goes into the notepad.
+    in-out property <bool> destination: true;
+    in property <[string]> profiles;
+    in-out property <int> profile-index;
+    /// The window "Send" pastes into ("" when there is none yet).
+    in property <string> target-name;
+    in property <[DoubtfulWord]> doubtful;
+    in property <int> word-count;
+    in property <string> audio-duration;
+    /// "0:07 / 0:24" while playing, "" otherwise.
+    in property <string> playback-status;
+    in property <bool> saved;
+    in property <bool> store-enabled;
+    in-out property <bool> on-top: true;
+    in property <bool> paused;
+    in-out property <NotepadConfirm> confirm: NotepadConfirm.none;
+    /// The profile entry that means "the active profile" (for Rust).
+    out property <string> same-profile-label: @tr("Active profile");
+
+    callback edited();
+    callback undo();
+    callback redo();
+    callback destination-toggled(bool);
+    callback profile-selected(int);
+    callback on-top-toggled(bool);
+    callback send();
+    callback copy-all();
+    callback clear();
+    callback save-txt();
+    callback doubtful-clicked(int);
+    callback play();
+    callback stop();
+    callback confirm-answered(bool);
+
+    /// Places the caret (and selection) at byte offsets.
+    public function select(anchor: int, focus: int) {
+        editor.set-selection-offsets(anchor, focus);
+    }
+
+    public function focus-editor() {
+        editor.focus();
+    }
+
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
+    VerticalLayout {
+        // Top bar: destination, profile, actions.
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 10px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Dictate here");
+                        checked <=> root.destination;
+                        toggled => {
+                            root.destination-toggled(self.checked);
+                        }
+                    }
+                    Text {
+                        text: @tr("Dictate here");
+                        vertical-alignment: center;
+                        color: Theme.text-2;
+                    }
+                }
+                ComboBox {
+                    min-width: 150px;
+                    model: root.profiles;
+                    current-index <=> root.profile-index;
+                    selected => {
+                        root.profile-selected(self.current-index);
+                    }
+                }
+                Btn {
+                    text: root.target-name == "" ? @tr("Send") : @tr("Send to {}", root.target-name);
+                    primary: true;
+                    enabled: root.target-name != "" && root.text != "";
+                    max-width: 260px;
+                    clicked => {
+                        root.send();
+                    }
+                }
+                Btn {
+                    text: @tr("Copy all");
+                    enabled: root.text != "";
+                    clicked => {
+                        root.copy-all();
+                    }
+                }
+                Btn {
+                    text: @tr("Save as .txt");
+                    enabled: root.text != "";
+                    clicked => {
+                        root.save-txt();
+                    }
+                }
+                Btn {
+                    text: @tr("Clear");
+                    enabled: root.text != "";
+                    clicked => {
+                        root.confirm = NotepadConfirm.clear;
+                    }
+                }
+            }
+        }
+
+        // Confirmation bar.
+        if root.confirm != NotepadConfirm.none: Rectangle {
+            background: Theme.warn-soft;
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                spacing: 10px;
+                Text {
+                    text: root.confirm == NotepadConfirm.clear-after-send ? @tr("Sent. Clear the notepad?")
+                        : root.confirm == NotepadConfirm.close-unsent ? @tr("The text has not been sent and will be lost. Close anyway?")
+                        : @tr("Clear the notepad?");
+                    color: Theme.warn-text;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                Btn {
+                    text: root.confirm == NotepadConfirm.close-unsent ? @tr("Close") : @tr("Clear");
+                    danger: root.confirm != NotepadConfirm.clear-after-send;
+                    clicked => {
+                        root.confirm-answered(true);
+                    }
+                }
+                Btn {
+                    text: root.confirm == NotepadConfirm.clear-after-send ? @tr("Keep") : @tr("Cancel");
+                    clicked => {
+                        root.confirm-answered(false);
+                    }
+                }
+            }
+        }
+
+        // The editor.
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: editor.has-focus ? Theme.accent : Theme.line;
+            flick := Flickable {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                content-width: self.width;
+                content-height: max(self.height, editor.preferred-height + 24px);
+                editor := TextInput {
+                    x: 12px;
+                    y: 12px;
+                    width: flick.width - 24px;
+                    height: max(self.preferred-height, flick.height - 24px);
+                    single-line: false;
+                    wrap: word-wrap;
+                    font-size: 15px;
+                    color: Theme.text;
+                    selection-background-color: Theme.accent-soft;
+                    selection-foreground-color: Theme.text;
+                    accessible-role: text-input;
+                    accessible-label: @tr("Dictation notepad");
+                    edited => {
+                        root.edited();
+                    }
+                    key-pressed(e) => {
+                        if e.modifiers.control && (e.text == "z" || e.text == "Z") {
+                            if e.modifiers.shift {
+                                root.redo();
+                            } else {
+                                root.undo();
+                            }
+                            return accept;
+                        }
+                        if e.modifiers.control && (e.text == "y" || e.text == "Y") {
+                            root.redo();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    // Keep the caret in view.
+                    cursor-position-changed(pos) => {
+                        if pos.y + self.y + flick.content-y < 0 {
+                            flick.content-y = -(pos.y + self.y);
+                        } else if pos.y + self.y + flick.content-y + 28px > flick.height {
+                            flick.content-y = min(0px, flick.height - pos.y - self.y - 28px);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Doubtful words: click one to jump there and hear it.
+        if root.doubtful.length > 0: Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: @tr("Check:");
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                for word in root.doubtful: Rectangle {
+                    min-width: label.preferred-width + 16px;
+                    height: 26px;
+                    border-radius: 6px;
+                    background: ta.has-hover ? Theme.warn-soft : Theme.ground;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    accessible-role: button;
+                    accessible-label: word.text;
+                    accessible-action-default => {
+                        root.doubtful-clicked(word.index);
+                    }
+                    label := Text {
+                        text: word.text;
+                        color: Theme.warn-text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.doubtful-clicked(word.index);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom bar: counts, playback, options.
+        Rectangle {
+            background: Theme.rail;
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                spacing: 12px;
+                Text {
+                    text: @tr("Words: {}", root.word-count);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                if root.audio-duration != "": Text {
+                    text: @tr("Audio {}", root.audio-duration);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                if root.store-enabled: Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: root.saved ? @tr("Draft saved") : @tr("Saving…");
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                if root.playback-status != "": Text {
+                    text: root.playback-status;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+                Btn {
+                    text: root.playback-status == "" || root.paused ? @tr("Play") : @tr("Pause");
+                    min-height: 30px;
+                    clicked => {
+                        root.play();
+                    }
+                }
+                Btn {
+                    text: @tr("Stop");
+                    min-height: 30px;
+                    enabled: root.playback-status != "";
+                    clicked => {
+                        root.stop();
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Always on top");
+                        checked <=> root.on-top;
+                        toggled => {
+                            root.on-top-toggled(self.checked);
+                        }
+                    }
+                    Text {
+                        text: @tr("Always on top");
+                        vertical-alignment: center;
+                        color: Theme.text-2;
+                    }
+                }
+            }
+        }
+    }
+}

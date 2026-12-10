@@ -265,3 +265,31 @@ fn accentless_units() {
     assert_eq!(process("cinco centimetros", &p), "5 cm");
     assert_eq!(process("diez milimetros", &p), "10 mm");
 }
+
+#[test]
+fn trace_maps_numbers_and_replacements_back_to_raw() {
+    let mut p = profile("es", PunctuationMode::Auto);
+    p.replacements.push(Replacement {
+        from: "fa".into(),
+        to: "fibrilación auricular".into(),
+        case_sensitive: false,
+    });
+    let raw = "paciente con fa tome cinco miligramos";
+    let (out, spans) = medict_core::text::process_traced(raw, &p);
+    assert_eq!(out, process(raw, &p), "the trace must not change the text");
+    assert_eq!(out, "Paciente con fibrilación auricular tome 5 mg");
+    let pairs: Vec<(&str, &str)> = spans
+        .iter()
+        .map(|s| (&raw[s.raw.clone()], &out[s.inserted.clone()]))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("paciente", "Paciente"),
+            ("con", "con"),
+            ("fa", "fibrilación auricular"),
+            ("tome", "tome"),
+            ("cinco miligramos", "5 mg"),
+        ]
+    );
+}

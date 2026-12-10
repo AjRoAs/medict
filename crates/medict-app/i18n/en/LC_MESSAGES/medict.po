@@ -57,8 +57,6 @@ msgid "Quit"
 msgstr "Quit"
 
 
-msgid "About"
-msgstr "About"
 
 msgid "Offline dictation to text for doctors and anyone who writes by voice."
 msgstr "Offline dictation to text for doctors and anyone who writes by voice."
@@ -216,8 +214,6 @@ msgstr "Do not open this window at launch."
 msgid "Mute other sound while recording"
 msgstr "Mute other sound while recording"
 
-msgid "Loaded"
-msgstr "Loaded"
 
 msgid "Selected"
 msgstr "Selected"
@@ -225,11 +221,7 @@ msgstr "Selected"
 msgid "{} MB"
 msgstr "{} MB"
 
-msgid "Streaming: yes"
-msgstr "Streaming: yes"
 
-msgid "Streaming: no"
-msgstr "Streaming: no"
 
 msgid "Languages: {}"
 msgstr "Languages: {}"
@@ -455,3 +447,345 @@ msgstr "Finish"
 
 msgid "Next"
 msgstr "Next"
+
+msgid "A short press toggles; holding it records until you let go."
+msgstr "A short press toggles; holding it records until you let go."
+
+msgid "About medict {}"
+msgstr "About medict {}"
+
+msgid "All"
+msgstr "All"
+
+msgid "Delete replacement"
+msgstr "Delete replacement"
+
+msgid "Downloaded"
+msgstr "Downloaded"
+
+msgid "Fine adjustments. The defaults suit almost everyone."
+msgstr "Fine adjustments. The defaults suit almost everyone."
+
+msgid "How medict hears you and how each dictation starts."
+msgstr "How medict hears you and how each dictation starts."
+
+msgid "In use · loaded"
+msgstr "In use · loaded"
+
+msgid "Live"
+msgstr "Live"
+
+msgid "Offline dictation"
+msgstr "Offline dictation"
+
+msgid "One press starts recording and another ends it. Handy for long dictations."
+msgstr "One press starts recording and another ends it. Handy for long dictations."
+
+msgid "Only the marks you dictate are written: \"comma\", \"new paragraph\"."
+msgstr "Only the marks you dictate are written: \"comma\", \"new paragraph\"."
+
+msgid "Pastes through the clipboard and restores it afterwards."
+msgstr "Pastes through the clipboard and restores it afterwards."
+
+msgid "Records while you hold the shortcut; letting go transcribes."
+msgstr "Records while you hold the shortcut; letting go transcribes."
+
+msgid "Remove word"
+msgstr "Remove word"
+
+msgid "Shortcut and activation"
+msgstr "Shortcut and activation"
+
+msgid "Switches to your SpeechMike or PowerMic as soon as it is plugged in."
+msgstr "Switches to your SpeechMike or PowerMic as soon as it is plugged in."
+
+msgid "System"
+msgstr "System"
+
+msgid "Text output"
+msgstr "Text output"
+
+msgid "The model adds punctuation on its own."
+msgstr "The model adds punctuation on its own."
+
+msgid "The model punctuates and also keeps the marks you dictate."
+msgstr "The model punctuates and also keeps the marks you dictate."
+
+msgid "The text is typed into the application while you talk."
+msgstr "The text is typed into the application while you talk."
+
+msgid "The text shows in the pill and is pasted when you finish."
+msgstr "The text shows in the pill and is pasted when you finish."
+
+msgid "Welcome"
+msgstr "Welcome"
+
+msgid "Works in most programs."
+msgstr "Works in most programs."
+
+msgid "Your audio never leaves this computer"
+msgstr "Your audio never leaves this computer"
+
+msgid "to dictate"
+msgstr "to dictate"
+
+msgid "Dictation Not Saved to History"
+msgstr "Dictation Not Saved to History"
+
+msgid "Data and privacy"
+msgstr "Data and privacy"
+
+msgid "What medict keeps about your dictations, and for how long."
+msgstr "What medict keeps about your dictations, and for how long."
+
+msgid "Dictation history"
+msgstr "Dictation history"
+
+msgid "Keep a history of dictations"
+msgstr "Keep a history of dictations"
+
+msgid "Saves each dictation's audio and text, encrypted, on this computer so you can play it back and review corrections. Nothing leaves this computer."
+msgstr "Saves each dictation's audio and text, encrypted, on this computer so you can play it back and review corrections. Nothing leaves this computer."
+
+msgid "Keep dictations for (days)"
+msgstr "Keep dictations for (days)"
+
+msgid "Older dictations are deleted automatically."
+msgstr "Older dictations are deleted automatically."
+
+msgid "Delete all dictations"
+msgstr "Delete all dictations"
+
+msgid "Removes every saved recording and text. This cannot be undone."
+msgstr "Removes every saved recording and text. This cannot be undone."
+
+msgid "Delete all"
+msgstr "Delete all"
+
+msgid "Delete everything?"
+msgstr "Delete everything?"
+
+msgid "Dictation notepad"
+msgstr "Dictation notepad"
+
+msgid "Dictate here"
+msgstr "Dictate here"
+
+msgid "Send"
+msgstr "Send"
+
+msgid "Send to {}"
+msgstr "Send to {}"
+
+msgid "Copy all"
+msgstr "Copy all"
+
+msgid "Save as .txt"
+msgstr "Save as .txt"
+
+msgid "Sent. Clear the notepad?"
+msgstr "Sent. Clear the notepad?"
+
+msgid "The text has not been sent and will be lost. Close anyway?"
+msgstr "The text has not been sent and will be lost. Close anyway?"
+
+msgid "Clear the notepad?"
+msgstr "Clear the notepad?"
+
+msgid "Close"
+msgstr "Close"
+
+msgid "Check:"
+msgstr "Check:"
+
+msgid "Words: {}"
+msgstr "Words: {}"
+
+msgid "Audio {}"
+msgstr "Audio {}"
+
+msgid "Draft saved"
+msgstr "Draft saved"
+
+msgid "Saving…"
+msgstr "Saving…"
+
+msgid "Play"
+msgstr "Play"
+
+msgid "Pause"
+msgstr "Pause"
+
+msgid "Stop"
+msgstr "Stop"
+
+msgid "Always on top"
+msgstr "Always on top"
+
+msgid "Active profile"
+msgstr "Active profile"
+
+msgid "Open / close the notepad"
+msgstr "Open / close the notepad"
+
+msgid "Play / pause the dictation"
+msgstr "Play / pause the dictation"
+
+msgid "Stop playback"
+msgstr "Stop playback"
+
+msgid "Rewind"
+msgstr "Rewind"
+
+msgid "Fast forward"
+msgstr "Fast forward"
+
+msgid "Notepad Text Not Sent, Copied Instead"
+msgstr "Notepad Text Not Sent, Copied Instead"
+
+msgid "This Text Has No Saved Audio"
+msgstr "This Text Has No Saved Audio"
+
+msgid "Text field inspection"
+msgstr "Text field inspection"
+
+msgid "Inspect a text field"
+msgstr "Inspect a text field"
+
+msgid "Click into the field now… {}"
+msgstr "Click into the field now… {}"
+
+msgid "After clicking, you have 3 seconds to put the cursor in the field of the other application."
+msgstr "After clicking, you have 3 seconds to put the cursor in the field of the other application."
+
+msgid "Could not inspect the field: {}"
+msgstr "Could not inspect the field: {}"
+
+msgid "Yes"
+msgstr "Yes"
+
+msgid "No"
+msgstr "No"
+
+msgid "Destination"
+msgstr "Destination"
+
+msgid "Anchoring without focus ({})"
+msgstr "Anchoring without focus ({})"
+
+msgid "Only by bringing its window to the front"
+msgstr "Only by bringing its window to the front"
+
+msgid "Only through the notepad"
+msgstr "Only through the notepad"
+
+msgid "Application"
+msgstr "Application"
+
+msgid "Runs as administrator"
+msgstr "Runs as administrator"
+
+msgid "Window class"
+msgstr "Window class"
+
+msgid "Control class"
+msgstr "Control class"
+
+msgid "Control type"
+msgstr "Control type"
+
+msgid "Automation id"
+msgstr "Automation id"
+
+msgid "Win32 edit control"
+msgstr "Win32 edit control"
+
+msgid "UI Automation text"
+msgstr "UI Automation text"
+
+msgid "UI Automation value"
+msgstr "UI Automation value"
+
+msgid "Writable"
+msgstr "Writable"
+
+msgid "Read-only"
+msgstr "Read-only"
+
+msgid "Microsoft Word"
+msgstr "Microsoft Word"
+
+msgid "Text readable"
+msgstr "Text readable"
+
+msgid "Yes ({} characters)"
+msgstr "Yes ({} characters)"
+
+msgid "Cursor position readable"
+msgstr "Cursor position readable"
+
+msgid "Anchored Field Gone, Text Copied"
+msgstr "Anchored Field Gone, Text Copied"
+
+msgid "Could Not Write to the Anchored Field, Text Copied"
+msgstr "Could Not Write to the Anchored Field, Text Copied"
+
+msgid "Field Runs as Administrator, Cannot Anchor"
+msgstr "Field Runs as Administrator, Cannot Anchor"
+
+msgid "This Field Cannot Be Anchored"
+msgstr "This Field Cannot Be Anchored"
+
+msgid "Anchor to the current field"
+msgstr "Anchor to the current field"
+
+msgid "Release the anchor"
+msgstr "Release the anchor"
+
+msgid "Anchor to the field you click next (3 s)"
+msgstr "Anchor to the field you click next (3 s)"
+
+msgid "Release anchor ({})"
+msgstr "Release anchor ({})"
+
+msgid "Review the last dictation"
+msgstr "Review the last dictation"
+
+msgid "Training data"
+msgstr "Training data"
+
+msgid "Export training data…"
+msgstr "Export training data…"
+
+msgid "Writes the audio and corrected texts of your dictations to a folder, to fine-tune a speech model."
+msgstr "Writes the audio and corrected texts of your dictations to a folder, to fine-tune a speech model."
+
+msgid "Export…"
+msgstr "Export…"
+
+msgid "The exported files are NOT encrypted and contain patient data (voices and reports). Export only to protected storage and delete them when you are done."
+msgstr "The exported files are NOT encrypted and contain patient data (voices and reports). Export only to protected storage and delete them when you are done."
+
+msgid "Folder"
+msgstr "Folder"
+
+msgid "Dictations from the last (days)"
+msgstr "Dictations from the last (days)"
+
+msgid "Only dictations with recognition corrections"
+msgstr "Only dictations with recognition corrections"
+
+msgid "Include dictations that were never reviewed"
+msgstr "Include dictations that were never reviewed"
+
+msgid "Export unencrypted files"
+msgstr "Export unencrypted files"
+
+msgid "Exporting…"
+msgstr "Exporting…"
+
+msgid "Export failed: {}"
+msgstr "Export failed: {}"
+
+msgid "Exported {} dictations ({} examples, {} min) to {}"
+msgstr "Exported {} dictations ({} examples, {} min) to {}"

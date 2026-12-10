@@ -77,6 +77,15 @@ pub trait Pipeline: Send + Sync + 'static {
     fn active_window_id(&self) -> Option<u64>;
     /// The last recording's microphone sent only digital silence.
     fn input_silent(&self) -> bool;
+    /// The last dictation produced `raw` (model text) and `inserted` (after
+    /// the pipeline, with `profile`): keep it in the dictation store if that
+    /// is enabled. Must not block. The default keeps nothing.
+    fn record(&self, _raw: &str, _inserted: &str, _profile: &Profile) {}
+    /// A profile to use instead of the active one (the notepad's own, while
+    /// it is the destination). The default: none.
+    fn profile_id(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The profile the text pipeline uses: `Settings.active_profile`; if it is
@@ -100,7 +109,18 @@ fn is_dictation_notice(code: NoticeCode) -> bool {
             | NoticeCode::DeviceDisconnected
             | NoticeCode::FocusChangedDuringProgressive
             | NoticeCode::ProgressiveIncomplete
+            | NoticeCode::AnchorLost
+            | NoticeCode::AnchorInsertFailed
     )
+}
+
+/// The notice for a failed paste: the anchor's own code when writing into
+/// an anchored field failed, `PasteFailed` otherwise.
+fn paste_notice(e: &anyhow::Error) -> Notice {
+    match e.downcast_ref::<crate::target::AnchorFailure>() {
+        Some(f) => Notice::new(f.code).with_detail(f.detail.clone()),
+        None => Notice::new(NoticeCode::PasteFailed).with_detail(format!("{e:#}")),
+    }
 }
 
 fn mode_for(source: &InputSource, activation: Activation) -> Mode {
@@ -218,6 +238,9 @@ impl Dictation {
                 // newer recording.
                 coordinator.notify_cancel(was_recording);
             }
+            DictationInput::Anchor(_) | DictationInput::ReleaseAnchor(_) => {
+                debug!("Anchor inputs go to the core, not the dictation");
+            }
         }
     }
 
@@ -331,8 +354,12 @@ impl Inner {
         }
     }
 
+    /// The pipeline's profile if it names one that exists, else the active one.
     fn active_profile(&self) -> Profile {
-        active_profile(&self.settings.get(), &self.profiles)
+        self.pipeline
+            .profile_id()
+            .and_then(|id| self.profiles.get(&id))
+            .unwrap_or_else(|| active_profile(&self.settings.get(), &self.profiles))
     }
 
     /// Committed live text from the transcription (via the host tap).
@@ -382,7 +409,8 @@ impl Inner {
     }
 
     fn finish_preview(&self, raw: &str, generation: u64) {
-        let text = text::process(raw, &self.active_profile());
+        let profile = self.active_profile();
+        let text = text::process(raw, &profile);
         if text.trim().is_empty() {
             self.nothing_came_out();
             return;
@@ -393,14 +421,17 @@ impl Inner {
         if !self.is_current(generation) {
             return;
         }
-        match self.pipeline.paste(&text) {
+        let pasted = self.pipeline.paste(&text);
+        // After the paste: the store's work must not delay it.
+        self.pipeline.record(raw, &text, &profile);
+        match pasted {
             Ok(()) => {
                 self.clear_dictation_notices();
                 self.host.emit(CoreEvent::Pasted { text });
             }
             Err(e) => {
                 error!("Failed to paste the transcription: {e:#}");
-                self.raise(Notice::new(NoticeCode::PasteFailed).with_detail(format!("{e:#}")));
+                self.raise(paste_notice(&e));
             }
         }
     }
@@ -422,6 +453,9 @@ impl Inner {
             self.nothing_came_out();
             return;
         }
+        // The whole final text, as `finish_preview` would have pasted it.
+        self.pipeline
+            .record(raw, &text::process(raw, &live.profile), &live.profile);
         if !for_clipboard.trim().is_empty() {
             if let Err(e) = self.pipeline.copy_to_clipboard(for_clipboard) {
                 error!("Could not put the rest of the dictation on the clipboard: {e:#}");
@@ -438,8 +472,8 @@ impl Inner {
             // the whole text from the clipboard.
             self.raise(Notice::new(NoticeCode::ProgressiveIncomplete));
         }
-        if let Some(e) = report.paste_error {
-            self.raise(Notice::new(NoticeCode::PasteFailed).with_detail(e));
+        if let Some(notice) = report.paste_error {
+            self.raise(notice);
         }
         if !report.pasted.is_empty() {
             self.host.emit(CoreEvent::Pasted {
@@ -456,7 +490,7 @@ impl Effects for Inner {
         if settings.streaming_output == StreamingOutput::Progressive {
             let live = Progressive::begin(
                 Arc::clone(&self.pipeline),
-                active_profile(&settings, &self.profiles),
+                self.active_profile(),
                 generation,
                 Arc::clone(&self.generation),
             );
@@ -522,7 +556,7 @@ struct PasteReport {
     /// clipboard.
     diverted: String,
     focus_changed: bool,
-    paste_error: Option<String>,
+    paste_error: Option<Notice>,
     /// The processed final text, when it did not extend the committed text
     /// already fed (it goes to the clipboard only).
     unmatched_final: Option<String>,
@@ -592,7 +626,7 @@ impl Progressive {
                         Ok(()) => report.pasted.push_str(&text),
                         Err(e) => {
                             error!("Progressive paste failed: {e:#}");
-                            report.paste_error = Some(format!("{e:#}"));
+                            report.paste_error = Some(paste_notice(&e));
                             report.diverted.push_str(&text);
                         }
                     }
@@ -666,7 +700,9 @@ impl Progressive {
         let mut report = match worker.map(JoinHandle::join) {
             Some(Ok(report)) => report,
             Some(Err(_)) => PasteReport {
-                paste_error: Some("the paste thread panicked".into()),
+                paste_error: Some(
+                    Notice::new(NoticeCode::PasteFailed).with_detail("the paste thread panicked"),
+                ),
                 ..PasteReport::default()
             },
             None => PasteReport::default(),

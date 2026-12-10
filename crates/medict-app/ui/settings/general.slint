@@ -1,108 +1,158 @@
-import { ComboBox, Switch, Button, Palette } from "std-widgets.slint";
+import { ComboBox } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
-import { PageTitle, SettingRow, Separator } from "widgets.slint";
+import { PageHeader, SectionTitle, SettingRow, Card, Divider, Hint, Keycap } from "widgets.slint";
+import { Btn, Toggle, Segmented, Theme } from "../theme.slint";
 
 export component GeneralPage inherits VerticalLayout {
-    spacing: 4px;
-    PageTitle {
-        text: @tr("General");
+    spacing: 24px;
+    PageHeader {
+        title: @tr("General");
+        subtitle: @tr("How medict hears you and how each dictation starts.");
     }
 
-    SettingRow {
-        label: @tr("Microphone");
-        ComboBox {
-            min-width: 220px;
-            model: SettingsState.microphones;
-            current-index <=> SettingsState.microphone-index;
-            selected => {
-                SettingsState.set-microphone(self.current-index);
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Microphone");
+        }
+        Card {
+            VerticalLayout {
+                SettingRow {
+                    label: @tr("Microphone");
+                    ComboBox {
+                        min-width: 240px;
+                        model: SettingsState.microphones;
+                        current-index <=> SettingsState.microphone-index;
+                        selected => {
+                            SettingsState.set-microphone(self.current-index);
+                        }
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Use the dictation microphone when it connects");
+                    hint: @tr("Switches to your SpeechMike or PowerMic as soon as it is plugged in.");
+                    Toggle {
+                        label: @tr("Use the dictation microphone when it connects");
+                        checked <=> SettingsState.use-device-microphone;
+                        toggled => {
+                            SettingsState.set-use-device-microphone(self.checked);
+                        }
+                    }
+                }
             }
         }
     }
 
-    SettingRow {
-        label: @tr("Use the dictation microphone when it connects");
-        Switch {
-            checked <=> SettingsState.use-device-microphone;
-            toggled => {
-                SettingsState.set-use-device-microphone(self.checked);
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Shortcut and activation");
+        }
+        Card {
+            VerticalLayout {
+                SettingRow {
+                    label: @tr("Shortcut");
+                    if !SettingsState.capturing: Keycap {
+                        text: SettingsState.shortcut;
+                    }
+                    if SettingsState.capturing: Text {
+                        vertical-alignment: center;
+                        text: @tr("Press the new shortcut...");
+                        color: Theme.accent;
+                        font-weight: 600;
+                    }
+                    Btn {
+                        text: @tr("Change");
+                        enabled: !SettingsState.capturing;
+                        clicked => {
+                            SettingsState.capture-shortcut();
+                        }
+                    }
+                }
+                Divider { }
+                VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: @tr("Activation");
+                        font-size: 14px;
+                        font-weight: 500;
+                        color: Theme.text;
+                    }
+                    Segmented {
+                        options: [@tr("Hold to talk"), @tr("Press to start and stop"), @tr("Hold or press (automatic)")];
+                        current-index <=> SettingsState.activation;
+                        selected(i) => {
+                            SettingsState.set-activation(i);
+                        }
+                    }
+                    Hint {
+                        text: SettingsState.activation == 0 ? @tr("Records while you hold the shortcut; letting go transcribes.")
+                            : SettingsState.activation == 1 ? @tr("One press starts recording and another ends it. Handy for long dictations.")
+                            : @tr("A short press toggles; holding it records until you let go.");
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Language");
+                    hint: @tr("Language the model listens for.");
+                    ComboBox {
+                        min-width: 240px;
+                        model: [@tr("Automatic"), "Español", "English"];
+                        current-index <=> SettingsState.language;
+                        selected => {
+                            SettingsState.set-language(self.current-index);
+                        }
+                    }
+                }
             }
         }
     }
 
-    Separator { }
-
-    SettingRow {
-        label: @tr("Shortcut");
-        Text {
-            vertical-alignment: center;
-            color: Palette.foreground;
-            font-weight: 600;
-            text: SettingsState.capturing ? @tr("Press the new shortcut...") : SettingsState.shortcut;
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("System");
         }
-        Button {
-            text: @tr("Change");
-            enabled: !SettingsState.capturing;
-            clicked => {
-                SettingsState.capture-shortcut();
-            }
-        }
-    }
-
-    SettingRow {
-        label: @tr("Activation");
-        ComboBox {
-            min-width: 220px;
-            model: [@tr("Hold to talk"), @tr("Press to start and stop"), @tr("Hold or press (automatic)")];
-            current-index <=> SettingsState.activation;
-            selected => {
-                SettingsState.set-activation(self.current-index);
-            }
-        }
-    }
-
-    SettingRow {
-        label: @tr("Language");
-        hint: @tr("Language the model listens for.");
-        ComboBox {
-            min-width: 220px;
-            model: [@tr("Automatic"), "Español", "English"];
-            current-index <=> SettingsState.language;
-            selected => {
-                SettingsState.set-language(self.current-index);
-            }
-        }
-    }
-
-    Separator { }
-
-    SettingRow {
-        label: @tr("Start at login");
-        Switch {
-            checked <=> SettingsState.autostart;
-            toggled => {
-                SettingsState.set-autostart(self.checked);
-            }
-        }
-    }
-
-    SettingRow {
-        label: @tr("Start hidden");
-        hint: @tr("Do not open this window at launch.");
-        Switch {
-            checked <=> SettingsState.start-hidden;
-            toggled => {
-                SettingsState.set-start-hidden(self.checked);
-            }
-        }
-    }
-
-    SettingRow {
-        label: @tr("Mute other sound while recording");
-        Switch {
-            checked <=> SettingsState.mute-while-recording;
-            toggled => {
-                SettingsState.set-mute-while-recording(self.checked);
+        Card {
+            VerticalLayout {
+                SettingRow {
+                    label: @tr("Start at login");
+                    Toggle {
+                        label: @tr("Start at login");
+                        checked <=> SettingsState.autostart;
+                        toggled => {
+                            SettingsState.set-autostart(self.checked);
+                        }
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Start hidden");
+                    hint: @tr("Do not open this window at launch.");
+                    Toggle {
+                        label: @tr("Start hidden");
+                        checked <=> SettingsState.start-hidden;
+                        toggled => {
+                            SettingsState.set-start-hidden(self.checked);
+                        }
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Mute other sound while recording");
+                    Toggle {
+                        label: @tr("Mute other sound while recording");
+                        checked <=> SettingsState.mute-while-recording;
+                        toggled => {
+                            SettingsState.set-mute-while-recording(self.checked);
+                        }
+                    }
+                }
             }
         }
     }

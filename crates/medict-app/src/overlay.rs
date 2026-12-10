@@ -289,6 +289,7 @@ impl OverlayHandle {
                 | CoreEvent::LiveText { .. }
                 | CoreEvent::Notice(_)
                 | CoreEvent::NoticeCleared(_)
+                | CoreEvent::DestinationChanged(_)
         );
         if !relevant {
             return;
@@ -312,6 +313,16 @@ fn with_controller(f: impl FnOnce(&mut Controller)) {
 
 impl Controller {
     fn on_event(&mut self, event: &CoreEvent) {
+        if let CoreEvent::DestinationChanged(target) = event {
+            self.window
+                .set_notepad(*target == medict_core::target::Target::Notepad);
+            let app = match target {
+                medict_core::target::Target::Anchored(a) => crate::tray::app_name(&a.app),
+                _ => "",
+            };
+            self.window.set_anchor_app(app.into());
+            return;
+        }
         self.model.on_event(event, Instant::now());
         if self.wayland {
             if let CoreEvent::Notice(n) = event {

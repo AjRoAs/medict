@@ -54,6 +54,10 @@ pub enum DictationInput {
     Toggle(InputSource),
     /// Abandons the dictation: nothing is pasted.
     Cancel(InputSource),
+    /// Anchors dictation to the focused text field (handled by the core).
+    Anchor(InputSource),
+    /// Releases the anchor (handled by the core).
+    ReleaseAnchor(InputSource),
 }
 
 /// How a press/release pair is read (Handy's `ShortcutActivation`).

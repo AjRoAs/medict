@@ -1,35 +1,56 @@
-import { AboutSlint, Palette } from "std-widgets.slint";
-import { PageTitle, Hint } from "widgets.slint";
+import { AboutSlint } from "std-widgets.slint";
+import { Hint, Card } from "widgets.slint";
+import { Theme, Icon } from "../theme.slint";
 
-export component AboutPage inherits VerticalLayout {
+/// Name, version, licence and credits, at the end of the Advanced page.
+export component AboutCard inherits Card {
     in property <string> version;
-    spacing: 8px;
-    PageTitle {
-        text: @tr("About");
-    }
-    Text {
-        text: "medict " + root.version;
-        font-size: 16px;
-        font-weight: 600;
-        color: Palette.foreground;
-    }
-    Text {
-        text: @tr("Offline dictation to text for doctors and anyone who writes by voice.");
-        wrap: word-wrap;
-        color: Palette.foreground;
-    }
-    Text {
-        text: @tr("Licence: MIT");
-        color: Palette.foreground;
-    }
-    Text {
-        text: @tr("Based on Handy by CJ Pais");
-        color: Palette.foreground;
-    }
-    Hint {
-        text: @tr("The interface is built with Slint, used under its royalty-free licence.");
-    }
-    AboutSlint {
-        height: 180px;
+    min-height: layout.preferred-height;
+    layout := HorizontalLayout {
+        padding: 18px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 12px;
+                background: Theme.accent;
+                Icon {
+                    width: 24px;
+                    height: 24px;
+                    tint: #FFFFFF;
+                    stroke-width: 2.2px;
+                    commands: "M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2";
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text {
+                text: @tr("About medict {}", root.version);
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Hint {
+                text: @tr("Offline dictation to text for doctors and anyone who writes by voice.");
+            }
+            Hint {
+                font-size: 12px;
+                text: @tr("Licence: MIT") + " · " + @tr("Based on Handy by CJ Pais") + " · " + @tr("The interface is built with Slint, used under its royalty-free licence.");
+            }
+        }
+        // The royalty-free licence asks for this attribution.
+        VerticalLayout {
+            alignment: center;
+            AboutSlint {
+                width: 140px;
+                height: 72px;
+            }
+        }
     }
 }

@@ -34,6 +34,26 @@ pub enum NoticeCode {
     /// A progressive dictation's final text did not extend what was already
     /// pasted: only part of it was pasted, the whole text is on the clipboard.
     ProgressiveIncomplete,
+    /// A dictation could not be saved to the dictation store (it was still
+    /// pasted). Detail: the error.
+    StoreWriteFailed,
+    /// The notepad's text could not be sent to the target window; it stays
+    /// in the notepad and is on the clipboard. Detail: the error.
+    NotepadSendFailed,
+    /// Play found no dictation audio under the cursor.
+    NoAudioForText,
+    /// The anchored field is gone (window closed): the anchor was released
+    /// and the text left on the clipboard.
+    AnchorLost,
+    /// Writing into the anchored field failed; the text is on the clipboard.
+    /// Detail: the error.
+    AnchorInsertFailed,
+    /// The field to anchor belongs to an app running as administrator,
+    /// which Windows does not let medict reach.
+    AnchorElevated,
+    /// The focused field can't be anchored (medict's own window, or it
+    /// needs the focus hop and that is turned off).
+    AnchorUnavailable,
 }
 
 impl NoticeCode {
@@ -42,7 +62,11 @@ impl NoticeCode {
             NoticeCode::MicrophoneSilent
             | NoticeCode::FocusChangedDuringProgressive
             | NoticeCode::ShortcutUnavailable
-            | NoticeCode::ProgressiveIncomplete => NoticeLevel::Warning,
+            | NoticeCode::ProgressiveIncomplete
+            | NoticeCode::StoreWriteFailed
+            | NoticeCode::NoAudioForText
+            | NoticeCode::AnchorElevated
+            | NoticeCode::AnchorUnavailable => NoticeLevel::Warning,
             NoticeCode::NoModelSelected
             | NoticeCode::ModelLoadFailed
             | NoticeCode::MicrophoneUnavailable
@@ -51,7 +75,10 @@ impl NoticeCode {
             | NoticeCode::DownloadFailed
             // A disconnect cancels the dictation: nothing came out.
             | NoticeCode::DeviceDisconnected
-            | NoticeCode::InvalidConfig => NoticeLevel::Error,
+            | NoticeCode::InvalidConfig
+            | NoticeCode::NotepadSendFailed
+            | NoticeCode::AnchorLost
+            | NoticeCode::AnchorInsertFailed => NoticeLevel::Error,
         }
     }
 }
@@ -105,4 +132,6 @@ pub enum CoreEvent {
     ModelsChanged,
     SettingsChanged,
     ProfilesChanged,
+    /// Where dictated text goes now (for the pill and the tray).
+    DestinationChanged(crate::target::Target),
 }

@@ -1,6 +1,7 @@
 //! Microphone capture, voice activity detection and long-form chunking.
 
 pub mod manager;
+pub mod playback;
 pub mod stream_router;
 pub mod toolkit;
 

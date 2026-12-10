@@ -1,0 +1,1222 @@
+//! The dictation notepad (spec §8): a destination that always works, because
+//! it is medict's own. Dictated text goes straight into its model through a
+//! [`TextTarget`] (no clipboard, focused or not); the user edits, listens and
+//! sends the text to the window they were working in.
+//!
+//! [`Doc`] is the model: the text plus the spans that tie each stretch of it
+//! to its dictation, shifted and trimmed on every edit so the reviewed text
+//! of each dictation is exact (§8.5). [`Notepad`] is the controller; it lives
+//! on the UI thread (like the overlay's) and everything else reaches it with
+//! `slint::invoke_from_event_loop`.
+
+use crate::{DoubtfulWord, NotepadConfirm, NotepadWindow};
+use log::{info, warn};
+use medict_core::audio::playback::PlaybackProgress;
+use medict_core::output::{active_window_id, window_is_own, window_title};
+use medict_core::store::{DictationRecord, Uuid, SAMPLE_RATE};
+use medict_core::target::{InsertReport, TargetError, TextTarget};
+use medict_core::{ClearAfterSend, Core, CoreEvent, Notice, NoticeCode};
+use serde::{Deserialize, Serialize};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ops::Range;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Weak};
+use std::time::Duration;
+
+/// Words the model gave less than this probability are listed for review.
+const DOUBTFUL_BELOW: f32 = 0.6;
+/// At most this many doubtful words in the strip.
+const DOUBTFUL_MAX: usize = 30;
+/// How often the notepad looks at the foreground window and autosaves.
+const TICK: Duration = Duration::from_millis(500);
+/// Autosave every this many ticks (5 s).
+const SAVE_EVERY_TICKS: u32 = 10;
+/// Undo steps kept.
+const UNDO_MAX: usize = 200;
+
+// ---------------------------------------------------------------- model --
+
+/// A stretch of the notepad's text that came from one dictation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    /// Byte range in the notepad's text.
+    pub range: Range<usize>,
+    /// The dictation; `None` until it finishes (its text arrives first).
+    pub id: Option<Uuid>,
+    /// Byte range in the dictation's `inserted_text`.
+    pub inserted: Range<usize>,
+}
+
+/// The notepad's text and its dictation spans, in text order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Doc {
+    pub text: String,
+    pub spans: Vec<Span>,
+    /// How much of the dictation in progress was inserted so far.
+    pending: usize,
+}
+
+/// `at` moved back to a char boundary of `text` (and into it).
+fn floor_boundary(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// The one edit that turns `old` into `new`: bytes `a..b` of `old` became
+/// `n` bytes. Found by the common prefix and suffix (char aligned).
+pub fn diff(old: &str, new: &str) -> (usize, usize, usize) {
+    let prefix: usize = old
+        .chars()
+        .zip(new.chars())
+        .take_while(|(x, y)| x == y)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    let room = old.len().min(new.len()) - prefix;
+    let mut suffix = 0;
+    for (x, y) in old[prefix..].chars().rev().zip(new[prefix..].chars().rev()) {
+        if x != y || suffix + x.len_utf8() > room {
+            break;
+        }
+        suffix += x.len_utf8();
+    }
+    (prefix, old.len() - suffix, new.len() - suffix - prefix)
+}
+
+/// Moves the spans for an edit that replaced bytes `a..b` with `n` bytes.
+/// Text typed right at a span's edge is not part of it; a change inside
+/// (or overlapping) it is (it is the user's correction). Emptied spans go.
+pub fn shift_spans(spans: &mut Vec<Span>, a: usize, b: usize, n: usize) {
+    let moved = |x: usize| x - b + a + n;
+    for s in spans.iter_mut() {
+        let (start, end) = (s.range.start, s.range.end);
+        let new_start = if start < a {
+            start
+        } else if start >= b {
+            moved(start)
+        } else {
+            a
+        };
+        let new_end = if end <= a {
+            end
+        } else if end >= b {
+            moved(end)
+        } else {
+            a + n
+        };
+        s.range = new_start..new_end.max(new_start);
+    }
+    spans.retain(|s| !s.range.is_empty());
+}
+
+impl Doc {
+    /// Replaces bytes `range` (char aligned) with `with`, moving the spans.
+    pub fn replace(&mut self, range: Range<usize>, with: &str) {
+        self.text.replace_range(range.clone(), with);
+        shift_spans(&mut self.spans, range.start, range.end, with.len());
+    }
+
+    /// Inserts dictated `text` at byte `at`, with a space before it when it
+    /// would stick to the previous word. Returns where the text went.
+    pub fn insert_dictated(&mut self, at: usize, text: &str) -> Range<usize> {
+        let at = floor_boundary(&self.text, at);
+        let glued = self.text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_whitespace())
+            && text.chars().next().is_some_and(|c| !c.is_whitespace());
+        let sep = if glued { " " } else { "" };
+        self.replace(at..at, &format!("{sep}{text}"));
+        let range = at + sep.len()..at + sep.len() + text.len();
+        self.spans.push(Span {
+            range: range.clone(),
+            id: None,
+            inserted: self.pending..self.pending + text.len(),
+        });
+        self.spans.sort_by_key(|s| s.range.start);
+        self.pending += text.len();
+        range
+    }
+
+    /// The dictation whose text was inserted since the last call finished.
+    pub fn finish_dictation(&mut self, id: Uuid, inserted_len: usize) {
+        for s in self.spans.iter_mut().filter(|s| s.id.is_none()) {
+            s.id = Some(id);
+            s.inserted = s.inserted.start.min(inserted_len)..s.inserted.end.min(inserted_len);
+        }
+        self.pending = 0;
+    }
+
+    /// The user changed the text to `new`.
+    pub fn user_edit(&mut self, new: String) {
+        let (a, b, n) = diff(&self.text, &new);
+        self.text = new;
+        shift_spans(&mut self.spans, a, b, n);
+    }
+
+    /// The span holding byte `at` (its end counts, so a caret right after a
+    /// dictation still finds it).
+    pub fn span_at(&self, at: usize) -> Option<&Span> {
+        self.spans
+            .iter()
+            .find(|s| s.range.contains(&at))
+            .or_else(|| self.spans.iter().find(|s| s.range.end == at))
+    }
+
+    /// Each dictation's final text in the notepad (its spans joined), in
+    /// order of first appearance.
+    pub fn finals(&self) -> Vec<(Uuid, String)> {
+        let mut out: Vec<(Uuid, String)> = Vec::new();
+        for s in &self.spans {
+            let Some(id) = s.id else { continue };
+            let Some(piece) = self.text.get(s.range.clone()) else {
+                continue;
+            };
+            match out.iter_mut().find(|(i, _)| *i == id) {
+                Some((_, text)) => text.push_str(piece),
+                None => out.push((id, piece.to_string())),
+            }
+        }
+        out
+    }
+
+    /// Where to play from for the caret at `at`: the dictation and the
+    /// offset in its `inserted_text`.
+    pub fn locate(&self, at: usize) -> Option<(Uuid, usize)> {
+        let s = self.span_at(at)?;
+        let into = (at - s.range.start).min(s.inserted.len());
+        Some((s.id?, s.inserted.start + into))
+    }
+}
+
+/// Words of `record` below the confidence threshold that fall inside
+/// `span`: their text, byte offset in the notepad and start time.
+fn doubtful_words(record: &DictationRecord, span: &Span, text: &str) -> Vec<(String, usize, u64)> {
+    record
+        .words
+        .iter()
+        .zip(record.raw_word_starts())
+        .filter(|(w, _)| w.p.is_some_and(|p| p < DOUBTFUL_BELOW))
+        .filter_map(|(w, start)| {
+            let ins = record.inserted_offset(start?);
+            if !span.inserted.contains(&ins) {
+                return None;
+            }
+            let at = span.range.start + (ins - span.inserted.start);
+            (at < span.range.end).then(|| {
+                (
+                    w.text.trim().to_string(),
+                    floor_boundary(text, at),
+                    u64::try_from(w.t0_ms).unwrap_or(0),
+                )
+            })
+        })
+        .collect()
+}
+
+/// `ms` as `m:ss`.
+fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+// ---------------------------------------------------------------- draft --
+
+/// The notepad as autosaved in the store.
+#[derive(Serialize, Deserialize)]
+struct Draft {
+    text: String,
+    spans: Vec<DraftSpan>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct DraftSpan {
+    start: usize,
+    end: usize,
+    id: String,
+    ins_start: usize,
+    ins_end: usize,
+}
+
+impl Draft {
+    fn of(doc: &Doc) -> Draft {
+        Draft {
+            text: doc.text.clone(),
+            spans: doc
+                .spans
+                .iter()
+                .filter_map(|s| {
+                    Some(DraftSpan {
+                        start: s.range.start,
+                        end: s.range.end,
+                        id: s.id?.to_string(),
+                        ins_start: s.inserted.start,
+                        ins_end: s.inserted.end,
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    /// Back to a `Doc`, dropping spans that don't fit the text.
+    fn into_doc(self) -> Doc {
+        let text = self.text;
+        let spans = self
+            .spans
+            .into_iter()
+            .filter(|s| s.start < s.end && text.get(s.start..s.end).is_some())
+            .filter_map(|s| {
+                Some(Span {
+                    range: s.start..s.end,
+                    id: Some(Uuid::parse_str(&s.id).ok()?),
+                    inserted: s.ins_start..s.ins_end.max(s.ins_start),
+                })
+            })
+            .collect();
+        Doc {
+            text,
+            spans,
+            pending: 0,
+        }
+    }
+}
+
+// ----------------------------------------------------------- controller --
+
+/// A dictation the notepad knows: its record and, for this session's
+/// dictations, its audio (restored drafts load it from the store).
+struct Entry {
+    record: DictationRecord,
+    samples: Option<Arc<[f32]>>,
+}
+
+#[derive(Clone)]
+struct Snapshot {
+    doc: Doc,
+    cursor: usize,
+}
+
+struct Notepad {
+    window: NotepadWindow,
+    core: Weak<Core>,
+    doc: Doc,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+    entries: HashMap<Uuid, Entry>,
+    /// The strip's words: notepad offset, start time and dictation.
+    doubtful: Vec<(usize, u64, Uuid)>,
+    /// The window "Send" pastes into: the last foreground window not ours.
+    target: Option<u64>,
+    /// Text changed since the last send or clear.
+    unsent: bool,
+    /// Text changed since the last autosave.
+    draft_dirty: bool,
+    draft_loaded: bool,
+    ticks: u32,
+    timer: Timer,
+    /// Profile ids behind the combo box entries (`None`: the active one).
+    profile_ids: Vec<Option<String>>,
+    alive: Arc<AtomicBool>,
+    sending: bool,
+}
+
+thread_local! {
+    static NOTEPAD: RefCell<Option<Notepad>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` on the notepad (UI thread only); `None` if it isn't installed.
+fn with<R>(f: impl FnOnce(&mut Notepad) -> R) -> Option<R> {
+    NOTEPAD.with(|n| n.borrow_mut().as_mut().map(f))
+}
+
+/// Runs `f` on the notepad from any thread.
+fn later(f: impl FnOnce(&mut Notepad) + Send + 'static) {
+    if let Err(e) = slint::invoke_from_event_loop(move || {
+        with(f);
+    }) {
+        warn!("Notepad call dropped: {e}");
+    }
+}
+
+/// Runs `f` on the notepad from a worker thread and waits for its answer.
+fn ask<T: Send + 'static>(
+    f: impl FnOnce(&mut Notepad) -> Result<T, TargetError> + Send + 'static,
+) -> Result<T, TargetError> {
+    let (tx, rx) = mpsc::channel();
+    slint::invoke_from_event_loop(move || {
+        let _ = tx.send(with(f).unwrap_or(Err(TargetError::Gone)));
+    })
+    .map_err(|e| TargetError::Failed(e.to_string()))?;
+    rx.recv_timeout(Duration::from_secs(3))
+        .map_err(|_| TargetError::Failed("the notepad did not answer".into()))?
+}
+
+/// The notepad as the core's destination.
+struct NotepadTarget {
+    alive: Arc<AtomicBool>,
+}
+
+impl TextTarget for NotepadTarget {
+    fn insert_at_caret(&self, text: &str) -> Result<InsertReport, TargetError> {
+        let text = text.to_string();
+        ask(move |n| n.insert_dictated(&text))
+    }
+
+    fn read_text(&self) -> Result<String, TargetError> {
+        ask(|n| Ok(n.doc.text.clone()))
+    }
+
+    fn caret(&self) -> Result<Option<usize>, TargetError> {
+        ask(|n| Ok(Some(n.cursor())))
+    }
+
+    fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+
+    fn dictation_finished(&self, record: &DictationRecord, samples: Arc<[f32]>) {
+        let record = record.clone();
+        later(move |n| n.dictation_finished(record, samples));
+    }
+}
+
+/// Creates the notepad controller (hidden) on the UI thread.
+pub fn install(window: NotepadWindow, core: Weak<Core>) {
+    connect(&window);
+    window.window().on_close_requested(|| {
+        with(|n| n.request_close());
+        slint::CloseRequestResponse::KeepWindowShown
+    });
+    let notepad = Notepad {
+        window,
+        core,
+        doc: Doc::default(),
+        undo: Vec::new(),
+        redo: Vec::new(),
+        entries: HashMap::new(),
+        doubtful: Vec::new(),
+        target: None,
+        unsent: false,
+        draft_dirty: false,
+        draft_loaded: false,
+        ticks: 0,
+        timer: Timer::default(),
+        profile_ids: Vec::new(),
+        alive: Arc::new(AtomicBool::new(false)),
+        sending: false,
+    };
+    NOTEPAD.with(|n| *n.borrow_mut() = Some(notepad));
+}
+
+/// Opens the notepad, or closes it if it is open. Any thread.
+pub fn toggle() {
+    later(|n| {
+        if n.is_open() {
+            n.request_close();
+        } else {
+            n.open();
+        }
+    });
+}
+
+/// The dictation device's Play: plays (or pauses) the dictation under the
+/// notepad's caret. Outside the notepad it does nothing yet (phase 3).
+pub fn play() {
+    later(|n| {
+        if n.is_open() {
+            n.play_at_cursor();
+        }
+    });
+}
+
+/// Follows the core's events the notepad shows. Any thread.
+pub fn core_event(event: &CoreEvent) {
+    if matches!(
+        event,
+        CoreEvent::SettingsChanged | CoreEvent::ProfilesChanged
+    ) {
+        later(|n| {
+            if n.is_open() {
+                n.refresh_settings();
+            }
+        });
+    }
+}
+
+fn connect(w: &NotepadWindow) {
+    w.on_edited(|| {
+        with(Notepad::edited);
+    });
+    w.on_undo(|| {
+        with(|n| n.step(true));
+    });
+    w.on_redo(|| {
+        with(|n| n.step(false));
+    });
+    w.on_destination_toggled(|on| {
+        with(|n| {
+            if let Some(core) = n.core.upgrade() {
+                core.set_notepad_destination(on);
+            }
+        });
+    });
+    w.on_profile_selected(|i| {
+        with(|n| n.select_profile(i));
+    });
+    w.on_on_top_toggled(|on| {
+        with(|n| n.update_settings(move |s| s.notepad.always_on_top = on));
+    });
+    w.on_send(|| {
+        with(Notepad::send);
+    });
+    w.on_copy_all(|| {
+        with(Notepad::copy_all);
+    });
+    w.on_clear(|| {
+        with(Notepad::clear);
+    });
+    w.on_save_txt(|| {
+        with(Notepad::save_txt);
+    });
+    w.on_doubtful_clicked(|i| {
+        with(|n| n.play_doubtful(i));
+    });
+    w.on_play(|| {
+        with(Notepad::play_at_cursor);
+    });
+    w.on_stop(|| {
+        with(|n| {
+            if let Some(core) = n.core.upgrade() {
+                core.playback().stop();
+            }
+        });
+    });
+    w.on_confirm_answered(|yes| {
+        with(|n| n.confirm_answered(yes));
+    });
+}
+
+impl Notepad {
+    fn is_open(&self) -> bool {
+        self.window.window().is_visible()
+    }
+
+    fn store_enabled(&self) -> bool {
+        self.core
+            .upgrade()
+            .is_some_and(|c| c.settings().recording_store.enabled)
+    }
+
+    fn cursor(&self) -> usize {
+        floor_boundary(
+            &self.doc.text,
+            usize::try_from(self.window.get_cursor()).unwrap_or(0),
+        )
+    }
+
+    fn set_cursor(&self, at: usize) {
+        let at = i32::try_from(at).unwrap_or(i32::MAX);
+        self.window.invoke_select(at, at);
+    }
+
+    fn open(&mut self) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        if !self.is_open() {
+            self.track_foreground();
+            if !self.draft_loaded && self.doc.text.is_empty() {
+                self.load_draft(&core);
+            }
+            self.alive.store(true, Ordering::Release);
+            core.set_notepad(Some(Arc::new(NotepadTarget {
+                alive: Arc::clone(&self.alive),
+            })));
+            core.set_notepad_destination(self.window.get_destination());
+            self.timer.start(TimerMode::Repeated, TICK, || {
+                with(Notepad::tick);
+            });
+            self.refresh_settings();
+            self.refresh();
+            info!("Dictation notepad opened");
+        }
+        if let Err(e) = self.window.show() {
+            warn!("Showing the notepad: {e}");
+        }
+        self.window.invoke_focus_editor();
+    }
+
+    fn load_draft(&mut self, core: &Core) {
+        self.draft_loaded = true;
+        if !core.settings().recording_store.enabled {
+            return;
+        }
+        match core.store().load_draft() {
+            Ok(Some(bytes)) => match serde_json::from_slice::<Draft>(&bytes) {
+                Ok(draft) => {
+                    self.doc = draft.into_doc();
+                    self.window.set_text(self.doc.text.as_str().into());
+                    self.set_cursor(self.doc.text.len());
+                    self.unsent = !self.doc.text.trim().is_empty();
+                }
+                Err(e) => warn!("Ignoring an unreadable notepad draft: {e}"),
+            },
+            Ok(None) => {}
+            Err(e) => warn!("Could not read the notepad draft: {e:#}"),
+        }
+    }
+
+    /// The window's close button, the tray, the shortcut or the device.
+    fn request_close(&mut self) {
+        let unsaved = self.unsent && !self.doc.text.trim().is_empty() && !self.store_enabled();
+        if unsaved {
+            self.window.set_confirm(NotepadConfirm::CloseUnsent);
+            if let Err(e) = self.window.show() {
+                warn!("Showing the notepad: {e}");
+            }
+            return;
+        }
+        self.close();
+    }
+
+    fn close(&mut self) {
+        self.review();
+        if let Some(core) = self.core.upgrade() {
+            core.playback().stop();
+            core.set_notepad(None);
+        }
+        self.alive.store(false, Ordering::Release);
+        self.timer.stop();
+        if self.store_enabled() {
+            self.save_draft();
+        } else {
+            // Without the store nothing outlives the notepad (§8.4).
+            self.doc = Doc::default();
+            self.entries.clear();
+            self.undo.clear();
+            self.redo.clear();
+            self.unsent = false;
+            self.window.set_text(SharedString::new());
+        }
+        self.window.set_confirm(NotepadConfirm::None);
+        if let Err(e) = self.window.hide() {
+            warn!("Hiding the notepad: {e}");
+        }
+        info!("Dictation notepad closed");
+    }
+
+    /// Remembers the foreground window when it isn't one of ours: "Send"
+    /// goes there.
+    fn track_foreground(&mut self) {
+        let Some(id) = active_window_id().filter(|id| !window_is_own(*id)) else {
+            return;
+        };
+        if self.target != Some(id) {
+            self.target = Some(id);
+            let mut name = window_title(id).unwrap_or_default();
+            if name.chars().count() > 30 {
+                name = name.chars().take(29).collect::<String>() + "…";
+            }
+            self.window.set_target_name(name.into());
+        }
+    }
+
+    fn tick(&mut self) {
+        self.track_foreground();
+        self.ticks += 1;
+        if self.ticks.is_multiple_of(SAVE_EVERY_TICKS) && self.draft_dirty {
+            self.save_draft();
+        }
+    }
+
+    fn save_draft(&mut self) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        if !core.settings().recording_store.enabled {
+            return;
+        }
+        if self.doc.text.is_empty() {
+            core.store().clear_draft();
+        } else {
+            match serde_json::to_vec(&Draft::of(&self.doc)) {
+                Ok(bytes) => core.store().save_draft(bytes),
+                Err(e) => warn!("Could not encode the notepad draft: {e}"),
+            }
+        }
+        self.draft_dirty = false;
+        self.window.set_saved(true);
+    }
+
+    /// Settings and profiles shown in the window.
+    fn refresh_settings(&mut self) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        let settings = core.settings();
+        let profiles = core.profiles();
+        let mut labels: Vec<SharedString> = vec![self.window.get_same_profile_label()];
+        self.profile_ids = vec![None];
+        for p in &profiles {
+            labels.push(p.name.as_str().into());
+            self.profile_ids.push(Some(p.id.clone()));
+        }
+        let index = settings
+            .notepad
+            .profile
+            .as_ref()
+            .and_then(|id| self.profile_ids.iter().position(|p| p.as_ref() == Some(id)))
+            .unwrap_or(0);
+        self.window
+            .set_profiles(ModelRc::from(Rc::new(VecModel::from(labels))));
+        self.window.set_profile_index(index as i32);
+        self.window.set_on_top(settings.notepad.always_on_top);
+        self.window
+            .set_store_enabled(settings.recording_store.enabled);
+    }
+
+    fn select_profile(&mut self, index: i32) {
+        let id = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.profile_ids.get(i).cloned())
+            .flatten();
+        self.update_settings(move |s| s.notepad.profile = id);
+    }
+
+    fn update_settings(&self, f: impl FnOnce(&mut medict_core::Settings)) {
+        if let Some(core) = self.core.upgrade() {
+            if let Err(e) = core.update_settings(f) {
+                warn!("Saving the notepad settings: {e:#}");
+            }
+        }
+    }
+
+    fn snapshot(&mut self) {
+        self.undo.push(Snapshot {
+            doc: self.doc.clone(),
+            cursor: self.cursor(),
+        });
+        if self.undo.len() > UNDO_MAX {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// Something changed the text: mark it and redraw what depends on it.
+    fn changed(&mut self) {
+        self.unsent = true;
+        self.draft_dirty = true;
+        self.window.set_saved(false);
+        self.refresh();
+    }
+
+    fn insert_dictated(&mut self, text: &str) -> Result<InsertReport, TargetError> {
+        self.snapshot();
+        // Typed text the window hasn't reported yet is taken as an edit first.
+        let shown = self.window.get_text();
+        if shown.as_str() != self.doc.text {
+            self.doc.user_edit(shown.to_string());
+        }
+        let (cursor, anchor) = (
+            self.cursor(),
+            floor_boundary(
+                &self.doc.text,
+                usize::try_from(self.window.get_anchor()).unwrap_or(0),
+            ),
+        );
+        let selection = cursor.min(anchor)..cursor.max(anchor);
+        if !selection.is_empty() {
+            self.doc.replace(selection.clone(), "");
+        }
+        let range = self.doc.insert_dictated(selection.start, text);
+        self.window.set_text(self.doc.text.as_str().into());
+        self.set_cursor(range.end);
+        self.changed();
+        Ok(InsertReport {
+            offset: range.start,
+        })
+    }
+
+    fn dictation_finished(&mut self, record: DictationRecord, samples: Arc<[f32]>) {
+        self.doc
+            .finish_dictation(record.id, record.inserted_text.len());
+        self.entries.insert(
+            record.id,
+            Entry {
+                record,
+                samples: Some(samples),
+            },
+        );
+        self.changed();
+    }
+
+    fn edited(&mut self) {
+        let new = self.window.get_text().to_string();
+        if new == self.doc.text {
+            return;
+        }
+        self.snapshot();
+        self.doc.user_edit(new);
+        self.changed();
+    }
+
+    /// Undo (`back`) or redo.
+    fn step(&mut self, back: bool) {
+        let (from, to) = if back {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        let Some(snap) = from.pop() else { return };
+        to.push(Snapshot {
+            doc: self.doc.clone(),
+            cursor: floor_boundary(
+                &self.doc.text,
+                usize::try_from(self.window.get_cursor()).unwrap_or(0),
+            ),
+        });
+        self.doc = snap.doc;
+        self.window.set_text(self.doc.text.as_str().into());
+        self.set_cursor(snap.cursor.min(self.doc.text.len()));
+        self.changed();
+    }
+
+    /// The record of `id`, from this session or the store.
+    fn entry(&mut self, id: Uuid) -> Option<&mut Entry> {
+        if !self.entries.contains_key(&id) {
+            let core = self.core.upgrade()?;
+            match core.store().get(id) {
+                Ok(Some(record)) => {
+                    self.entries.insert(
+                        id,
+                        Entry {
+                            record,
+                            samples: None,
+                        },
+                    );
+                }
+                Ok(None) => return None,
+                Err(e) => {
+                    warn!("Reading dictation {id}: {e:#}");
+                    return None;
+                }
+            }
+        }
+        self.entries.get_mut(&id)
+    }
+
+    /// Word count, audio length and the doubtful words.
+    fn refresh(&mut self) {
+        let w = &self.window;
+        w.set_word_count(self.doc.text.split_whitespace().count() as i32);
+
+        let mut ids: Vec<Uuid> = self.doc.spans.iter().filter_map(|s| s.id).collect();
+        ids.sort();
+        ids.dedup();
+        let mut total_ms = 0u64;
+        let mut doubtful = Vec::new();
+        let spans = self.doc.spans.clone();
+        for id in ids.iter().copied() {
+            let Some(entry) = self.entry(id) else {
+                continue;
+            };
+            total_ms += match &entry.samples {
+                Some(s) => s.len() as u64 * 1000 / u64::from(SAMPLE_RATE),
+                None => u64::try_from(
+                    (entry.record.ended_at - entry.record.started_at).num_milliseconds(),
+                )
+                .unwrap_or(0),
+            };
+        }
+        for span in &spans {
+            let Some(id) = span.id else { continue };
+            let Some(entry) = self.entries.get(&id) else {
+                continue;
+            };
+            for (text, at, t0) in doubtful_words(&entry.record, span, &self.doc.text) {
+                if doubtful.len() < DOUBTFUL_MAX {
+                    doubtful.push((text, at, t0, id));
+                }
+            }
+        }
+        let w = &self.window;
+        w.set_audio_duration(if total_ms > 0 {
+            clock(total_ms).into()
+        } else {
+            SharedString::new()
+        });
+        let items: Vec<DoubtfulWord> = doubtful
+            .iter()
+            .enumerate()
+            .map(|(i, (text, ..))| DoubtfulWord {
+                text: text.as_str().into(),
+                index: i as i32,
+            })
+            .collect();
+        w.set_doubtful(ModelRc::from(Rc::new(VecModel::from(items))));
+        self.doubtful = doubtful
+            .into_iter()
+            .map(|(_, at, t0, id)| (at, t0, id))
+            .collect();
+    }
+
+    fn play_at_cursor(&mut self) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        if core.playback().is_active() {
+            let paused = core.playback().toggle_pause();
+            self.window.set_paused(paused);
+            return;
+        }
+        let found = self.doc.locate(self.cursor()).and_then(|(id, ins)| {
+            let t0 = self.entry(id)?.record.time_at(ins);
+            Some((id, t0))
+        });
+        match found {
+            Some((id, t0)) => self.play_from(&core, id, t0),
+            None => core.notice(Notice::new(NoticeCode::NoAudioForText)),
+        }
+    }
+
+    fn play_doubtful(&mut self, index: i32) {
+        let Some(&(at, t0, id)) = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.doubtful.get(i))
+        else {
+            return;
+        };
+        // Select the word as it reads now (the text may have been edited).
+        let end = self.doc.text.get(at..).map_or(at, |rest| {
+            at + rest.find(char::is_whitespace).unwrap_or(rest.len())
+        });
+        self.window.invoke_select(at as i32, end as i32);
+        self.window.invoke_focus_editor();
+        if let Some(core) = self.core.upgrade() {
+            self.play_from(&core, id, t0);
+        }
+    }
+
+    fn play_from(&mut self, core: &Core, id: Uuid, from_ms: u64) {
+        let samples = match self.entry(id) {
+            Some(Entry {
+                samples: Some(s), ..
+            }) => Some(Arc::clone(s)),
+            Some(entry) => match core.store().audio(id) {
+                Ok(s) => {
+                    let s: Arc<[f32]> = Arc::from(s);
+                    entry.samples = Some(Arc::clone(&s));
+                    Some(s)
+                }
+                Err(e) => {
+                    warn!("Loading the audio of {id}: {e:#}");
+                    None
+                }
+            },
+            None => None,
+        };
+        let Some(samples) = samples else {
+            core.notice(Notice::new(NoticeCode::NoAudioForText));
+            return;
+        };
+        let started = core.playback().play(samples, from_ms, |p| {
+            later(move |n| n.progress(p));
+        });
+        match started {
+            Ok(()) => self.window.set_paused(false),
+            Err(e) => warn!("Playback failed: {e:#}"),
+        }
+    }
+
+    fn progress(&mut self, p: PlaybackProgress) {
+        self.window.set_paused(p.paused);
+        self.window.set_playback_status(if p.finished {
+            SharedString::new()
+        } else {
+            format!("{} / {}", clock(p.position_ms), clock(p.total_ms)).into()
+        });
+    }
+
+    /// Marks each dictation in the notepad as reviewed with its exact final
+    /// text (§8.5). Only with the store on: otherwise nothing is kept.
+    fn review(&self) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        if !core.settings().recording_store.enabled {
+            return;
+        }
+        for (id, text) in self.doc.finals() {
+            core.store().mark_reviewed(id, text);
+        }
+    }
+
+    fn send(&mut self) {
+        let (Some(window), Some(core)) = (self.target, self.core.upgrade()) else {
+            return;
+        };
+        if self.sending || self.doc.text.trim().is_empty() {
+            return;
+        }
+        self.sending = true;
+        let text = self.doc.text.clone();
+        let spawned = std::thread::Builder::new()
+            .name("notepad-send".into())
+            .spawn(move || {
+                let result = core.send_to_window(window, &text);
+                if let Err(e) = &result {
+                    warn!("Sending the notepad text failed: {e:#}");
+                    core.notice(
+                        Notice::new(NoticeCode::NotepadSendFailed).with_detail(format!("{e:#}")),
+                    );
+                }
+                let ok = result.is_ok();
+                later(move |n| n.sent(ok));
+            });
+        if let Err(e) = spawned {
+            warn!("Starting the send: {e}");
+            self.sending = false;
+        }
+    }
+
+    fn sent(&mut self, ok: bool) {
+        self.sending = false;
+        if !ok {
+            return;
+        }
+        self.review();
+        self.unsent = false;
+        let policy = self
+            .core
+            .upgrade()
+            .map(|c| c.settings().notepad.clear_after_send)
+            .unwrap_or_default();
+        match policy {
+            ClearAfterSend::Always => self.clear_text(),
+            ClearAfterSend::Never => {}
+            ClearAfterSend::Ask => self.window.set_confirm(NotepadConfirm::ClearAfterSend),
+        }
+    }
+
+    fn confirm_answered(&mut self, yes: bool) {
+        let asked = self.window.get_confirm();
+        self.window.set_confirm(NotepadConfirm::None);
+        if !yes {
+            return;
+        }
+        match asked {
+            NotepadConfirm::CloseUnsent => {
+                self.unsent = false;
+                self.close();
+            }
+            NotepadConfirm::ClearAfterSend | NotepadConfirm::Clear => self.clear_text(),
+            NotepadConfirm::None => {}
+        }
+    }
+
+    fn clear(&mut self) {
+        self.window.set_confirm(NotepadConfirm::Clear);
+    }
+
+    /// Empties the notepad (undoable) after recording the review.
+    fn clear_text(&mut self) {
+        self.review();
+        self.snapshot();
+        self.doc = Doc::default();
+        self.window.set_text(SharedString::new());
+        self.changed();
+        self.unsent = false;
+    }
+
+    fn copy_all(&mut self) {
+        if let Some(core) = self.core.upgrade() {
+            if let Err(e) = core.copy_to_clipboard(&self.doc.text) {
+                warn!("Copying the notepad text: {e:#}");
+            }
+        }
+    }
+
+    fn save_txt(&mut self) {
+        let text = self.doc.text.clone();
+        let spawned = std::thread::Builder::new()
+            .name("notepad-save".into())
+            .spawn(move || {
+                let Some(path) = ask_save_path() else { return };
+                match std::fs::write(&path, text) {
+                    Ok(()) => info!("Notepad saved to {}", path.display()),
+                    Err(e) => warn!("Saving the notepad to {}: {e}", path.display()),
+                }
+            });
+        if let Err(e) = spawned {
+            warn!("Starting the save: {e}");
+        }
+    }
+}
+
+/// Asks where to save the notepad (the system's Save dialog).
+#[cfg(windows)]
+fn ask_save_path() -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetSaveFileNameW, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let mut file = [0u16; 1024];
+    let name = wide("medict.txt");
+    file[..name.len()].copy_from_slice(&name);
+    let filter = wide("Text (*.txt)\0*.txt\0\0");
+    let ext = wide("txt\0");
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        lpstrFilter: filter.as_ptr(),
+        lpstrFile: file.as_mut_ptr(),
+        nMaxFile: file.len() as u32,
+        lpstrDefExt: ext.as_ptr(),
+        Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: every pointer in `ofn` points at a buffer that outlives the
+    // call; `nMaxFile` is the file buffer's length.
+    if unsafe { GetSaveFileNameW(&mut ofn) } == 0 {
+        return None;
+    }
+    let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
+    Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
+}
+
+/// shortcut: no save dialog outside Windows; the file goes to the home
+/// folder with a timestamp. Upgrade when a dialog crate is added.
+#[cfg(not(windows))]
+fn ask_save_path() -> Option<PathBuf> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(format!("medict-{secs}.txt")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span(range: Range<usize>) -> Span {
+        Span {
+            range,
+            id: None,
+            inserted: 0..0,
+        }
+    }
+
+    fn ranges(spans: &[Span]) -> Vec<Range<usize>> {
+        spans.iter().map(|s| s.range.clone()).collect()
+    }
+
+    #[test]
+    fn diff_finds_the_one_edit() {
+        assert_eq!(diff("hola mundo", "hola gran mundo"), (5, 5, 5));
+        assert_eq!(diff("hola mundo", "hola"), (4, 10, 0));
+        assert_eq!(diff("abc", "abc"), (3, 3, 0));
+        assert_eq!(diff("aXc", "aYYc"), (1, 2, 2));
+        // Repeated letters: the prefix wins, the suffix never overlaps it.
+        assert_eq!(diff("aa", "aaa"), (2, 2, 1));
+        // Multibyte: offsets stay on char boundaries.
+        assert_eq!(diff("día", "día!"), (4, 4, 1));
+        assert_eq!(diff("dé", "dá"), (1, 3, 2));
+    }
+
+    #[test]
+    fn edits_before_after_and_at_the_edges() {
+        let mut s = vec![span(10..20)];
+        shift_spans(&mut s, 0, 0, 3); // typed before
+        assert_eq!(ranges(&s), vec![13..23]);
+        shift_spans(&mut s, 13, 13, 2); // typed right at its start: not part
+        assert_eq!(ranges(&s), vec![15..25]);
+        shift_spans(&mut s, 25, 25, 4); // typed right at its end: not part
+        assert_eq!(ranges(&s), vec![15..25]);
+        shift_spans(&mut s, 30, 31, 0); // deleted after
+        assert_eq!(ranges(&s), vec![15..25]);
+        shift_spans(&mut s, 0, 5, 0); // deleted before
+        assert_eq!(ranges(&s), vec![10..20]);
+    }
+
+    #[test]
+    fn edits_inside_and_overlapping_are_corrections() {
+        let mut s = vec![span(10..20)];
+        shift_spans(&mut s, 12, 15, 1); // replace inside
+        assert_eq!(ranges(&s), vec![10..18]);
+        shift_spans(&mut s, 15, 25, 2); // overlaps the tail
+        assert_eq!(ranges(&s), vec![10..17]);
+        shift_spans(&mut s, 5, 12, 0); // overlaps the head (trimmed)
+        assert_eq!(ranges(&s), vec![5..10]);
+        let mut t = s.clone();
+        shift_spans(&mut t, 0, 30, 3); // replaced whole: the new text is its final text
+        assert_eq!(ranges(&t), vec![0..3]);
+        shift_spans(&mut s, 0, 30, 0); // deleted whole: gone
+        assert!(s.is_empty());
+    }
+
+    #[test]
+    fn dictation_insert_paste_and_review() {
+        let id = Uuid::new_v4();
+        let mut doc = Doc::default();
+        doc.user_edit("Informe:".into());
+        let r = doc.insert_dictated(8, "sin hallazgos");
+        assert_eq!(doc.text, "Informe: sin hallazgos");
+        assert_eq!(r, 9..22);
+        doc.finish_dictation(id, 13);
+        assert_eq!(doc.spans[0].inserted, 0..13);
+
+        // Typed after it: not part of it; then a word typed inside it is a
+        // correction.
+        doc.user_edit("Informe: sin hallazgos relevantes".into());
+        assert_eq!(doc.finals(), vec![(id, "sin hallazgos".to_string())]);
+        doc.user_edit("Informe: sin hallazgos".into());
+        doc.user_edit("Informe: sin otros hallazgos".into());
+        assert_eq!(doc.finals(), vec![(id, "sin otros hallazgos".to_string())]);
+
+        // Caret lookup maps into the dictation's inserted text.
+        assert_eq!(doc.locate(13), Some((id, 4)));
+        assert_eq!(doc.locate(doc.text.len()), Some((id, 13)));
+        assert_eq!(doc.locate(2), None);
+    }
+
+    #[test]
+    fn progressive_pieces_share_one_dictation() {
+        let id = Uuid::new_v4();
+        let mut doc = Doc::default();
+        doc.insert_dictated(0, "uno");
+        doc.insert_dictated(3, " dos");
+        doc.finish_dictation(id, 7);
+        assert_eq!(doc.text, "uno dos");
+        assert_eq!(doc.spans[1].inserted, 3..7);
+        assert_eq!(doc.finals(), vec![(id, "uno dos".to_string())]);
+        assert_eq!(doc.locate(5), Some((id, 5)));
+    }
+
+    #[test]
+    fn draft_round_trip_drops_bad_spans() {
+        let id = Uuid::new_v4();
+        let mut doc = Doc::default();
+        doc.insert_dictated(0, "hola");
+        doc.finish_dictation(id, 4);
+        let json = serde_json::to_vec(&Draft::of(&doc)).unwrap();
+        let back = serde_json::from_slice::<Draft>(&json).unwrap().into_doc();
+        assert_eq!(back, doc);
+        let bad = Draft {
+            text: "hi".into(),
+            spans: vec![DraftSpan {
+                start: 0,
+                end: 9,
+                id: id.to_string(),
+                ins_start: 0,
+                ins_end: 2,
+            }],
+        };
+        assert!(bad.into_doc().spans.is_empty());
+    }
+}

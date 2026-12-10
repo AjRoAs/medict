@@ -37,10 +37,33 @@ enum Command {
     Suspend(Sender<()>),
     /// Register again what `Suspend` removed.
     Resume,
+    /// Replace (or with `None` remove) an extra shortcut.
+    SetExtra(Extra, Option<Hotkey>, Sender<Result<(), String>>),
     Shutdown,
 }
 
 type CommandSender = Arc<Mutex<Sender<Command>>>;
+
+/// Shortcuts besides dictation and Escape, each running a hook on press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Extra {
+    Notepad = 0,
+    Anchor = 1,
+}
+
+impl Extra {
+    const ALL: [Extra; 2] = [Extra::Notepad, Extra::Anchor];
+
+    fn name(self) -> &'static str {
+        match self {
+            Extra::Notepad => "notepad",
+            Extra::Anchor => "anchor",
+        }
+    }
+}
+
+/// What each extra shortcut runs when pressed, by `Extra as usize`.
+type ExtraHooks = Arc<Mutex<[Option<Box<dyn Fn() + Send>>; 2]>>;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -53,6 +76,7 @@ pub struct Shortcuts {
     thread: Mutex<Option<JoinHandle<()>>>,
     /// Held for the length of a capture: only one at a time.
     capturing: Mutex<()>,
+    extras: ExtraHooks,
 }
 
 /// Checks that `raw` is a shortcut handy-keys accepts. Modifier-only combos
@@ -93,15 +117,54 @@ impl Shortcuts {
             .register(hotkey)
             .map_err(|e| anyhow!("Failed to register '{shortcut}': {e}"))?;
         let (tx, rx) = mpsc::channel();
+        let extras: ExtraHooks = Arc::new(Mutex::new([None, None]));
+        let hook = Arc::clone(&extras);
         let thread = thread::Builder::new()
             .name("medict-shortcuts".into())
-            .spawn(move || manager_thread(rx, manager, hotkey, main, Box::new(on_input)))
+            .spawn(move || manager_thread(rx, manager, hotkey, main, Box::new(on_input), hook))
             .context("starting the shortcuts thread")?;
         Ok(Shortcuts {
             tx: Arc::new(Mutex::new(tx)),
             thread: Mutex::new(Some(thread)),
             capturing: Mutex::new(()),
+            extras,
         })
+    }
+
+    /// Binds the notepad shortcut (`None` removes it); `on_press` runs on
+    /// the manager thread at each press and must not block. On failure the
+    /// old binding stays.
+    pub fn set_notepad(
+        &self,
+        shortcut: Option<&str>,
+        on_press: impl Fn() + Send + 'static,
+    ) -> Result<()> {
+        self.set_extra(Extra::Notepad, shortcut, Box::new(on_press))
+    }
+
+    /// Binds the "anchor to the current field" shortcut, like
+    /// [`set_notepad`](Self::set_notepad).
+    pub fn set_anchor(
+        &self,
+        shortcut: Option<&str>,
+        on_press: impl Fn() + Send + 'static,
+    ) -> Result<()> {
+        self.set_extra(Extra::Anchor, shortcut, Box::new(on_press))
+    }
+
+    fn set_extra(
+        &self,
+        extra: Extra,
+        shortcut: Option<&str>,
+        on_press: Box<dyn Fn() + Send>,
+    ) -> Result<()> {
+        let hotkey = shortcut.map(parse).transpose()?;
+        lock(&self.extras)[extra as usize] = Some(on_press);
+        let (tx, rx) = mpsc::channel();
+        self.send(Command::SetExtra(extra, hotkey, tx))?;
+        rx.recv()
+            .map_err(|_| anyhow!("the shortcuts thread stopped"))?
+            .map_err(|e| anyhow!(e))
     }
 
     /// Replaces the dictation shortcut. On failure the old one stays.
@@ -226,6 +289,7 @@ fn manager_thread(
     hotkey: Hotkey,
     main_id: HotkeyId,
     on_input: Box<dyn Fn(DictationInput) + Send>,
+    extra_hooks: ExtraHooks,
 ) {
     info!("shortcuts thread started");
     let mut main = Registered {
@@ -235,6 +299,7 @@ fn manager_thread(
     let mut cancel = Hotkey::new(handy_keys::Modifiers::empty(), Key::Escape)
         .ok()
         .map(|hotkey| Registered { hotkey, id: None });
+    let mut extras: [Option<Registered>; 2] = [None, None];
     let mut cancel_wanted = false;
     let mut suspended = false;
 
@@ -250,6 +315,15 @@ fn manager_thread(
                 });
             } else if pressed && cancel.as_ref().is_some_and(|c| Some(event.id) == c.id) {
                 on_input(DictationInput::Cancel(InputSource::Keyboard));
+            } else if pressed {
+                let hit = extras
+                    .iter()
+                    .position(|e| e.as_ref().is_some_and(|n| Some(event.id) == n.id));
+                if let Some(i) = hit {
+                    if let Some(hook) = lock(&extra_hooks)[i].as_ref() {
+                        hook();
+                    }
+                }
             }
         }
 
@@ -295,6 +369,11 @@ fn manager_thread(
                 if let Some(c) = cancel.as_mut() {
                     set_registered(&manager, c, false, "cancel");
                 }
+                for e in Extra::ALL {
+                    if let Some(n) = extras[e as usize].as_mut() {
+                        set_registered(&manager, n, false, e.name());
+                    }
+                }
                 let _ = reply.send(());
             }
             Ok(Command::Resume) => {
@@ -304,7 +383,45 @@ fn manager_thread(
                     if let Some(c) = cancel.as_mut() {
                         set_registered(&manager, c, cancel_wanted, "cancel");
                     }
+                    for e in Extra::ALL {
+                        if let Some(n) = extras[e as usize].as_mut() {
+                            set_registered(&manager, n, true, e.name());
+                        }
+                    }
                 }
+            }
+            Ok(Command::SetExtra(extra, new, reply)) => {
+                let slot = &mut extras[extra as usize];
+                let what = extra.name();
+                let result = match new {
+                    _ if slot.as_ref().map(|n| n.hotkey) == new => Ok(()),
+                    None => {
+                        if let Some(mut old) = slot.take() {
+                            set_registered(&manager, &mut old, false, what);
+                        }
+                        Ok(())
+                    }
+                    // Applied on resume.
+                    Some(hotkey) if suspended => {
+                        *slot = Some(Registered { hotkey, id: None });
+                        Ok(())
+                    }
+                    // Register first so a refusal keeps the old one.
+                    Some(hotkey) => match manager.register(hotkey) {
+                        Ok(id) => {
+                            if let Some(mut old) = slot.take() {
+                                set_registered(&manager, &mut old, false, what);
+                            }
+                            *slot = Some(Registered {
+                                hotkey,
+                                id: Some(id),
+                            });
+                            Ok(())
+                        }
+                        Err(e) => Err(format!("Failed to register the {what} shortcut: {e}")),
+                    },
+                };
+                let _ = reply.send(result);
             }
             Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}

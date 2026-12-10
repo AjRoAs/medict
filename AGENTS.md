@@ -44,7 +44,7 @@ Run fmt, clippy and tests before committing. CI (`.github/workflows/native.yml`)
 - **Notices:** background failures are reported as `Notice` (code + level) via `CoreEvent`; the UI maps codes to translated text. Core sends codes, not display strings.
 - **Single instance:** a second launch forwards its CLI command (`--toggle-transcription`, `--cancel`, otherwise show settings) to the running instance and exits.
 
-CLI flags: `--toggle-transcription`, `--cancel`, `--start-hidden`, `--debug`, `--help`.
+CLI flags: `--toggle-transcription`, `--cancel`, `--start-hidden`, `--debug`, `--inspect-target` (diagnose the focused text field; runs locally, never forwarded), `--help`.
 
 ## i18n
 

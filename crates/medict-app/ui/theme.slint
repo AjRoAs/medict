@@ -1,0 +1,335 @@
+// The look shared by every window: colours plus the few controls whose
+// std-widgets versions cannot take the accent colour (the std Palette only
+// lets us pick light or dark, not the accent).
+
+export global Theme {
+    out property <color> ground: #F4F6F8;
+    out property <color> rail: #EEF1F4;
+    out property <color> surface: #FFFFFF;
+    out property <color> line: #E2E6EA;
+    out property <color> divider: #EEF1F4;
+    out property <color> control-border: #CDD4DB;
+    out property <color> text: #15191E;
+    out property <color> text-2: #3F4851;
+    out property <color> muted: #5B6570;
+    out property <color> accent: #0B6E78;
+    out property <color> accent-hover: #095F68;
+    out property <color> accent-pressed: #08545C;
+    out property <color> accent-soft: #E3F1F2;
+    out property <color> accent-disabled: #8DB8BD;
+    out property <color> ok: #1E7A46;
+    out property <color> ok-soft: #E7F4EC;
+    out property <color> ok-text: #1E6B3E;
+    out property <color> warn-soft: #FFF4E0;
+    out property <color> warn-text: #8A5200;
+    out property <color> danger: #B42318;
+    out property <color> danger-soft: #FDF1F0;
+    out property <color> danger-line: #F3C9C6;
+    out property <color> danger-text: #8C1D13;
+    out property <color> record: #D2332F;
+}
+
+/// A stroke icon drawn from SVG path data on a 24×24 grid.
+export component Icon inherits Path {
+    in property <brush> tint: Theme.text;
+    width: 18px;
+    height: 18px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.tint;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    fill: transparent;
+    accessible-role: none;
+}
+
+/// A push button. `primary` fills it with the accent, `danger` tints it red.
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-height: 36px;
+    min-width: label.preferred-width + 32px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.danger ? Theme.danger-line : Theme.control-border;
+    background: !root.enabled ? (root.primary ? Theme.accent-disabled : Theme.ground)
+        : root.primary ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : (ta.pressed ? #E9EDF1 : ta.has-hover ? Theme.ground : Theme.surface);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    label := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: root.primary ? 600 : 500;
+        color: !root.enabled && !root.primary ? Theme.muted : root.primary ? #FFFFFF : root.danger ? Theme.danger : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 10px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
+/// An on/off switch. `label` is read by screen readers.
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled();
+    function flip() {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.checked ? Theme.accent : #B9C2CB;
+    animate background { duration: 150ms; }
+    accessible-role: switch;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.flip();
+    }
+    Rectangle {
+        x: root.checked ? 22px : 2px;
+        y: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #FFFFFF;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000033;
+        animate x { duration: 150ms; easing: ease-out; }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.flip();
+                return accept;
+            }
+            return reject;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.flip();
+            }
+        }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 15px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
+/// A row of mutually exclusive options; the arrow keys move between them.
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current-index;
+    callback selected(int);
+    function pick(i: int) {
+        if i >= 0 && i < root.options.length && i != root.current-index {
+            root.current-index = i;
+            root.selected(i);
+        }
+    }
+    background: Theme.rail;
+    border-radius: 10px;
+    min-height: layout.preferred-height;
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.RightArrow {
+                root.pick(root.current-index + 1);
+                return accept;
+            }
+            if e.text == Key.LeftArrow {
+                root.pick(root.current-index - 1);
+                return accept;
+            }
+            return reject;
+        }
+        layout := HorizontalLayout {
+            padding: 4px;
+            spacing: 4px;
+            for o[i] in root.options: Rectangle {
+                horizontal-stretch: 1;
+                min-height: 36px;
+                min-width: t.min-width + 16px;
+                border-radius: 7px;
+                background: i == root.current-index ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+                drop-shadow-blur: i == root.current-index ? 2px : 0px;
+                drop-shadow-offset-y: 1px;
+                drop-shadow-color: #1018281A;
+                accessible-role: radio-button;
+                accessible-checked: i == root.current-index;
+                accessible-label: o;
+                accessible-action-default => {
+                    root.pick(i);
+                }
+                t := Text {
+                    width: parent.width - 16px;
+                    text: o;
+                    wrap: word-wrap;
+                    font-size: 13px;
+                    font-weight: i == root.current-index ? 600 : 500;
+                    color: i == root.current-index ? Theme.text : Theme.text-2;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.pick(i);
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        border-radius: 10px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
+/// A selectable card with a title and a description (one of a group).
+export component RadioCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> checked;
+    callback clicked();
+    min-height: layout.preferred-height;
+    // Same basis for every card, so a group splits the row evenly.
+    preferred-width: 100px;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    background: Theme.surface;
+    border-width: root.checked ? 1.5px : 1px;
+    border-color: root.checked ? Theme.accent : ta.has-hover ? #AEB8C2 : #D5DBE1;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.title;
+    accessible-description: root.description;
+    accessible-action-default => {
+        root.clicked();
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    layout := HorizontalLayout {
+        padding: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                border-width: root.checked ? 5px : 1.5px;
+                border-color: root.checked ? Theme.accent : #9AA4AE;
+            }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.description;
+                font-size: 13px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Rectangle {
+        border-radius: 10px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
+/// A small rounded label ("Active", "Streaming"...).
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.rail;
+    in property <color> ink: Theme.text-2;
+    height: 22px;
+    width: t.preferred-width + 16px;
+    border-radius: 11px;
+    background: root.tint;
+    t := Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: 600;
+        color: root.ink;
+    }
+}
+
+/// A white box with a hairline border.
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.divider;
+}

@@ -29,6 +29,12 @@ pub struct SettingsData {
     pub streaming_output: i32,
     pub paste_method: i32,
     pub button_map: BTreeMap<String, ButtonAction>,
+    pub recording_store: medict_core::RecordingStoreSettings,
+    /// Not shown by the window (the notepad edits its own); carried along.
+    pub playback: medict_core::PlaybackSettings,
+    pub notepad: medict_core::NotepadSettings,
+    /// Not shown by the window yet (settings file only); carried along.
+    pub anchor: medict_core::AnchorSettings,
 }
 
 impl SettingsData {
@@ -48,6 +54,10 @@ impl SettingsData {
             streaming_output: streaming_index(s.streaming_output),
             paste_method: paste_index(s.paste_method),
             button_map: s.button_map.clone(),
+            recording_store: s.recording_store.clone(),
+            playback: s.playback.clone(),
+            notepad: s.notepad.clone(),
+            anchor: s.anchor.clone(),
         }
     }
 
@@ -70,6 +80,10 @@ impl SettingsData {
         s.streaming_output = streaming_from_index(self.streaming_output);
         s.paste_method = paste_from_index(self.paste_method);
         s.button_map = self.button_map.clone();
+        s.recording_store = self.recording_store.clone();
+        s.playback = self.playback.clone();
+        s.notepad = self.notepad.clone();
+        s.anchor = self.anchor.clone();
     }
 }
 
@@ -201,28 +215,41 @@ pub fn button_names(map: &BTreeMap<String, ButtonAction>) -> Vec<String> {
     names
 }
 
-/// The choices of the action drop-down: the five fixed actions, one
+/// The fixed actions of the drop-down, in the order of the Slint
+/// `fixed-action-labels` (which ends with `None`'s label).
+const FIXED_ACTIONS: [ButtonAction; 13] = [
+    ButtonAction::ToggleRecording,
+    ButtonAction::HoldToRecord,
+    ButtonAction::StopAndPaste,
+    ButtonAction::Cancel,
+    ButtonAction::NextProfile,
+    ButtonAction::ToggleNotepad,
+    ButtonAction::PlayDictationAudio,
+    ButtonAction::StopPlayback,
+    ButtonAction::SeekBack,
+    ButtonAction::SeekForward,
+    ButtonAction::AnchorToFocused,
+    ButtonAction::ReleaseAnchor,
+    ButtonAction::ReviewLastDictation,
+];
+
+/// The choices of the action drop-down: the fixed actions, one
 /// `SetProfile` per profile, then `None` (the last entry).
 pub fn action_options(profile_ids: &[String]) -> Vec<ButtonAction> {
-    let mut v = vec![
-        ButtonAction::ToggleRecording,
-        ButtonAction::HoldToRecord,
-        ButtonAction::StopAndPaste,
-        ButtonAction::Cancel,
-        ButtonAction::NextProfile,
-    ];
+    let mut v = FIXED_ACTIONS.to_vec();
     v.extend(profile_ids.iter().cloned().map(ButtonAction::SetProfile));
     v.push(ButtonAction::None);
     v
 }
 
-/// The drop-down labels. `fixed` holds the translated labels of the five
-/// fixed actions and `None`, in that order.
+/// The drop-down labels. `fixed` holds the translated labels of the fixed
+/// actions and `None`, in that order.
 pub fn action_labels(fixed: &[String], prefix: &str, profile_names: &[String]) -> Vec<String> {
     let at = |i: usize| fixed.get(i).cloned().unwrap_or_default();
-    let mut v: Vec<String> = (0..5).map(at).collect();
+    let n = FIXED_ACTIONS.len();
+    let mut v: Vec<String> = (0..n).map(at).collect();
     v.extend(profile_names.iter().map(|n| format!("{prefix}: {n}")));
-    v.push(at(5));
+    v.push(at(n));
     v
 }
 
@@ -480,6 +507,23 @@ mod tests {
             use_device_microphone: true,
             button_map: map,
             paste_method: PasteMethod::Clipboard,
+            recording_store: medict_core::RecordingStoreSettings {
+                enabled: true,
+                retention_days: 7,
+                encrypt: false,
+                review_after_minutes: 5,
+            },
+            playback: medict_core::PlaybackSettings { seek_ms: 5000 },
+            notepad: medict_core::NotepadSettings {
+                shortcut: Some("ctrl+alt+n".into()),
+                always_on_top: false,
+                clear_after_send: medict_core::ClearAfterSend::Never,
+                profile: Some("cardio".into()),
+            },
+            anchor: medict_core::AnchorSettings {
+                shortcut: Some("ctrl+alt+a".into()),
+                allow_focus_hop: false,
+            },
         }
     }
 
@@ -564,21 +608,24 @@ mod tests {
     fn button_map_editor_conversions() {
         let profiles = vec!["general".to_string(), "cardio".to_string()];
         let options = action_options(&profiles);
-        assert_eq!(options.len(), 8);
-        assert_eq!(options[5], ButtonAction::SetProfile("general".into()));
-        assert_eq!(options[7], ButtonAction::None);
+        assert_eq!(options.len(), 16);
+        assert_eq!(options[13], ButtonAction::SetProfile("general".into()));
+        assert_eq!(options[15], ButtonAction::None);
 
-        let fixed: Vec<String> = ["tog", "hold", "stop", "cancel", "next", "none"]
-            .map(String::from)
-            .to_vec();
+        let fixed: Vec<String> = [
+            "tog", "hold", "stop", "cancel", "next", "pad", "play", "halt", "rew", "ff", "anchor",
+            "release", "review", "none",
+        ]
+        .map(String::from)
+        .to_vec();
         let labels = action_labels(
             &fixed,
             "Profile",
             &["General".to_string(), "Cardio".to_string()],
         );
         assert_eq!(labels.len(), options.len());
-        assert_eq!(labels[6], "Profile: Cardio");
-        assert_eq!(labels[7], "none");
+        assert_eq!(labels[14], "Profile: Cardio");
+        assert_eq!(labels[15], "none");
 
         let mut map = Settings::default().button_map;
         // Every default action is in the options and maps back to itself.
@@ -589,13 +636,13 @@ mod tests {
         assert_eq!(map, Settings::default().button_map);
 
         // Unmapped shows as None; a stale profile also shows as None.
-        assert_eq!(action_index(None, &options), 7);
+        assert_eq!(action_index(None, &options), 15);
         let stale = ButtonAction::SetProfile("deleted".into());
-        assert_eq!(action_index(Some(&stale), &options), 7);
+        assert_eq!(action_index(Some(&stale), &options), 15);
 
-        set_button_action(&mut map, "Play", &options, 6);
+        set_button_action(&mut map, "Play", &options, 14);
         assert_eq!(map["Play"], ButtonAction::SetProfile("cardio".into()));
-        set_button_action(&mut map, "Play", &options, 7);
+        set_button_action(&mut map, "Play", &options, 15);
         assert!(!map.contains_key("Play"));
         set_button_action(&mut map, "Record", &options, 3);
         assert_eq!(map["Record"], ButtonAction::Cancel);

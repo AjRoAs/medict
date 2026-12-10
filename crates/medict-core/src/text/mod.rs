@@ -15,6 +15,7 @@ pub use rules::{Command, LangRules, NumberWords, Unit};
 
 use crate::profiles::Profile;
 use cleanup::OutputLanguageEvidence;
+use std::ops::Range;
 
 /// A piece of text flowing through the pipeline.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -77,6 +78,113 @@ fn render(text: &str, profile: &Profile) -> String {
 /// Runs the whole pipeline over a complete text.
 pub fn process(text: &str, profile: &Profile) -> String {
     render(&numbered(text, profile, true), profile)
+}
+
+/// One stretch of the raw model text and the inserted text it became
+/// (byte ranges). Either side may be empty: a dropped filler maps to an
+/// empty inserted range, added punctuation to an empty raw one.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpanMap {
+    /// Byte range in the raw model text.
+    pub raw: Range<usize>,
+    /// Byte range in the inserted (processed) text.
+    pub inserted: Range<usize>,
+}
+
+/// [`process`] plus the raw -> inserted trace (spec §4.4). The text is
+/// exactly what [`process`] returns.
+pub fn process_traced(text: &str, profile: &Profile) -> (String, Vec<SpanMap>) {
+    let out = process(text, profile);
+    let spans = trace(text, &out);
+    (out, spans)
+}
+
+/// Raw -> inserted trace of two texts, in order, covering every word of
+/// both. Words equal after case and punctuation folding map one to one;
+/// each stretch between two such words (a number written out, a
+/// replacement, a removed filler) maps as one span.
+///
+/// shortcut: aligned after the fact (word LCS) instead of traced through
+/// each stage; a stage that reorders words would show up as one wide span.
+pub fn trace(raw: &str, inserted: &str) -> Vec<SpanMap> {
+    let a = words(raw);
+    let b = words(inserted);
+    let (n, m) = (a.len(), b.len());
+    // lcs[i][j]: longest common run of a[i..] and b[j..].
+    let mut lcs = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lcs[i][j] = if !a[i].1.is_empty() && a[i].1 == b[j].1 {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+    let mut spans = Vec::new();
+    let (mut i, mut j, mut gi, mut gj) = (0, 0, 0, 0);
+    let gap = |spans: &mut Vec<SpanMap>, gi: usize, i: usize, gj: usize, j: usize| {
+        if gi == i && gj == j {
+            return;
+        }
+        let at = |w: &[(Range<usize>, String)], from: usize, to: usize, len: usize| {
+            if from == to {
+                // Empty side: sits where the next word starts (or at the end).
+                let p = w.get(from).map_or(len, |x| x.0.start);
+                p..p
+            } else {
+                w[from].0.start..w[to - 1].0.end
+            }
+        };
+        spans.push(SpanMap {
+            raw: at(&a, gi, i, raw.len()),
+            inserted: at(&b, gj, j, inserted.len()),
+        });
+    };
+    while i < n && j < m {
+        if !a[i].1.is_empty() && a[i].1 == b[j].1 {
+            gap(&mut spans, gi, i, gj, j);
+            spans.push(SpanMap {
+                raw: a[i].0.clone(),
+                inserted: b[j].0.clone(),
+            });
+            i += 1;
+            j += 1;
+            (gi, gj) = (i, j);
+        } else if lcs[i + 1][j] >= lcs[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    gap(&mut spans, gi, n, gj, m);
+    spans
+}
+
+/// Whitespace-separated words with their byte ranges and a folded key
+/// (lowercase letters and digits only; empty for pure punctuation).
+fn words(text: &str) -> Vec<(Range<usize>, String)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
+        match (c.is_whitespace(), start) {
+            (false, None) => start = Some(i),
+            (true, Some(s)) => {
+                let key = text[s..i]
+                    .chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .flat_map(char::to_lowercase)
+                    .collect();
+                out.push((s..i, key));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Incremental version of [`process`] for streamed fragments (whole words;

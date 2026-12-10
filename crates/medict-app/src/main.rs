@@ -5,6 +5,7 @@
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
 mod jobs;
+mod notepad;
 mod overlay;
 mod overlay_native;
 mod permissions;
@@ -56,6 +57,12 @@ struct Cli {
     /// Verbose (trace) logging
     #[arg(long)]
     debug: bool,
+
+    /// Wait 3 seconds for you to click into a text field, then print what
+    /// medict can do with it (anchoring, focus hop, notepad) and exit.
+    /// Runs on its own, even while medict is running
+    #[arg(long)]
+    inspect_target: bool,
 }
 
 impl Cli {
@@ -88,6 +95,10 @@ fn main() {
     }
 
     let cli = Cli::parse();
+    // A one-off diagnostic: never forwarded to the running instance.
+    if cli.inspect_target {
+        std::process::exit(inspect_target(cli.debug));
+    }
 
     // A debug run with its own data dir must not talk to the real instance.
     let instance_name = if cfg!(debug_assertions) && std::env::var_os("MEDICT_DATA_DIR").is_some() {
@@ -178,6 +189,38 @@ fn init_logging(logs_dir: &Path, debug: bool) -> Option<flexi_logger::LoggerHand
     }
 }
 
+/// `--inspect-target`: waits for the user to focus a field, prints the
+/// diagnosis to stdout and the log. Returns the exit code.
+fn inspect_target(debug: bool) -> i32 {
+    #[cfg(windows)]
+    // SAFETY: attaching to the parent's console (a release build has none
+    // of its own) has no preconditions; failure just means no console.
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(
+            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        );
+    }
+    let _logger = Paths::for_app()
+        .ok()
+        .and_then(|p| init_logging(&p.logs_dir, debug));
+    for left in (1..=3).rev() {
+        println!("Click into the text field to inspect... {left}");
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    match medict_core::target::focus::FocusReader::new().diagnose() {
+        Ok(d) => {
+            println!("{d}");
+            info!("Target diagnosis:\n{d}");
+            0
+        }
+        Err(e) => {
+            println!("Could not inspect the focused field: {e}");
+            warn!("Target diagnosis failed: {e}");
+            1
+        }
+    }
+}
+
 static MAIN_THREAD: OnceLock<ThreadId> = OnceLock::new();
 
 /// The core's main-thread executor: the Slint event loop.
@@ -235,6 +278,7 @@ fn run(
     }
     let settings_window = SettingsWindow::new().context("creating the settings window")?;
     let wizard_window = WizardWindow::new().context("creating the wizard window")?;
+    let notepad_window = NotepadWindow::new().context("creating the notepad window")?;
     let overlay =
         overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
     let overlay = overlay::install(overlay);
@@ -264,6 +308,8 @@ fn run(
     let (monitor, device_events) = DeviceMonitor::start(profiles, Arc::clone(&diagnostic));
     let monitor = Arc::new(monitor);
     let wizard = wizard_ui::install(&wizard_window, Arc::downgrade(&core));
+    notepad::install(notepad_window, Arc::downgrade(&core));
+    core.on_notepad_shortcut(notepad::toggle);
     let settings = settings_ui::install(
         &settings_window,
         Arc::downgrade(&core),
@@ -299,6 +345,28 @@ fn run(
         let window = settings_window.as_weak();
         let settings = Arc::clone(&settings);
         tray.on_open_settings(move || show_settings(&window, &settings));
+    }
+    tray.on_open_notepad(notepad::toggle);
+    {
+        let core = Arc::downgrade(&core);
+        tray.on_anchor_field(move || {
+            let core = core.clone();
+            // The menu has the focus now: give the user time to click the field.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                if let Some(core) = core.upgrade() {
+                    core.anchor_focused();
+                }
+            });
+        });
+    }
+    {
+        let core = Arc::downgrade(&core);
+        tray.on_release_anchor(move || {
+            if let Some(core) = core.upgrade() {
+                core.input(DictationInput::ReleaseAnchor(InputSource::Tray));
+            }
+        });
     }
     let core_slot = Arc::new(Mutex::new(Some(Arc::clone(&core))));
     {
