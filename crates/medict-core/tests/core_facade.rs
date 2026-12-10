@@ -60,8 +60,12 @@ fn core_facade_round_trip() {
     assert_eq!(core.settings().active_profile, "cardio");
     assert_eq!(core.active_profile().id, "cardio");
     assert!(core.set_active_profile("missing").is_err());
+    // Deleting the active profile makes the fallback active, saved.
+    while rx.try_recv().is_ok() {}
     core.delete_profile("cardio").unwrap();
+    assert_eq!(core.settings().active_profile, "general");
     assert_eq!(core.active_profile().id, "general");
+    wait_for(&rx, |e| *e == CoreEvent::SettingsChanged);
     assert!(
         core.delete_profile("general").is_err(),
         "the last profile stays"
@@ -80,6 +84,23 @@ fn core_facade_round_trip() {
     assert!(!core.models().is_empty());
     assert_eq!(core.loaded_model(), None);
     assert!(core.select_model("no-such-model").is_err());
+    // A model change through update_settings gets select_model's checks:
+    // a model that isn't downloaded is refused and nothing changes.
+    let not_downloaded = core
+        .models()
+        .into_iter()
+        .find(|m| !m.is_downloaded)
+        .expect("a catalog model")
+        .id;
+    let before = core.settings();
+    let err = core
+        .update_settings(|s| {
+            s.model = Some(not_downloaded.clone());
+            s.language = "en".into();
+        })
+        .unwrap_err();
+    assert!(err.to_string().contains("not downloaded"), "{err}");
+    assert_eq!(core.settings(), before, "settings unchanged on failure");
 
     // A dictation without a model: a notice, back to idle, no panic.
     core.input(DictationInput::Toggle(InputSource::Cli));

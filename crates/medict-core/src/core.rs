@@ -14,7 +14,7 @@ use crate::profiles::{Profile, ProfileStore};
 use crate::settings::{Settings, SettingsStore};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
-    report_compute_devices, transcribe_gpu_disabled_for_host, TranscriptionManager,
+    report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
 };
 use crate::DictationInput;
 use anyhow::{anyhow, bail, Context, Result};
@@ -273,6 +273,7 @@ impl Core {
     }
 
     /// An input from any source (keyboard, dictation device, tray, CLI).
+    /// Never blocks: safe to call from the UI event loop.
     pub fn input(&self, input: DictationInput) {
         self.dictation.input(input);
     }
@@ -288,9 +289,30 @@ impl Core {
     }
 
     /// Changes, clamps and saves the settings (emits `SettingsChanged`).
+    /// A change of `model` goes through the same checks as
+    /// [`select_model`](Self::select_model) and loads the new model; if
+    /// they fail, nothing is changed and the error is returned.
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<()> {
         let before = self.settings.get();
-        let after = self.settings.update(f)?;
+        let mut next = before.clone();
+        f(&mut next);
+        let load = if next.model != before.model {
+            match next.model.clone() {
+                Some(id) => Some((self.prepare_model_load(&id)?, id)),
+                None => {
+                    // No model selected: stop transcribing with the old one.
+                    self.tm.ensure_model_unlocked().map_err(|e| anyhow!(e))?;
+                    self.tm.request_unload();
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let after = self.settings.update(|s| *s = next)?;
+        if let Some((guard, id)) = load {
+            self.spawn_model_load(guard, id, before.model.clone());
+        }
         if before.microphone != after.microphone {
             if let Err(e) = self.rm.update_selected_device() {
                 warn!("Could not switch to the selected microphone: {e:#}");
@@ -314,9 +336,14 @@ impl Core {
     }
 
     /// Deletes a profile; the last one can't be deleted. Deleting the active
-    /// profile makes the first remaining one active.
+    /// profile makes the first remaining one active (emits `SettingsChanged`).
     pub fn delete_profile(&self, id: &str) -> Result<()> {
-        self.profiles.delete(id)
+        self.profiles.delete(id)?;
+        if self.settings.get().active_profile == id {
+            let fallback = dictation::active_profile(&self.settings.get(), &self.profiles);
+            self.settings.update(|s| s.active_profile = fallback.id)?;
+        }
+        Ok(())
     }
 
     /// Makes `id` the active profile.
@@ -367,8 +394,18 @@ impl Core {
     /// Selects a downloaded model and loads it in the background. A failed
     /// load raises `ModelLoadFailed` and restores the previous selection.
     pub fn select_model(&self, id: &str) -> Result<()> {
-        let tm = self.tm.clone();
-        tm.ensure_model_unlocked().map_err(|e| anyhow!(e))?;
+        let guard = self.prepare_model_load(id)?;
+        let previous = self.settings.get().model;
+        self.settings.update(|s| s.model = Some(id.to_string()))?;
+        self.spawn_model_load(guard, id.to_string(), previous);
+        Ok(())
+    }
+
+    /// The checks before selecting `id`: it exists, is downloaded, no job
+    /// holds the model and no load is running. The guard claims the loading
+    /// slot, so overlapping selections are refused.
+    fn prepare_model_load(&self, id: &str) -> Result<LoadingGuard> {
+        self.tm.ensure_model_unlocked().map_err(|e| anyhow!(e))?;
         let info = self
             .models
             .get_model_info(id)
@@ -376,14 +413,16 @@ impl Core {
         if !info.is_downloaded {
             bail!("model not downloaded: {id}");
         }
-        // Claim the loading slot now so overlapping selections are refused.
-        let guard = tm
+        self.tm
             .try_start_loading()
-            .ok_or_else(|| anyhow!("a model load is already in progress"))?;
-        let previous = self.settings.get().model;
-        self.settings.update(|s| s.model = Some(id.to_string()))?;
+            .ok_or_else(|| anyhow!("a model load is already in progress"))
+    }
+
+    /// Loads the selected model in the background; on failure the load
+    /// raises `ModelLoadFailed` and `previous` is selected again.
+    fn spawn_model_load(&self, guard: LoadingGuard, id: String, previous: Option<String>) {
+        let tm = self.tm.clone();
         let settings = self.settings.clone();
-        let id = id.to_string();
         std::thread::spawn(move || {
             let _guard = guard;
             if let Err(e) = tm.load_model(&id) {
@@ -393,7 +432,6 @@ impl Core {
                 }
             }
         });
-        Ok(())
     }
 
     pub fn audio_devices(&self) -> Vec<AudioDevice> {

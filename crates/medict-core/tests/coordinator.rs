@@ -21,6 +21,7 @@ struct Fake {
     start_error: Mutex<Option<DictationError>>,
     stop_error: Mutex<Option<DictationError>>,
     panic_in_stop: AtomicBool,
+    slow_cancel_ms: AtomicUsize,
     paste_fails: AtomicBool,
     silent: AtomicBool,
     /// While set, `stop` blocks until it is cleared (a busy pipeline).
@@ -58,6 +59,10 @@ impl Pipeline for Fake {
     }
 
     fn cancel(&self) {
+        // Stopping a real recorder can take a while.
+        std::thread::sleep(Duration::from_millis(
+            self.slow_cancel_ms.load(Ordering::SeqCst) as u64,
+        ));
         self.cancelled.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -506,9 +511,14 @@ fn progressive_final_that_does_not_extend_committed_pastes_nothing_more() {
     rig.input(DictationInput::Toggle(InputSource::Keyboard));
     rig.events_until_done();
 
-    // Only what was fed (the committed words) comes out, once.
+    // Only what was fed (the committed words) comes out, once; the final
+    // text is not lost: it goes to the clipboard, processed, unpasted.
     let pastes = rig.fake.pasted.lock().unwrap().concat();
     assert_eq!(pastes, rig.processed(first));
+    assert_eq!(
+        *rig.fake.clipboard.lock().unwrap(),
+        [rig.processed("otra cosa distinta")]
+    );
 }
 
 #[test]
@@ -540,4 +550,23 @@ fn a_panicking_pipeline_does_not_wedge_the_dictation() {
     rig.input(DictationInput::Toggle(InputSource::Keyboard));
     let events = rig.events_until_done();
     assert_eq!(pasted(&events), [rig.processed(RAW)]);
+}
+
+/// `input` is called from the UI event loop: a cancel must return at once
+/// even when stopping the recorder is slow.
+#[test]
+fn cancel_does_not_block_the_caller() {
+    let rig = Rig::with(|f| f.slow_cancel_ms.store(500, Ordering::SeqCst));
+    rig.input(DictationInput::Toggle(InputSource::Keyboard));
+    let t0 = Instant::now();
+    rig.dictation
+        .input(DictationInput::Cancel(InputSource::Keyboard));
+    assert!(
+        t0.elapsed() < Duration::from_millis(100),
+        "{:?}",
+        t0.elapsed()
+    );
+    let events = rig.events_until(|e| matches!(e, CoreEvent::State(Idle)));
+    assert_eq!(states(&events), [Recording, Idle]);
+    assert!(rig.fake.cancelled.load(Ordering::SeqCst) >= 1);
 }

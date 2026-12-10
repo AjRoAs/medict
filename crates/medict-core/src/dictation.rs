@@ -177,7 +177,8 @@ impl Dictation {
         Dictation { inner }
     }
 
-    /// One input from any source.
+    /// One input from any source. Never blocks: the pipeline work runs on
+    /// other threads.
     pub fn input(&self, input: DictationInput) {
         let inner = &self.inner;
         let Some(coordinator) = inner.coordinator.get() else {
@@ -195,13 +196,27 @@ impl Dictation {
             DictationInput::Toggle(source) => coordinator.input(source, true, Mode::Toggle),
             DictationInput::Cancel(source) => {
                 debug!("Cancel from {source:?}");
+                // Synchronous: from here on nothing of this dictation pastes.
                 let was_recording = inner.recording.swap(false, Ordering::AcqRel);
                 inner.generation.fetch_add(1, Ordering::AcqRel);
                 if let Some(live) = lock(&inner.live).take() {
                     live.abort();
                 }
-                inner.pipeline.cancel();
-                coordinator.notify_cancel(was_recording);
+                // Stopping the recorder and the engine can take a while (mic
+                // teardown), so it runs off the caller's thread; the
+                // coordinator hears of the cancel once it is done.
+                let pipeline = Arc::clone(&inner.pipeline);
+                let coordinator = coordinator.clone();
+                let spawned = thread::Builder::new()
+                    .name("dictation-cancel".into())
+                    .spawn(move || {
+                        pipeline.cancel();
+                        coordinator.notify_cancel(was_recording);
+                    });
+                if let Err(e) = spawned {
+                    error!("Failed to start the cancel thread: {e}");
+                    cancel_inline(inner, was_recording);
+                }
             }
         }
     }
@@ -216,6 +231,14 @@ impl Dictation {
     /// coordinator thread.
     pub fn shutdown(&self) {
         self.input(DictationInput::Cancel(InputSource::Cli));
+    }
+}
+
+/// Without a cancel thread, cancel on the caller's thread after all.
+fn cancel_inline(inner: &Inner, was_recording: bool) {
+    inner.pipeline.cancel();
+    if let Some(c) = inner.coordinator() {
+        c.notify_cancel(was_recording);
     }
 }
 
@@ -349,6 +372,8 @@ impl Inner {
             return;
         }
         self.emit_state(DictationState::Pasting);
+        // A cancel landing between this check and the paste can't stop it:
+        // an unavoidable, tiny race window.
         if !self.is_current(generation) {
             return;
         }
@@ -374,11 +399,15 @@ impl Inner {
             self.nothing_came_out();
             return;
         }
-        if !report.diverted.trim().is_empty() {
-            if let Err(e) = self
-                .pipeline
-                .copy_to_clipboard(report.diverted.trim_start())
-            {
+        // The final text didn't extend what was pasted: the whole processed
+        // final text goes to the clipboard (never pasted, so no duplicate).
+        // Otherwise what couldn't be pasted does.
+        let for_clipboard = match &report.unmatched_final {
+            Some(text) => text.as_str(),
+            None => report.diverted.trim_start(),
+        };
+        if !for_clipboard.trim().is_empty() {
+            if let Err(e) = self.pipeline.copy_to_clipboard(for_clipboard) {
                 error!("Could not put the rest of the dictation on the clipboard: {e:#}");
             }
         }
@@ -471,6 +500,9 @@ struct PasteReport {
     diverted: String,
     focus_changed: bool,
     paste_error: Option<String>,
+    /// The processed final text, when it did not extend the committed text
+    /// already fed (it goes to the clipboard only).
+    unmatched_final: Option<String>,
 }
 
 struct LiveState {
@@ -494,6 +526,8 @@ impl LiveState {
 
 /// Progressive output of one dictation.
 struct Progressive {
+    /// The profile the dictation started with.
+    profile: Profile,
     state: Mutex<LiveState>,
     worker: Mutex<Option<JoinHandle<PasteReport>>>,
 }
@@ -512,7 +546,9 @@ impl Progressive {
             .spawn(move || {
                 let mut report = PasteReport::default();
                 for text in rx {
-                    // A cancelled dictation pastes nothing more.
+                    // A cancelled dictation pastes nothing more. (A cancel
+                    // landing during the paste below can't stop that one:
+                    // an unavoidable, tiny race window.)
                     if current.load(Ordering::Acquire) != generation {
                         continue;
                     }
@@ -548,6 +584,7 @@ impl Progressive {
             }
         };
         Arc::new(Progressive {
+            profile: profile.clone(),
             state: Mutex::new(LiveState {
                 fed: String::new(),
                 processor: StreamProcessor::new(profile),
@@ -583,6 +620,7 @@ impl Progressive {
     /// End of the dictation: feeds what the final text has beyond the fed
     /// committed text, flushes, and waits for the paste thread.
     fn finish(&self, raw: &str) -> PasteReport {
+        let mut unmatched_final = None;
         {
             let mut state = lock(&self.state);
             let extra = match raw.strip_prefix(state.fed.as_str()) {
@@ -590,8 +628,9 @@ impl Progressive {
                 None => {
                     info!(
                         "The final text does not extend the committed live text; \
-                         pasting nothing beyond it"
+                         pasting nothing beyond it; it goes to the clipboard"
                     );
+                    unmatched_final = Some(text::process(raw, &self.profile));
                     String::new()
                 }
             };
@@ -601,14 +640,16 @@ impl Progressive {
             state.jobs = None;
         }
         let worker = lock(&self.worker).take();
-        match worker.map(JoinHandle::join) {
+        let mut report = match worker.map(JoinHandle::join) {
             Some(Ok(report)) => report,
             Some(Err(_)) => PasteReport {
                 paste_error: Some("the paste thread panicked".into()),
                 ..PasteReport::default()
             },
             None => PasteReport::default(),
-        }
+        };
+        report.unmatched_final = unmatched_final.filter(|t| !t.trim().is_empty());
+        report
     }
 
     /// Stops feeding; the paste thread ends once its queue is drained (a
