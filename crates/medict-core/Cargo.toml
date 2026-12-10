@@ -35,6 +35,10 @@ hound = "3.5.1"
 earshot = "1.2.2"
 rustfft = "6.4.0"
 handy-recorder = "0.1.2"
+enigo = "0.6.1"
+# Clipboard access (what tauri-plugin-clipboard-manager wraps). Default features
+# keep image support, so an image on the clipboard survives a paste.
+arboard = { version = "3.6.1", features = ["wayland-data-control"] }
 # CPU-only baseline (what `--no-default-features` builds).
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["serde"] }
 
@@ -54,13 +58,25 @@ transcribe-cpp = { version = "0.6.0", default-features = false, features = ["met
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61.3", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
   "Win32_Media_Audio_Endpoints",
+  "Win32_Security",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
   "Win32_System_Threading",
   "Win32_System_Variant",
+  "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Reliable paste (lazy NSPasteboard promises) and the frontmost-app PID.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

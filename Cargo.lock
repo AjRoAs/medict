@@ -3504,9 +3504,11 @@ name = "medict-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "crossbeam-channel",
  "directories",
  "earshot",
+ "enigo",
  "futures-util",
  "handy-recorder",
  "hf-hub",
@@ -3514,6 +3516,9 @@ dependencies = [
  "libc",
  "log",
  "natural",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "once_cell",
  "regex",
  "reqwest 0.12.28",

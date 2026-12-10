@@ -7,6 +7,7 @@ pub mod events;
 pub mod host;
 pub mod memory;
 pub mod models;
+pub mod output;
 pub mod profiles;
 pub mod settings;
 pub mod text;
