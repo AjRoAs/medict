@@ -1,88 +1,226 @@
-import { ComboBox, SpinBox } from "std-widgets.slint";
+import { SpinBox } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
-import { PageTitle, SectionTitle, SettingRow, Separator, Hint } from "widgets.slint";
+import { PageHeader, SectionTitle, Hint, Card, Divider } from "widgets.slint";
+import { Theme, Btn, RadioCard, Icon } from "../theme.slint";
+import { AboutCard } from "about.slint";
 
-export component AdvancedPage inherits VerticalLayout {
-    spacing: 4px;
-    PageTitle {
-        text: @tr("Advanced");
+/// One labelled number field of the chunking grid.
+component NumberField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> range;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <int> step: 1;
+    in-out property <int> value;
+    callback edited(int);
+    horizontal-stretch: 1;
+    preferred-width: 100px;
+    spacing: 6px;
+    Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: 500;
+        color: Theme.text;
+        wrap: word-wrap;
     }
-
-    SectionTitle {
-        text: @tr("Chunking of long dictations");
+    SpinBox {
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step-size: root.step;
+        value <=> root.value;
+        edited(v) => {
+            root.edited(v);
+        }
     }
     Hint {
-        text: @tr("Long audio is cut into pieces before transcription. Changing these values can reduce accuracy; the defaults suit most voices.");
+        font-size: 12px;
+        text: root.range;
     }
-    SettingRow {
-        label: @tr("Target length (seconds)");
-        SpinBox {
-            minimum: SettingsState.target-min;
-            maximum: SettingsState.target-max;
-            value <=> SettingsState.chunk-target;
-            edited => {
-                SettingsState.set-chunk-target(self.value);
-            }
+}
+
+export component AdvancedPage inherits VerticalLayout {
+    in property <string> version;
+    spacing: 24px;
+    PageHeader {
+        title: @tr("Advanced");
+        subtitle: @tr("Fine adjustments. The defaults suit almost everyone.");
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Text output");
         }
-    }
-    SettingRow {
-        label: @tr("Minimum length (seconds)");
-        SpinBox {
-            minimum: SettingsState.min-min;
-            maximum: SettingsState.min-max;
-            value <=> SettingsState.chunk-min;
-            edited => {
-                SettingsState.set-chunk-min(self.value);
-            }
-        }
-    }
-    SettingRow {
-        label: @tr("Maximum length (seconds)");
-        SpinBox {
-            minimum: SettingsState.max-min;
-            maximum: SettingsState.max-max;
-            value <=> SettingsState.chunk-max;
-            edited => {
-                SettingsState.set-chunk-max(self.value);
-            }
-        }
-    }
-    SettingRow {
-        label: @tr("Minimum pause to cut (ms)");
-        SpinBox {
-            minimum: SettingsState.pause-min;
-            maximum: SettingsState.pause-max;
-            step-size: 10;
-            value <=> SettingsState.chunk-pause;
-            edited => {
-                SettingsState.set-chunk-pause(self.value);
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 18px;
+                VerticalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: @tr("Streaming output");
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Hint {
+                            text: @tr("For streaming models: preview the text first, or type it as it is recognised.");
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        RadioCard {
+                            title: @tr("Preview, then paste");
+                            description: @tr("The text shows in the pill and is pasted when you finish.");
+                            checked: SettingsState.streaming-output == 0;
+                            clicked => {
+                                SettingsState.streaming-output = 0;
+                                SettingsState.set-streaming-output(0);
+                            }
+                        }
+                        RadioCard {
+                            title: @tr("Progressive (type as you speak)");
+                            description: @tr("The text is typed into the application while you talk.");
+                            checked: SettingsState.streaming-output == 1;
+                            clicked => {
+                                SettingsState.streaming-output = 1;
+                                SettingsState.set-streaming-output(1);
+                            }
+                        }
+                    }
+                }
+                Divider { }
+                VerticalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: @tr("Paste method");
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Hint {
+                            text: @tr("Use the clipboard if a program ignores the simulated keys.");
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        RadioCard {
+                            title: @tr("Clipboard");
+                            description: @tr("Pastes through the clipboard and restores it afterwards.");
+                            checked: SettingsState.paste-method == 0;
+                            clicked => {
+                                SettingsState.paste-method = 0;
+                                SettingsState.set-paste-method(0);
+                            }
+                        }
+                        RadioCard {
+                            title: @tr("Reliable (simulated keys)");
+                            description: @tr("Works in most programs.");
+                            checked: SettingsState.paste-method == 1;
+                            clicked => {
+                                SettingsState.paste-method = 1;
+                                SettingsState.set-paste-method(1);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
-    Separator { }
-    SettingRow {
-        label: @tr("Streaming output");
-        hint: @tr("For streaming models: preview the text first, or type it as it is recognised.");
-        ComboBox {
-            min-width: 240px;
-            model: [@tr("Preview, then paste"), @tr("Progressive (type as you speak)")];
-            current-index <=> SettingsState.streaming-output;
-            selected => {
-                SettingsState.set-streaming-output(self.current-index);
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Chunking of long dictations");
+        }
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 16px;
+                Rectangle {
+                    background: #FFF8EB;
+                    border-radius: 8px;
+                    min-height: warn.preferred-height;
+                    warn := HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: start;
+                            Icon {
+                                width: 16px;
+                                height: 16px;
+                                tint: Theme.warn-text;
+                                stroke-width: 2px;
+                                commands: "M12 3l9.5 17h-19z M12 10v4 M12 17v0.5";
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: @tr("Long audio is cut into pieces before transcription. Changing these values can reduce accuracy; the defaults suit most voices.");
+                            font-size: 13px;
+                            color: #6B4300;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    NumberField {
+                        label: @tr("Target length (seconds)");
+                        range: SettingsState.target-min + "–" + SettingsState.target-max;
+                        minimum: SettingsState.target-min;
+                        maximum: SettingsState.target-max;
+                        value <=> SettingsState.chunk-target;
+                        edited(v) => {
+                            SettingsState.set-chunk-target(v);
+                        }
+                    }
+                    NumberField {
+                        label: @tr("Minimum length (seconds)");
+                        range: SettingsState.min-min + "–" + SettingsState.min-max;
+                        minimum: SettingsState.min-min;
+                        maximum: SettingsState.min-max;
+                        value <=> SettingsState.chunk-min;
+                        edited(v) => {
+                            SettingsState.set-chunk-min(v);
+                        }
+                    }
+                    NumberField {
+                        label: @tr("Maximum length (seconds)");
+                        range: SettingsState.max-min + "–" + SettingsState.max-max;
+                        minimum: SettingsState.max-min;
+                        maximum: SettingsState.max-max;
+                        value <=> SettingsState.chunk-max;
+                        edited(v) => {
+                            SettingsState.set-chunk-max(v);
+                        }
+                    }
+                    NumberField {
+                        label: @tr("Minimum pause to cut (ms)");
+                        range: SettingsState.pause-min + "–" + SettingsState.pause-max;
+                        minimum: SettingsState.pause-min;
+                        maximum: SettingsState.pause-max;
+                        step: 10;
+                        value <=> SettingsState.chunk-pause;
+                        edited(v) => {
+                            SettingsState.set-chunk-pause(v);
+                        }
+                    }
+                }
             }
         }
     }
-    SettingRow {
-        label: @tr("Paste method");
-        hint: @tr("Use the clipboard if a program ignores the simulated keys.");
-        ComboBox {
-            min-width: 240px;
-            model: [@tr("Clipboard"), @tr("Reliable (simulated keys)")];
-            current-index <=> SettingsState.paste-method;
-            selected => {
-                SettingsState.set-paste-method(self.current-index);
-            }
-        }
+
+    AboutCard {
+        version: root.version;
     }
 }

@@ -1,212 +1,379 @@
-import { Button, ComboBox, Switch, LineEdit, CheckBox, Palette } from "std-widgets.slint";
+import { ComboBox, LineEdit, CheckBox } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
-import { PageTitle, SectionTitle, SettingRow, Separator, Hint } from "widgets.slint";
+import { PageHeader, Hint, Card, Divider } from "widgets.slint";
+import { Theme, Btn, Toggle, Segmented, Badge, Icon } from "../theme.slint";
 
-component ProfileList inherits VerticalLayout {
-    spacing: 4px;
-    for p in SettingsState.profiles: Rectangle {
-        height: 40px;
-        border-radius: 6px;
-        background: p.id == SettingsState.editing-id ? Palette.accent-background.with-alpha(0.18) : Palette.alternate-background;
-        TouchArea {
-            clicked => {
-                SettingsState.edit-profile(p.id);
-            }
-        }
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 8px;
-            spacing: 8px;
-            Text {
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-                text: p.name;
-                color: Palette.foreground;
-                overflow: elide;
-            }
-            if p.active: Text {
-                vertical-alignment: center;
-                text: @tr("Active");
-                color: #2e7d32;
-                font-weight: 600;
-            }
-            if !p.active: Button {
-                text: @tr("Make active");
-                clicked => {
-                    SettingsState.activate-profile(p.id);
-                }
-            }
+/// A square icon-only button (remove a word, delete a replacement).
+component IconButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.rail : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Icon {
+        width: 16px;
+        height: 16px;
+        tint: Theme.muted;
+        commands: root.icon;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
         }
     }
 }
 
-export component TextPage inherits VerticalLayout {
+component ProfileList inherits VerticalLayout {
     spacing: 6px;
-    PageTitle {
-        text: @tr("Text and profiles");
+    for p in SettingsState.profiles: Rectangle {
+        min-height: 48px;
+        border-radius: 10px;
+        background: p.id == SettingsState.editing-id ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+        border-width: p.id == SettingsState.editing-id ? 1.5px : 0px;
+        border-color: Theme.accent;
+        accessible-role: list-item;
+        accessible-label: p.name;
+        accessible-action-default => {
+            SettingsState.edit-profile(p.id);
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                SettingsState.edit-profile(p.id);
+            }
+        }
+        VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: p.name;
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            if p.active: Text {
+                text: @tr("Active");
+                font-size: 12px;
+                color: Theme.accent;
+                font-weight: 500;
+            }
+        }
     }
-    Hint {
-        text: @tr("A profile sets the language, punctuation, vocabulary and replacements applied to each dictation.");
+    Btn {
+        text: "+ " + @tr("New profile");
+        clicked => {
+            SettingsState.new-profile();
+        }
     }
-    ProfileList { }
+}
+
+/// A titled block inside the editor card.
+component EditorSection inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-top: 18px;
+    padding-bottom: 18px;
+    spacing: 10px;
+    VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        if root.hint != "": Hint {
+            text: root.hint;
+        }
+    }
+    @children
+}
+
+export component TextPage inherits VerticalLayout {
+    spacing: 20px;
+    PageHeader {
+        title: @tr("Text and profiles");
+        subtitle: @tr("A profile sets the language, punctuation, vocabulary and replacements applied to each dictation.");
+    }
+
     HorizontalLayout {
-        alignment: start;
-        spacing: 8px;
-        Button {
-            text: @tr("New profile");
-            clicked => {
-                SettingsState.new-profile();
-            }
+        spacing: 20px;
+        alignment: stretch;
+        VerticalLayout {
+            width: 200px;
+            alignment: start;
+            ProfileList { }
         }
-    }
 
-    Separator { }
-    SectionTitle {
-        text: @tr("Edit profile");
-    }
+        Card {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                // Name, and "make active" when this is not the active profile.
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 18px;
+                    padding-bottom: 18px;
+                    spacing: 10px;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: SettingsState.edit-name == "" ? @tr("Edit profile") : SettingsState.edit-name;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    for p in SettingsState.profiles: HorizontalLayout {
+                        visible: p.id == SettingsState.editing-id;
+                        width: self.visible ? self.preferred-width : 0px;
+                        if p.active: VerticalLayout {
+                            alignment: center;
+                            Badge {
+                                text: @tr("Active");
+                                tint: Theme.accent-soft;
+                                ink: Theme.accent-pressed;
+                            }
+                        }
+                        if !p.active: Btn {
+                            text: @tr("Make active");
+                            clicked => {
+                                SettingsState.activate-profile(p.id);
+                            }
+                        }
+                    }
+                }
+                Divider { }
 
-    SettingRow {
-        label: @tr("Name");
-        LineEdit {
-            min-width: 220px;
-            text <=> SettingsState.edit-name;
-        }
-    }
-    SettingRow {
-        label: @tr("Profile language");
-        ComboBox {
-            min-width: 220px;
-            model: [@tr("Automatic"), "Español", "English"];
-            current-index <=> SettingsState.edit-language;
-        }
-    }
-    SettingRow {
-        label: @tr("Punctuation");
-        ComboBox {
-            min-width: 220px;
-            model: [@tr("Automatic"), @tr("Dictated"), @tr("Hybrid")];
-            current-index <=> SettingsState.edit-punctuation;
-        }
-    }
-    SettingRow {
-        label: @tr("Numbers as digits");
-        Switch {
-            checked <=> SettingsState.edit-numbers;
-        }
-    }
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 18px;
+                    padding-bottom: 18px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 6px;
+                        Text {
+                            text: @tr("Name");
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        LineEdit {
+                            text <=> SettingsState.edit-name;
+                            accessible-label: @tr("Name");
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 6px;
+                        Text {
+                            text: @tr("Profile language");
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        ComboBox {
+                            model: [@tr("Automatic"), "Español", "English"];
+                            current-index <=> SettingsState.edit-language;
+                        }
+                    }
+                }
+                Divider { }
 
-    SectionTitle {
-        text: @tr("Vocabulary");
-    }
-    Hint {
-        text: @tr("Words and names the model should spell correctly.");
-    }
-    for word[i] in SettingsState.vocabulary: HorizontalLayout {
-        spacing: 8px;
-        LineEdit {
-            horizontal-stretch: 1;
-            text: word;
-            edited(t) => {
-                SettingsState.edit-vocabulary(i, t);
-            }
-        }
-        Button {
-            text: "x";
-            clicked => {
-                SettingsState.remove-vocabulary(i);
-            }
-        }
-    }
-    HorizontalLayout {
-        alignment: start;
-        Button {
-            text: @tr("Add word");
-            clicked => {
-                SettingsState.add-vocabulary();
-            }
-        }
-    }
+                EditorSection {
+                    title: @tr("Punctuation");
+                    Segmented {
+                        options: [@tr("Automatic"), @tr("Dictated"), @tr("Hybrid")];
+                        current-index <=> SettingsState.edit-punctuation;
+                    }
+                    Hint {
+                        text: SettingsState.edit-punctuation == 0 ? @tr("The model adds punctuation on its own.")
+                            : SettingsState.edit-punctuation == 1 ? @tr("Only the marks you dictate are written: \"comma\", \"new paragraph\".")
+                            : @tr("The model punctuates and also keeps the marks you dictate.");
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: @tr("Numbers as digits");
+                            font-size: 14px;
+                            color: Theme.text;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Toggle {
+                                label: @tr("Numbers as digits");
+                                checked <=> SettingsState.edit-numbers;
+                            }
+                        }
+                    }
+                }
+                Divider { }
 
-    SectionTitle {
-        text: @tr("Replacements");
-    }
-    Hint {
-        text: @tr("Text that is swapped after transcription.");
-    }
-    if SettingsState.replacements.length > 0: HorizontalLayout {
-        spacing: 8px;
-        Hint {
-            horizontal-stretch: 1;
-            text: @tr("From");
-        }
-        Hint {
-            horizontal-stretch: 1;
-            text: @tr("To");
-        }
-        Hint {
-            width: 110px;
-            text: @tr("Match case");
-        }
-        Rectangle {
-            width: 40px;
-        }
-    }
-    for r[i] in SettingsState.replacements: HorizontalLayout {
-        spacing: 8px;
-        from-edit := LineEdit {
-            horizontal-stretch: 1;
-            text: r.from;
-            edited(t) => {
-                SettingsState.edit-replacement(i, t, to-edit.text, case-box.checked);
-            }
-        }
-        to-edit := LineEdit {
-            horizontal-stretch: 1;
-            text: r.to;
-            edited(t) => {
-                SettingsState.edit-replacement(i, from-edit.text, t, case-box.checked);
-            }
-        }
-        case-box := CheckBox {
-            width: 110px;
-            checked: r.case-sensitive;
-            toggled => {
-                SettingsState.edit-replacement(i, from-edit.text, to-edit.text, self.checked);
-            }
-        }
-        Button {
-            width: 40px;
-            text: "x";
-            clicked => {
-                SettingsState.remove-replacement(i);
-            }
-        }
-    }
-    HorizontalLayout {
-        alignment: start;
-        Button {
-            text: @tr("Add replacement");
-            clicked => {
-                SettingsState.add-replacement();
-            }
-        }
-    }
+                EditorSection {
+                    title: @tr("Vocabulary");
+                    hint: @tr("Words and names the model should spell correctly.");
+                    for word[i] in SettingsState.vocabulary: HorizontalLayout {
+                        spacing: 8px;
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text: word;
+                            accessible-label: @tr("Vocabulary");
+                            edited(t) => {
+                                SettingsState.edit-vocabulary(i, t);
+                            }
+                        }
+                        IconButton {
+                            label: @tr("Remove word");
+                            icon: "M6 6l12 12 M18 6l-12 12";
+                            clicked => {
+                                SettingsState.remove-vocabulary(i);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: @tr("Add word");
+                            clicked => {
+                                SettingsState.add-vocabulary();
+                            }
+                        }
+                    }
+                }
+                Divider { }
 
-    Separator { }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: @tr("Delete profile");
-            clicked => {
-                SettingsState.delete-profile();
-            }
-        }
-        Button {
-            text: @tr("Save profile");
-            primary: true;
-            clicked => {
-                SettingsState.save-profile();
+                EditorSection {
+                    title: @tr("Replacements");
+                    hint: @tr("Text that is swapped after transcription.");
+                    if SettingsState.replacements.length > 0: HorizontalLayout {
+                        spacing: 8px;
+                        Hint {
+                            horizontal-stretch: 1;
+                            font-size: 12px;
+                            font-weight: 600;
+                            text: @tr("From");
+                        }
+                        Rectangle {
+                            width: 16px;
+                        }
+                        Hint {
+                            horizontal-stretch: 1;
+                            font-size: 12px;
+                            font-weight: 600;
+                            text: @tr("To");
+                        }
+                        Hint {
+                            width: 110px;
+                            font-size: 12px;
+                            font-weight: 600;
+                            text: @tr("Match case");
+                        }
+                        Rectangle {
+                            width: 36px;
+                        }
+                    }
+                    for r[i] in SettingsState.replacements: HorizontalLayout {
+                        spacing: 8px;
+                        from-edit := LineEdit {
+                            horizontal-stretch: 1;
+                            text: r.from;
+                            accessible-label: @tr("From");
+                            edited(t) => {
+                                SettingsState.edit-replacement(i, t, to-edit.text, case-box.checked);
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                width: 16px;
+                                height: 16px;
+                                tint: Theme.muted;
+                                commands: "M5 12h14 M13 6l6 6l-6 6";
+                            }
+                        }
+                        to-edit := LineEdit {
+                            horizontal-stretch: 1;
+                            text: r.to;
+                            accessible-label: @tr("To");
+                            edited(t) => {
+                                SettingsState.edit-replacement(i, from-edit.text, t, case-box.checked);
+                            }
+                        }
+                        case-box := CheckBox {
+                            width: 110px;
+                            checked: r.case-sensitive;
+                            toggled => {
+                                SettingsState.edit-replacement(i, from-edit.text, to-edit.text, self.checked);
+                            }
+                        }
+                        IconButton {
+                            label: @tr("Delete replacement");
+                            icon: "M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7v-3h6v3";
+                            clicked => {
+                                SettingsState.remove-replacement(i);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: @tr("Add replacement");
+                            clicked => {
+                                SettingsState.add-replacement();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    background: #FAFBFC;
+                    border-radius: 12px;
+                    height: footer.preferred-height;
+                    Divider {
+                        y: 0;
+                    }
+                    footer := HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        spacing: 8px;
+                        Btn {
+                            text: @tr("Delete profile");
+                            danger: true;
+                            clicked => {
+                                SettingsState.delete-profile();
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                        Btn {
+                            text: @tr("Save profile");
+                            primary: true;
+                            clicked => {
+                                SettingsState.save-profile();
+                            }
+                        }
+                    }
+                }
             }
         }
     }

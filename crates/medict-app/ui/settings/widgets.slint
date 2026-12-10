@@ -1,40 +1,66 @@
 // Small building blocks shared by the settings pages.
 
-import { Palette, Button } from "std-widgets.slint";
 import { SettingsState, SettingsError } from "state.slint";
+import { Theme, Btn, Card, Divider, Icon } from "../theme.slint";
 
-export component PageTitle inherits Text {
-    font-size: 20px;
-    font-weight: 700;
-    color: Palette.foreground;
+export { Card, Divider }
+
+/// The page heading and the line under it.
+export component PageHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 6px;
+    padding-bottom: 4px;
+    Text {
+        text: root.title;
+        font-size: 26px;
+        font-weight: 700;
+        color: Theme.text;
+        accessible-role: text;
+    }
+    if root.subtitle != "": Text {
+        text: root.subtitle;
+        font-size: 14px;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
 }
 
+/// The small heading above a card.
 export component SectionTitle inherits Text {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
-    color: Palette.foreground;
+    letter-spacing: 0.4px;
+    color: Theme.muted;
 }
 
 export component Hint inherits Text {
-    font-size: 12px;
+    font-size: 13px;
     wrap: word-wrap;
-    color: Palette.foreground.with-alpha(0.65);
+    color: Theme.muted;
 }
 
-/// A label on the left and the control (the children) on the right.
+/// A label (and optional hint) on the left, the control (the children) on
+/// the right. Meant to sit inside a `Card`, separated by `Divider`s.
 export component SettingRow inherits Rectangle {
     in property <string> label;
     in property <string> hint;
-    min-height: 40px;
-    HorizontalLayout {
-        spacing: 16px;
-        alignment: stretch;
+    min-height: layout.preferred-height;
+    layout := HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 24px;
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
+            spacing: 2px;
             Text {
                 text: root.label;
-                color: Palette.foreground;
+                font-size: 14px;
+                font-weight: 500;
+                color: Theme.text;
                 wrap: word-wrap;
             }
             if root.hint != "": Hint {
@@ -44,15 +70,33 @@ export component SettingRow inherits Rectangle {
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
-            min-width: 220px;
-            @children
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 8px;
+                    @children
+                }
+            }
         }
     }
 }
 
-export component Separator inherits Rectangle {
-    height: 1px;
-    background: Palette.foreground.with-alpha(0.12);
+/// A key name drawn as a keycap.
+export component Keycap inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 13px;
+    height: t.preferred-height + 8px;
+    width: t.preferred-width + 18px;
+    border-radius: 6px;
+    background: Theme.ground;
+    border-width: 1px;
+    border-color: #D5DBE1;
+    t := Text {
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: 600;
+        color: Theme.text;
+    }
 }
 
 /// The last failed action: a translated title plus the detail from Rust.
@@ -65,31 +109,49 @@ export component ErrorBar inherits Rectangle {
         : "";
     visible: SettingsState.error != SettingsError.none;
     height: self.visible ? layout.preferred-height : 0px;
-    background: #b3261e;
-    border-radius: 6px;
+    background: Theme.danger-soft;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.danger-line;
+    accessible-role: text;
+    accessible-label: root.title;
     layout := HorizontalLayout {
-        padding: 8px;
-        spacing: 8px;
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                tint: Theme.danger;
+                commands: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v6 M12 16.5v.5";
+            }
+        }
         VerticalLayout {
             horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
             Text {
                 text: root.title;
-                color: white;
+                color: Theme.danger-text;
+                font-size: 14px;
                 font-weight: 600;
                 wrap: word-wrap;
             }
-            Text {
+            if SettingsState.error-detail != "": Text {
                 text: SettingsState.error-detail;
-                color: white;
-                font-size: 12px;
+                color: #6B2A22;
+                font-size: 13px;
                 wrap: word-wrap;
             }
         }
-        Button {
-            text: @tr("Dismiss");
-            clicked => {
-                SettingsState.error = SettingsError.none;
-                SettingsState.error-detail = "";
+        VerticalLayout {
+            alignment: center;
+            Btn {
+                text: @tr("Dismiss");
+                clicked => {
+                    SettingsState.error = SettingsError.none;
+                    SettingsState.error-detail = "";
+                }
             }
         }
     }

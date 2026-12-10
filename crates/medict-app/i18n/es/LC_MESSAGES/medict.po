@@ -57,8 +57,6 @@ msgid "Quit"
 msgstr "Salir"
 
 
-msgid "About"
-msgstr "Acerca de"
 
 msgid "Offline dictation to text for doctors and anyone who writes by voice."
 msgstr "Dictado a texto sin conexión para médicos y para cualquiera que escriba con la voz."
@@ -124,7 +122,7 @@ msgid "The Record button starts and stops dictation (like Dragon). Reassign it h
 msgstr "El botón Grabar inicia/detiene el dictado (como Dragon). Reasígnalo aquí si prefieres mantener pulsado."
 
 msgid "Connected"
-msgstr "Conectados"
+msgstr "Conectado"
 
 msgid "No dictation microphone is connected."
 msgstr "No hay ningún dictáfono conectado."
@@ -216,8 +214,6 @@ msgstr "No abrir esta ventana al iniciar."
 msgid "Mute other sound while recording"
 msgstr "Silenciar el resto del sonido al grabar"
 
-msgid "Loaded"
-msgstr "Cargado"
 
 msgid "Selected"
 msgstr "Seleccionado"
@@ -225,11 +221,7 @@ msgstr "Seleccionado"
 msgid "{} MB"
 msgstr "{} MB"
 
-msgid "Streaming: yes"
-msgstr "Streaming: sí"
 
-msgid "Streaming: no"
-msgstr "Streaming: no"
 
 msgid "Languages: {}"
 msgstr "Idiomas: {}"
@@ -455,3 +447,84 @@ msgstr "Terminar"
 
 msgid "Next"
 msgstr "Siguiente"
+
+msgid "A short press toggles; holding it records until you let go."
+msgstr "Una pulsación corta alterna; si lo mantienes, graba hasta que sueltes."
+
+msgid "About medict {}"
+msgstr "Acerca de medict {}"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Delete replacement"
+msgstr "Eliminar reemplazo"
+
+msgid "Downloaded"
+msgstr "Descargados"
+
+msgid "Fine adjustments. The defaults suit almost everyone."
+msgstr "Ajustes finos. Los valores por defecto sirven para casi todo el mundo."
+
+msgid "How medict hears you and how each dictation starts."
+msgstr "Cómo te escucha medict y cómo empieza cada dictado."
+
+msgid "In use · loaded"
+msgstr "En uso · cargado"
+
+msgid "Live"
+msgstr "En vivo"
+
+msgid "Offline dictation"
+msgstr "Dictado sin conexión"
+
+msgid "One press starts recording and another ends it. Handy for long dictations."
+msgstr "Una pulsación empieza a grabar y otra termina. Útil para dictados largos."
+
+msgid "Only the marks you dictate are written: \"comma\", \"new paragraph\"."
+msgstr "Solo se escriben los signos que dictas: «coma», «punto y aparte»."
+
+msgid "Pastes through the clipboard and restores it afterwards."
+msgstr "Pega con el portapapeles y lo restaura después."
+
+msgid "Records while you hold the shortcut; letting go transcribes."
+msgstr "Graba mientras mantienes el atajo; al soltarlo se transcribe."
+
+msgid "Remove word"
+msgstr "Quitar palabra"
+
+msgid "Shortcut and activation"
+msgstr "Atajo y activación"
+
+msgid "Switches to your SpeechMike or PowerMic as soon as it is plugged in."
+msgstr "Cambia a tu SpeechMike o PowerMic en cuanto se enchufa."
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Text output"
+msgstr "Salida de texto"
+
+msgid "The model adds punctuation on its own."
+msgstr "El modelo pone los signos de puntuación por su cuenta."
+
+msgid "The model punctuates and also keeps the marks you dictate."
+msgstr "El modelo puntúa y además respeta los signos que dictas."
+
+msgid "The text is typed into the application while you talk."
+msgstr "El texto se escribe en la aplicación mientras hablas."
+
+msgid "The text shows in the pill and is pasted when you finish."
+msgstr "El texto aparece en la píldora y se pega al terminar."
+
+msgid "Welcome"
+msgstr "Bienvenida"
+
+msgid "Works in most programs."
+msgstr "Funciona en la mayoría de programas."
+
+msgid "Your audio never leaves this computer"
+msgstr "El audio nunca sale de este equipo"
+
+msgid "to dictate"
+msgstr "para dictar"

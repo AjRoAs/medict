@@ -8,6 +8,7 @@
 // * notice: the translated title of the latest notice, fading out
 
 import { NoticeKind, NoticeText } from "notice.slint";
+import { Icon } from "theme.slint";
 
 export enum OverlayMode { recording, transcribing, preview, notice }
 
@@ -45,7 +46,7 @@ export component Overlay inherits Window {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height;
         animate width, height { duration: 160ms; easing: ease-out; }
-        background: #1c1c1ee8;
+        background: #15191eeb;
         border-radius: root.panel ? 14px : self.height / 2;
         border-width: 1px;
         border-color: #ffffff26;
@@ -123,15 +124,15 @@ export component Overlay inherits Window {
             padding-right: 18px;
             spacing: 10px;
             alignment: center;
-            Rectangle {
-                width: 10px;
-                height: 10px;
+            Icon {
                 y: (parent.height - self.height) / 2;
-                border-radius: 5px;
-                background: #ffb84d;
+                tint: #f5b83d;
+                stroke-width: 2px;
+                commands: "M12 3l9.5 17h-19z M12 10v4 M12 17v0.5";
             }
             Text {
                 text: NoticeText.title(root.notice);
+                font-weight: 600;
                 color: #ffffff;
                 font-size: 13px;
                 vertical-alignment: center;

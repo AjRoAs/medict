@@ -1,181 +1,230 @@
-import { Button, ComboBox, Switch, Palette } from "std-widgets.slint";
+import { ComboBox } from "std-widgets.slint";
 import { SettingsState, Chip, DiagByte } from "state.slint";
-import { PageTitle, SectionTitle, SettingRow, Separator, Hint } from "widgets.slint";
+import { PageHeader, SectionTitle, SettingRow, Hint, Card, Divider } from "widgets.slint";
+import { Theme, Btn, Toggle, Badge } from "../theme.slint";
 
 component ButtonChip inherits Rectangle {
     in property <Chip> chip;
     width: label.preferred-width + 24px;
-    height: 30px;
-    border-radius: 15px;
-    background: chip.down ? #d32f2f : Palette.alternate-background;
+    height: 36px;
+    border-radius: 8px;
+    background: chip.down ? Theme.accent : Theme.surface;
     border-width: 1px;
-    border-color: chip.down ? #d32f2f : Palette.foreground.with-alpha(0.25);
+    border-color: chip.down ? Theme.accent : Theme.control-border;
+    drop-shadow-blur: chip.down ? 6px : 0px;
+    drop-shadow-color: Theme.accent-soft;
     animate background { duration: 80ms; }
+    accessible-role: text;
+    accessible-label: chip.name;
     label := Text {
         text: chip.name;
-        color: chip.down ? white : Palette.foreground;
-        font-weight: chip.down ? 700 : 400;
+        font-size: 13px;
+        color: chip.down ? #FFFFFF : Theme.text-2;
+        font-weight: chip.down ? 600 : 500;
     }
 }
 
 component DiagRow inherits HorizontalLayout {
-    in property <string> device;
     in property <[DiagByte]> bytes;
     spacing: 4px;
+    alignment: start;
     for b in bytes: Rectangle {
         width: 24px;
         height: 18px;
         border-radius: 3px;
-        background: b.changed ? #f9a825 : transparent;
+        background: b.changed ? Theme.accent : transparent;
         Text {
             text: b.text;
             font-family: "Consolas";
             font-size: 12px;
-            color: b.changed ? black : Palette.foreground;
+            color: b.changed ? #FFFFFF : #C9D0D7;
         }
     }
 }
 
 export component DevicesPage inherits VerticalLayout {
-    spacing: 6px;
-    PageTitle {
-        text: @tr("Dictation microphones");
-    }
-    Hint {
-        text: @tr("The Record button starts and stops dictation (like Dragon). Reassign it here if you prefer to hold it down.");
+    spacing: 22px;
+    PageHeader {
+        title: @tr("Dictation microphones");
+        subtitle: @tr("The Record button starts and stops dictation (like Dragon). Reassign it here if you prefer to hold it down.");
     }
 
-    SectionTitle {
-        text: @tr("Connected");
-    }
-    if SettingsState.devices.length == 0: Hint {
-        text: @tr("No dictation microphone is connected.");
-    }
-    for d in SettingsState.devices: Rectangle {
-        height: 44px;
-        border-radius: 6px;
-        background: Palette.alternate-background;
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 12px;
-            Text {
-                vertical-alignment: center;
-                text: d.name;
-                font-weight: 600;
-                color: Palette.foreground;
-            }
-            Hint {
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                text: d.profile;
-            }
-            if !d.verified: Text {
-                vertical-alignment: center;
-                text: @tr("Not verified");
-                color: #f9a825;
-                font-weight: 600;
-            }
-        }
-    }
+    Card {
+        VerticalLayout {
+            padding: 20px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 14px;
 
-    SectionTitle {
-        text: @tr("Live test");
-    }
-    Hint {
-        text: @tr("Press a button on the microphone: its chip lights up.");
-    }
-    Flickable {
-        height: 36px;
-        HorizontalLayout {
-            spacing: 6px;
-            for chip in SettingsState.chips: ButtonChip {
-                chip: chip;
+            if SettingsState.devices.length == 0: Hint {
+                text: @tr("No dictation microphone is connected.");
             }
-        }
-    }
-    HorizontalLayout {
-        spacing: 8px;
-        alignment: start;
-        Text {
-            vertical-alignment: center;
-            text: @tr("LEDs");
-            color: Palette.foreground;
-        }
-        Button {
-            text: @tr("Off");
-            clicked => {
-                SettingsState.test-led("off");
+            for d in SettingsState.devices: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    vertical-alignment: center;
+                    text: d.name;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        text: @tr("Connected");
+                        tint: Theme.ok-soft;
+                        ink: Theme.ok-text;
+                    }
+                }
+                if !d.verified: VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        text: @tr("Not verified");
+                        tint: Theme.warn-soft;
+                        ink: Theme.warn-text;
+                    }
+                }
+                if d.profile != "": Hint {
+                    vertical-alignment: center;
+                    text: d.profile;
+                }
             }
-        }
-        Button {
-            text: @tr("Record");
-            clicked => {
-                SettingsState.test-led("record");
-            }
-        }
-        Button {
-            text: @tr("Standby");
-            clicked => {
-                SettingsState.test-led("standby");
-            }
-        }
-        Button {
-            text: @tr("Insert");
-            clicked => {
-                SettingsState.test-led("insert");
-            }
-        }
-    }
 
-    Separator { }
-    SectionTitle {
-        text: @tr("Button actions");
-    }
-    for br in SettingsState.button-rows: SettingRow {
-        label: br.name;
-        ComboBox {
-            min-width: 260px;
-            model: SettingsState.action-options;
-            current-index: br.action;
-            selected => {
-                SettingsState.set-button-action(br.name, self.current-index);
+            VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: @tr("Live test");
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Hint {
+                    text: @tr("Press a button on the microphone: its chip lights up.");
+                }
             }
-        }
-    }
-
-    Separator { }
-    SettingRow {
-        label: @tr("Diagnostic mode");
-        hint: @tr("Shows the raw reports the microphone sends. Changed bytes are highlighted.");
-        Switch {
-            checked <=> SettingsState.diagnostic;
-            toggled => {
-                SettingsState.set-diagnostic(self.checked);
+            Flickable {
+                height: 40px;
+                content-width: chips.preferred-width;
+                chips := HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for chip in SettingsState.chips: ButtonChip {
+                        chip: chip;
+                    }
+                }
             }
-        }
-    }
-    if SettingsState.diagnostic: VerticalLayout {
-        spacing: 2px;
-        HorizontalLayout {
-            alignment: end;
-            Button {
-                text: @tr("Clear");
-                clicked => {
-                    SettingsState.clear-diagnostic();
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    vertical-alignment: center;
+                    text: @tr("LEDs");
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Rectangle {
+                    width: 4px;
+                }
+                Btn {
+                    text: @tr("Off");
+                    clicked => {
+                        SettingsState.test-led("off");
+                    }
+                }
+                Btn {
+                    text: @tr("Record");
+                    clicked => {
+                        SettingsState.test-led("record");
+                    }
+                }
+                Btn {
+                    text: @tr("Standby");
+                    clicked => {
+                        SettingsState.test-led("standby");
+                    }
+                }
+                Btn {
+                    text: @tr("Insert");
+                    clicked => {
+                        SettingsState.test-led("insert");
+                    }
                 }
             }
         }
-        Rectangle {
-            background: Palette.alternate-background;
-            border-radius: 6px;
-            min-height: 60px;
+    }
+
+    if SettingsState.button-rows.length > 0: VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Button actions");
+        }
+        Card {
             VerticalLayout {
-                padding: 8px;
-                spacing: 2px;
-                for line in SettingsState.diag-lines: DiagRow {
-                    device: line.device;
-                    bytes: line.bytes;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                for br in SettingsState.button-rows: HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 16px;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: br.name;
+                        font-size: 14px;
+                        font-weight: 500;
+                        color: Theme.text;
+                    }
+                    ComboBox {
+                        width: 280px;
+                        model: SettingsState.action-options;
+                        current-index: br.action;
+                        selected => {
+                            SettingsState.set-button-action(br.name, self.current-index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Card {
+        VerticalLayout {
+            SettingRow {
+                label: @tr("Diagnostic mode");
+                hint: @tr("Shows the raw reports the microphone sends. Changed bytes are highlighted.");
+                if SettingsState.diagnostic: Btn {
+                    text: @tr("Clear");
+                    clicked => {
+                        SettingsState.clear-diagnostic();
+                    }
+                }
+                Toggle {
+                    label: @tr("Diagnostic mode");
+                    checked <=> SettingsState.diagnostic;
+                    toggled => {
+                        SettingsState.set-diagnostic(self.checked);
+                    }
+                }
+            }
+            if SettingsState.diagnostic: VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-bottom: 16px;
+                Rectangle {
+                    background: Theme.text;
+                    border-radius: 8px;
+                    min-height: 64px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 4px;
+                        for line in SettingsState.diag-lines: DiagRow {
+                            bytes: line.bytes;
+                        }
+                    }
                 }
             }
         }

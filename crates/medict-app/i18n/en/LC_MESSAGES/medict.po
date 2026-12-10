@@ -57,8 +57,6 @@ msgid "Quit"
 msgstr "Quit"
 
 
-msgid "About"
-msgstr "About"
 
 msgid "Offline dictation to text for doctors and anyone who writes by voice."
 msgstr "Offline dictation to text for doctors and anyone who writes by voice."
@@ -216,8 +214,6 @@ msgstr "Do not open this window at launch."
 msgid "Mute other sound while recording"
 msgstr "Mute other sound while recording"
 
-msgid "Loaded"
-msgstr "Loaded"
 
 msgid "Selected"
 msgstr "Selected"
@@ -225,11 +221,7 @@ msgstr "Selected"
 msgid "{} MB"
 msgstr "{} MB"
 
-msgid "Streaming: yes"
-msgstr "Streaming: yes"
 
-msgid "Streaming: no"
-msgstr "Streaming: no"
 
 msgid "Languages: {}"
 msgstr "Languages: {}"
@@ -455,3 +447,84 @@ msgstr "Finish"
 
 msgid "Next"
 msgstr "Next"
+
+msgid "A short press toggles; holding it records until you let go."
+msgstr "A short press toggles; holding it records until you let go."
+
+msgid "About medict {}"
+msgstr "About medict {}"
+
+msgid "All"
+msgstr "All"
+
+msgid "Delete replacement"
+msgstr "Delete replacement"
+
+msgid "Downloaded"
+msgstr "Downloaded"
+
+msgid "Fine adjustments. The defaults suit almost everyone."
+msgstr "Fine adjustments. The defaults suit almost everyone."
+
+msgid "How medict hears you and how each dictation starts."
+msgstr "How medict hears you and how each dictation starts."
+
+msgid "In use · loaded"
+msgstr "In use · loaded"
+
+msgid "Live"
+msgstr "Live"
+
+msgid "Offline dictation"
+msgstr "Offline dictation"
+
+msgid "One press starts recording and another ends it. Handy for long dictations."
+msgstr "One press starts recording and another ends it. Handy for long dictations."
+
+msgid "Only the marks you dictate are written: \"comma\", \"new paragraph\"."
+msgstr "Only the marks you dictate are written: \"comma\", \"new paragraph\"."
+
+msgid "Pastes through the clipboard and restores it afterwards."
+msgstr "Pastes through the clipboard and restores it afterwards."
+
+msgid "Records while you hold the shortcut; letting go transcribes."
+msgstr "Records while you hold the shortcut; letting go transcribes."
+
+msgid "Remove word"
+msgstr "Remove word"
+
+msgid "Shortcut and activation"
+msgstr "Shortcut and activation"
+
+msgid "Switches to your SpeechMike or PowerMic as soon as it is plugged in."
+msgstr "Switches to your SpeechMike or PowerMic as soon as it is plugged in."
+
+msgid "System"
+msgstr "System"
+
+msgid "Text output"
+msgstr "Text output"
+
+msgid "The model adds punctuation on its own."
+msgstr "The model adds punctuation on its own."
+
+msgid "The model punctuates and also keeps the marks you dictate."
+msgstr "The model punctuates and also keeps the marks you dictate."
+
+msgid "The text is typed into the application while you talk."
+msgstr "The text is typed into the application while you talk."
+
+msgid "The text shows in the pill and is pasted when you finish."
+msgstr "The text shows in the pill and is pasted when you finish."
+
+msgid "Welcome"
+msgstr "Welcome"
+
+msgid "Works in most programs."
+msgstr "Works in most programs."
+
+msgid "Your audio never leaves this computer"
+msgstr "Your audio never leaves this computer"
+
+msgid "to dictate"
+msgstr "to dictate"
