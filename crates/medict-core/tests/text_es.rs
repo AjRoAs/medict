@@ -206,6 +206,15 @@ fn hybrid_punctuation() {
         ),
         "Desde el punto de vista clínico, estable\nPlan"
     );
+    // "dos puntos" is ordinary speech here: it must stay words, never ":".
+    for phrase in [
+        "se colocan dos puntos de sutura",
+        "la hemoglobina bajó dos puntos",
+    ] {
+        let out = process(phrase, &p);
+        assert!(!out.contains(':'), "{phrase:?} -> {out:?}");
+        assert!(out.contains("puntos"), "{phrase:?} -> {out:?}");
+    }
 }
 
 #[test]

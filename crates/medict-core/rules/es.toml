@@ -52,7 +52,7 @@ capitalize_next = true
 [[commands]]
 phrase = "dos puntos"
 output = ":"
-hybrid = true
+hybrid = false
 space_before = false
 space_after = true
 capitalize_next = false
