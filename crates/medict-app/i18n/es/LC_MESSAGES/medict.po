@@ -645,3 +645,81 @@ msgstr "Texto del bloc no enviado, copiado al portapapeles"
 
 msgid "This Text Has No Saved Audio"
 msgstr "Este texto no tiene audio guardado"
+
+msgid "Text field inspection"
+msgstr "Inspección de campos de texto"
+
+msgid "Inspect a text field"
+msgstr "Inspeccionar un campo de texto"
+
+msgid "Click into the field now… {}"
+msgstr "Haga clic en el campo ahora… {}"
+
+msgid "After clicking, you have 3 seconds to put the cursor in the field of the other application."
+msgstr "Después de pulsar, tiene 3 segundos para poner el cursor en el campo de la otra aplicación."
+
+msgid "Could not inspect the field: {}"
+msgstr "No se pudo inspeccionar el campo: {}"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "No"
+msgstr "No"
+
+msgid "Destination"
+msgstr "Destino"
+
+msgid "Anchoring without focus ({})"
+msgstr "Anclaje sin foco ({})"
+
+msgid "Only by bringing its window to the front"
+msgstr "Solo trayendo su ventana al frente"
+
+msgid "Only through the notepad"
+msgstr "Solo a través del bloc"
+
+msgid "Application"
+msgstr "Aplicación"
+
+msgid "Runs as administrator"
+msgstr "Se ejecuta como administrador"
+
+msgid "Window class"
+msgstr "Clase de ventana"
+
+msgid "Control class"
+msgstr "Clase del control"
+
+msgid "Control type"
+msgstr "Tipo de control"
+
+msgid "Automation id"
+msgstr "Id de automatización"
+
+msgid "Win32 edit control"
+msgstr "Control de edición Win32"
+
+msgid "UI Automation text"
+msgstr "Texto de UI Automation"
+
+msgid "UI Automation value"
+msgstr "Valor de UI Automation"
+
+msgid "Writable"
+msgstr "Modificable"
+
+msgid "Read-only"
+msgstr "Solo lectura"
+
+msgid "Microsoft Word"
+msgstr "Microsoft Word"
+
+msgid "Text readable"
+msgstr "Texto legible"
+
+msgid "Yes ({} characters)"
+msgstr "Sí ({} caracteres)"
+
+msgid "Cursor position readable"
+msgstr "Posición del cursor legible"

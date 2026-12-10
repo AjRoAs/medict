@@ -1,5 +1,5 @@
 import { SpinBox } from "std-widgets.slint";
-import { SettingsState } from "state.slint";
+import { SettingsState, TargetInspection } from "state.slint";
 import { PageHeader, SectionTitle, Hint, Card, Divider } from "widgets.slint";
 import { Theme, Btn, RadioCard, Icon } from "../theme.slint";
 import { AboutCard } from "about.slint";
@@ -35,6 +35,26 @@ component NumberField inherits VerticalLayout {
     Hint {
         font-size: 12px;
         text: root.range;
+    }
+}
+
+/// One "label: value" line of the inspection.
+component InspectRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 12px;
+    Text {
+        width: 180px;
+        text: root.label;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        font-size: 13px;
+        color: Theme.text;
+        wrap: word-wrap;
     }
 }
 
@@ -214,6 +234,110 @@ export component AdvancedPage inherits VerticalLayout {
                         edited(v) => {
                             SettingsState.set-chunk-pause(v);
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("Text field inspection");
+        }
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    Btn {
+                        text: @tr("Inspect a text field");
+                        enabled: SettingsState.inspect-countdown == 0;
+                        clicked => {
+                            SettingsState.inspect-target();
+                        }
+                    }
+                    Hint {
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        text: SettingsState.inspect-countdown > 0
+                            ? @tr("Click into the field now… {}", SettingsState.inspect-countdown)
+                            : @tr("After clicking, you have 3 seconds to put the cursor in the field of the other application.");
+                    }
+                }
+                if SettingsState.inspect-done && SettingsState.inspect-error != "": Text {
+                    text: @tr("Could not inspect the field: {}", SettingsState.inspect-error);
+                    font-size: 13px;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                if SettingsState.inspect-done && SettingsState.inspect-error == "": VerticalLayout {
+                    property <TargetInspection> r: SettingsState.inspection;
+                    property <string> yes: @tr("Yes");
+                    property <string> no: @tr("No");
+                    spacing: 6px;
+                    Divider { }
+                    InspectRow {
+                        label: @tr("Destination");
+                        value: r.verdict == 0 ? @tr("Anchoring without focus ({})", r.backend)
+                            : r.verdict == 1 ? @tr("Only by bringing its window to the front")
+                            : @tr("Only through the notepad");
+                    }
+                    InspectRow {
+                        label: @tr("Application");
+                        value: r.process;
+                    }
+                    InspectRow {
+                        label: @tr("Runs as administrator");
+                        value: r.elevated ? yes : no;
+                    }
+                    InspectRow {
+                        label: @tr("Window class");
+                        value: r.window-class;
+                    }
+                    InspectRow {
+                        label: @tr("Control class");
+                        value: r.control-class;
+                    }
+                    InspectRow {
+                        label: @tr("Control type");
+                        value: r.control-type;
+                    }
+                    InspectRow {
+                        label: @tr("Automation id");
+                        value: r.automation-id;
+                    }
+                    InspectRow {
+                        label: @tr("Name");
+                        value: r.name;
+                    }
+                    InspectRow {
+                        label: @tr("Win32 edit control");
+                        value: r.win32-edit ? yes : no;
+                    }
+                    InspectRow {
+                        label: @tr("UI Automation text");
+                        value: r.uia-text ? yes : no;
+                    }
+                    InspectRow {
+                        label: @tr("UI Automation value");
+                        value: r.value-pattern == 2 ? @tr("Writable") : r.value-pattern == 1 ? @tr("Read-only") : no;
+                    }
+                    InspectRow {
+                        label: @tr("Microsoft Word");
+                        value: r.word ? yes : no;
+                    }
+                    InspectRow {
+                        label: @tr("Text readable");
+                        value: r.text-readable ? @tr("Yes ({} characters)", r.text-length) : no;
+                    }
+                    InspectRow {
+                        label: @tr("Cursor position readable");
+                        value: r.caret-readable ? yes : no;
                     }
                 }
             }

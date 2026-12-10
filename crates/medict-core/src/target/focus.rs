@@ -6,6 +6,7 @@
 //! a hung target app never blocks a dictation or the UI thread. Windows
 //! only for now; other platforms answer [`TargetError::Unsupported`].
 
+use super::diagnose::TargetDiagnosis;
 use super::{InsertReport, TargetError, TextTarget};
 use crate::store::TargetInfo;
 use crossbeam_channel::{bounded, unbounded, Sender};
@@ -82,6 +83,11 @@ impl FocusReader {
     pub fn is_alive(&self, info: &TargetInfo) -> bool {
         let info = info.clone();
         self.call(move |s| Ok(s.is_alive(&info))).unwrap_or(false)
+    }
+
+    /// What medict can do with the focused field (spec §5.7).
+    pub fn diagnose(&self) -> Result<TargetDiagnosis, TargetError> {
+        self.call(|s| s.diagnose())
     }
 
     /// The control as a read-only [`TextTarget`].
@@ -183,6 +189,10 @@ impl Session {
 
     fn is_alive(&mut self, _info: &TargetInfo) -> bool {
         false
+    }
+
+    fn diagnose(&mut self) -> Result<TargetDiagnosis, TargetError> {
+        Err(TargetError::Unsupported)
     }
 }
 

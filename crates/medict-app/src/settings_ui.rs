@@ -14,9 +14,10 @@
 use crate::settings_bridge::{self as bridge, ChunkField, SettingsData};
 use crate::{
     Chip, DeviceRow, DiagByte, DiagLine, ModelRow, ProfileRow, ReplRow, SettingsError,
-    SettingsState, SettingsWindow,
+    SettingsState, SettingsWindow, TargetInspection,
 };
 use log::{debug, warn};
+use medict_core::target::diagnose::{control_type_name, TargetDiagnosis, Verdict};
 use medict_core::{ButtonAction, Core, CoreEvent, Profile, Replacement};
 use medict_devices::{DeviceEvent, DeviceMonitor, Led};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -1074,4 +1075,80 @@ fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
         let ctl = Arc::clone(ctl);
         move |i| ctl.change(move |s| s.paste_method = bridge::paste_from_index(i))
     });
+    state.on_inspect_target({
+        let ctl = Arc::clone(ctl);
+        move || inspect_target(&ctl)
+    });
+}
+
+/// The diagnosis as the Advanced page shows it.
+fn inspection(d: &TargetDiagnosis) -> TargetInspection {
+    let (i, c) = (&d.info, &d.caps);
+    let (verdict, backend) = match d.verdict() {
+        Verdict::Anchor(b) => (0, format!("{b:?}")),
+        Verdict::FocusHop => (1, String::new()),
+        Verdict::NotepadOnly => (2, String::new()),
+    };
+    TargetInspection {
+        process: format!("{} (pid {})", i.process_name, i.process_id).into(),
+        window_class: d.window_class.as_str().into(),
+        control_class: d.control_class.as_str().into(),
+        control_type: format!("{} ({})", control_type_name(i.control_type), i.control_type).into(),
+        automation_id: i.automation_id.as_str().into(),
+        name: i.name.as_str().into(),
+        elevated: c.elevated,
+        win32_edit: c.win32_edit,
+        uia_text: c.uia_text,
+        value_pattern: match (c.value_pattern, c.value_read_only) {
+            (false, _) => 0,
+            (true, true) => 1,
+            (true, false) => 2,
+        },
+        word: c.word,
+        text_readable: c.text_readable,
+        text_length: i32::try_from(c.text_len).unwrap_or(i32::MAX),
+        caret_readable: c.caret_readable,
+        verdict,
+        backend: backend.into(),
+    }
+}
+
+/// Counts down 3 s (time to click into the other app's field), then shows
+/// the diagnosis. Its own thread: it waits on the other app.
+fn inspect_target(ctl: &Handle) {
+    let ctl = Arc::clone(ctl);
+    let spawned = std::thread::Builder::new()
+        .name("inspect-target".into())
+        .spawn(move || {
+            for left in (1..=3).rev() {
+                ctl.on_ui(move |w| {
+                    let s = w.global::<SettingsState>();
+                    s.set_inspect_done(false);
+                    s.set_inspect_countdown(left);
+                });
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            let result = match ctl.core() {
+                Some(core) => core.diagnose_focused(),
+                None => return,
+            };
+            if let Ok(d) = &result {
+                log::info!("Target diagnosis:\n{d}");
+            }
+            ctl.on_ui(move |w| {
+                let s = w.global::<SettingsState>();
+                match result {
+                    Ok(d) => {
+                        s.set_inspection(inspection(&d));
+                        s.set_inspect_error(SharedString::new());
+                    }
+                    Err(e) => s.set_inspect_error(e.to_string().into()),
+                }
+                s.set_inspect_countdown(0);
+                s.set_inspect_done(true);
+            });
+        });
+    if let Err(e) = spawned {
+        warn!("Starting the target inspection: {e}");
+    }
 }

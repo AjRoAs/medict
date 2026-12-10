@@ -9,6 +9,7 @@
 use crate::store::DictationRecord;
 use std::fmt;
 
+pub mod diagnose;
 pub mod focus;
 pub mod locate;
 #[cfg(windows)]

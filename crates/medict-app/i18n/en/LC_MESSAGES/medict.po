@@ -645,3 +645,81 @@ msgstr "Notepad Text Not Sent, Copied Instead"
 
 msgid "This Text Has No Saved Audio"
 msgstr "This Text Has No Saved Audio"
+
+msgid "Text field inspection"
+msgstr "Text field inspection"
+
+msgid "Inspect a text field"
+msgstr "Inspect a text field"
+
+msgid "Click into the field now… {}"
+msgstr "Click into the field now… {}"
+
+msgid "After clicking, you have 3 seconds to put the cursor in the field of the other application."
+msgstr "After clicking, you have 3 seconds to put the cursor in the field of the other application."
+
+msgid "Could not inspect the field: {}"
+msgstr "Could not inspect the field: {}"
+
+msgid "Yes"
+msgstr "Yes"
+
+msgid "No"
+msgstr "No"
+
+msgid "Destination"
+msgstr "Destination"
+
+msgid "Anchoring without focus ({})"
+msgstr "Anchoring without focus ({})"
+
+msgid "Only by bringing its window to the front"
+msgstr "Only by bringing its window to the front"
+
+msgid "Only through the notepad"
+msgstr "Only through the notepad"
+
+msgid "Application"
+msgstr "Application"
+
+msgid "Runs as administrator"
+msgstr "Runs as administrator"
+
+msgid "Window class"
+msgstr "Window class"
+
+msgid "Control class"
+msgstr "Control class"
+
+msgid "Control type"
+msgstr "Control type"
+
+msgid "Automation id"
+msgstr "Automation id"
+
+msgid "Win32 edit control"
+msgstr "Win32 edit control"
+
+msgid "UI Automation text"
+msgstr "UI Automation text"
+
+msgid "UI Automation value"
+msgstr "UI Automation value"
+
+msgid "Writable"
+msgstr "Writable"
+
+msgid "Read-only"
+msgstr "Read-only"
+
+msgid "Microsoft Word"
+msgstr "Microsoft Word"
+
+msgid "Text readable"
+msgstr "Text readable"
+
+msgid "Yes ({} characters)"
+msgstr "Yes ({} characters)"
+
+msgid "Cursor position readable"
+msgstr "Cursor position readable"

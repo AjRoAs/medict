@@ -110,6 +110,8 @@ pub enum TargetBackend {
     UiaText,
     /// UI Automation `ValuePattern` (text only, no caret).
     UiaValue,
+    /// Microsoft Word through COM (phase 5).
+    WordCom,
 }
 
 /// Position of the inserted text in its field and a few words around it.

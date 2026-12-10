@@ -57,6 +57,12 @@ struct Cli {
     /// Verbose (trace) logging
     #[arg(long)]
     debug: bool,
+
+    /// Wait 3 seconds for you to click into a text field, then print what
+    /// medict can do with it (anchoring, focus hop, notepad) and exit.
+    /// Runs on its own, even while medict is running
+    #[arg(long)]
+    inspect_target: bool,
 }
 
 impl Cli {
@@ -89,6 +95,10 @@ fn main() {
     }
 
     let cli = Cli::parse();
+    // A one-off diagnostic: never forwarded to the running instance.
+    if cli.inspect_target {
+        std::process::exit(inspect_target(cli.debug));
+    }
 
     // A debug run with its own data dir must not talk to the real instance.
     let instance_name = if cfg!(debug_assertions) && std::env::var_os("MEDICT_DATA_DIR").is_some() {
@@ -175,6 +185,38 @@ fn init_logging(logs_dir: &Path, debug: bool) -> Option<flexi_logger::LoggerHand
         Err(e) => {
             eprintln!("medict: logging unavailable: {e}");
             None
+        }
+    }
+}
+
+/// `--inspect-target`: waits for the user to focus a field, prints the
+/// diagnosis to stdout and the log. Returns the exit code.
+fn inspect_target(debug: bool) -> i32 {
+    #[cfg(windows)]
+    // SAFETY: attaching to the parent's console (a release build has none
+    // of its own) has no preconditions; failure just means no console.
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(
+            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        );
+    }
+    let _logger = Paths::for_app()
+        .ok()
+        .and_then(|p| init_logging(&p.logs_dir, debug));
+    for left in (1..=3).rev() {
+        println!("Click into the text field to inspect... {left}");
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    match medict_core::target::focus::FocusReader::new().diagnose() {
+        Ok(d) => {
+            println!("{d}");
+            info!("Target diagnosis:\n{d}");
+            0
+        }
+        Err(e) => {
+            println!("Could not inspect the focused field: {e}");
+            warn!("Target diagnosis failed: {e}");
+            1
         }
     }
 }

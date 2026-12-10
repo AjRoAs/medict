@@ -3,6 +3,7 @@
 //! anything else through UI Automation (`TextPattern`, then `ValuePattern`).
 //! Runs only on the focus reader thread.
 
+use super::diagnose::{Capabilities, TargetDiagnosis};
 use super::focus::{utf16_to_byte, Snapshot};
 use super::TargetError;
 use crate::output::elevated::foreground_window_is_elevated;
@@ -26,8 +27,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, IsWindow,
-    SendMessageTimeoutW, GUITHREADINFO, SMTO_ABORTIFHUNG, SMTO_BLOCK, WM_GETTEXT,
+    GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowThreadProcessId,
+    IsWindow, SendMessageTimeoutW, GUITHREADINFO, GWL_STYLE, SMTO_ABORTIFHUNG, SMTO_BLOCK,
+    WM_GETTEXT,
 };
 
 const WM_GETTEXTLENGTH: u32 = 0x000E;
@@ -105,24 +107,7 @@ impl Session {
                 "the focused window runs elevated; Windows blocks reading it".into(),
             ));
         }
-        // SAFETY: plain Win32 queries on handles checked before use.
-        let (top, pid, focus) = unsafe {
-            let top = GetForegroundWindow();
-            if top.is_invalid() {
-                return Err(TargetError::Gone);
-            }
-            let mut pid = 0u32;
-            let thread = GetWindowThreadProcessId(top, Some(&mut pid));
-            let mut gui = GUITHREADINFO {
-                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-                ..Default::default()
-            };
-            let focus = GetGUIThreadInfo(thread, &mut gui)
-                .ok()
-                .map(|()| gui.hwndFocus)
-                .filter(|h| !h.is_invalid());
-            (top, pid, focus)
-        };
+        let (top, pid, focus) = foreground()?;
         let mut snap = Snapshot {
             info: TargetInfo {
                 process_name: process_name(pid).unwrap_or_default(),
@@ -168,9 +153,13 @@ impl Session {
         if let Some(h) = edit {
             snap.info.backend = TargetBackend::Win32Edit;
             if with_text {
-                let (text, caret) = read_edit(h, &snap.info.class_name)?;
-                snap.text = Some(text);
-                snap.caret = caret;
+                match read_edit(h, &snap.info.class_name) {
+                    Ok((text, caret)) => {
+                        snap.text = Some(text);
+                        snap.caret = caret;
+                    }
+                    Err(e) => debug!("Reading the edit control: {e}"),
+                }
             }
         } else if let Some(el) = &element {
             snap.info.backend = uia_backend(el);
@@ -182,6 +171,55 @@ impl Session {
             }
         }
         Ok(snap)
+    }
+
+    pub(crate) fn diagnose(&mut self) -> Result<TargetDiagnosis, TargetError> {
+        let (top, pid, focus) = foreground()?;
+        let process_name = process_name(pid).unwrap_or_default();
+        let control_class = focus.map(class_name).unwrap_or_default();
+        let mut d = TargetDiagnosis {
+            info: TargetInfo {
+                process_name: process_name.clone(),
+                process_id: pid,
+                top_hwnd: Some(to_u64(top)),
+                control_hwnd: focus.map(to_u64),
+                ..TargetInfo::default()
+            },
+            window_class: class_name(top),
+            caps: Capabilities {
+                own_window: pid == std::process::id(),
+                elevated: foreground_window_is_elevated(),
+                word: process_name.eq_ignore_ascii_case("WINWORD.EXE") || control_class == "_WwG",
+                ..Capabilities::default()
+            },
+            control_class,
+        };
+        if d.caps.own_window || d.caps.elevated {
+            return Ok(d);
+        }
+        let snap = self.focused(true)?;
+        d.caps.win32_edit = snap.info.backend == TargetBackend::Win32Edit
+            && focus.is_some_and(|h| !is_read_only(h));
+        d.caps.text_readable = snap.text.is_some();
+        d.caps.caret_readable = snap.caret.is_some();
+        d.caps.text_len = snap.text.as_deref().map_or(0, |t| t.chars().count());
+        d.info = snap.info;
+        let uia = self.uia()?;
+        // SAFETY: UIA calls on this COM thread; failures leave the defaults.
+        unsafe {
+            if let Ok(el) = uia.GetFocusedElement() {
+                d.caps.uia_text = el
+                    .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                    .is_ok();
+                if let Ok(vp) =
+                    el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                {
+                    d.caps.value_pattern = true;
+                    d.caps.value_read_only = vp.CurrentIsReadOnly().map_or(true, |b| b.as_bool());
+                }
+            }
+        }
+        Ok(d)
     }
 
     pub(crate) fn read(
@@ -207,7 +245,7 @@ impl Session {
                 }
                 read_uia(&el, info.backend)
             }
-            TargetBackend::Unknown => Err(TargetError::Unsupported),
+            TargetBackend::Unknown | TargetBackend::WordCom => Err(TargetError::Unsupported),
         }
     }
 
@@ -217,6 +255,35 @@ impl Session {
             // SAFETY: IsWindow accepts any handle value.
             .is_some_and(|h| unsafe { IsWindow(Some(to_hwnd(h))) }.as_bool())
     }
+}
+
+/// The foreground window, its process id and the focused control's window.
+fn foreground() -> Result<(HWND, u32, Option<HWND>), TargetError> {
+    // SAFETY: plain Win32 queries on handles checked before use.
+    unsafe {
+        let top = GetForegroundWindow();
+        if top.is_invalid() {
+            return Err(TargetError::Gone);
+        }
+        let mut pid = 0u32;
+        let thread = GetWindowThreadProcessId(top, Some(&mut pid));
+        let mut gui = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let focus = GetGUIThreadInfo(thread, &mut gui)
+            .ok()
+            .map(|()| gui.hwndFocus)
+            .filter(|h| !h.is_invalid());
+        Ok((top, pid, focus))
+    }
+}
+
+/// Whether an edit control has `ES_READONLY`.
+fn is_read_only(h: HWND) -> bool {
+    const ES_READONLY: i32 = 0x0800;
+    // SAFETY: GetWindowLongW accepts any handle value.
+    unsafe { GetWindowLongW(h, GWL_STYLE) & ES_READONLY != 0 }
 }
 
 /// Edit, RichEdit and their WinForms/Delphi/MFC variants.

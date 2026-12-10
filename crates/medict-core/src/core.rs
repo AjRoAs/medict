@@ -19,6 +19,7 @@ use crate::shortcuts::{self, Shortcuts};
 use crate::store::{
     AudioRef, DictationRecord, DictationStore, RecordStatus, TargetInfo, WordTiming,
 };
+use crate::target::diagnose::TargetDiagnosis;
 use crate::target::focus::{FocusReader, Snapshot};
 use crate::target::{locate, Target, TargetError, TextTarget};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
@@ -603,6 +604,12 @@ impl Core {
 
     pub fn settings(&self) -> Settings {
         self.settings.get()
+    }
+
+    /// What medict can do with the focused text field (spec §5.7). Waits
+    /// on the focused app (with timeouts): call it off the UI thread.
+    pub fn diagnose_focused(&self) -> Result<TargetDiagnosis, TargetError> {
+        self.pipeline.focus.diagnose()
     }
 
     /// The Play action outside the notepad (spec §7.2): plays the stored
