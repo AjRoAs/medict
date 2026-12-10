@@ -32,9 +32,9 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use uuid::Uuid;
 
 pub use crate::text::SpanMap;
+pub use uuid::Uuid;
 
 /// The store's audio format.
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -119,6 +119,72 @@ pub struct DictationRecord {
     pub for_training: bool,
 }
 
+impl DictationRecord {
+    /// Byte offset in `raw_text` where each of `words` starts (`None` when a
+    /// word's text isn't found in order).
+    pub fn raw_word_starts(&self) -> Vec<Option<usize>> {
+        let mut cursor = 0;
+        self.words
+            .iter()
+            .map(|w| {
+                let needle = w.text.trim();
+                if needle.is_empty() {
+                    return Some(cursor);
+                }
+                let at = cursor + self.raw_text.get(cursor..)?.find(needle)?;
+                cursor = at + needle.len();
+                Some(at)
+            })
+            .collect()
+    }
+
+    /// The byte offset in `raw_text` that `inserted` (an offset in
+    /// `inserted_text`) comes from, through `raw_to_inserted`.
+    pub fn raw_offset(&self, inserted: usize) -> usize {
+        map_offset(&self.raw_to_inserted, inserted, |m| (&m.inserted, &m.raw))
+    }
+
+    /// The byte offset in `inserted_text` that `raw` (an offset in
+    /// `raw_text`) became.
+    pub fn inserted_offset(&self, raw: usize) -> usize {
+        map_offset(&self.raw_to_inserted, raw, |m| (&m.raw, &m.inserted))
+    }
+
+    /// Start time (ms into the audio) of the word at `inserted` in
+    /// `inserted_text`: playback starts there. 0 when there are no times.
+    pub fn time_at(&self, inserted: usize) -> u64 {
+        let raw = self.raw_offset(inserted);
+        let starts = self.raw_word_starts();
+        let word = self
+            .words
+            .iter()
+            .zip(&starts)
+            .rfind(|(_, s)| s.is_some_and(|s| s <= raw))
+            .map(|(w, _)| w)
+            .or(self.words.first());
+        word.map_or(0, |w| u64::try_from(w.t0_ms).unwrap_or(0))
+    }
+}
+
+/// Maps `offset` from one side of `spans` (`sides` gives `(from, to)`) to
+/// the other: proportionally inside a span, to the end of the last span
+/// before it otherwise.
+fn map_offset(
+    spans: &[SpanMap],
+    offset: usize,
+    sides: impl Fn(&SpanMap) -> (&std::ops::Range<usize>, &std::ops::Range<usize>),
+) -> usize {
+    let Some(m) = spans.iter().rfind(|m| sides(m).0.start <= offset) else {
+        return 0;
+    };
+    let (from, to) = sides(m);
+    if offset < from.end {
+        to.start + (offset - from.start).min(to.len())
+    } else {
+        to.end
+    }
+}
+
 /// The fields that may hold patient data: stored as one (encrypted) blob.
 #[derive(Serialize, Deserialize)]
 struct Payload {
@@ -136,7 +202,13 @@ enum Cmd {
     DeleteAll(Sender<Result<()>>),
     Purge(DateTime<Utc>, Sender<Result<usize>>),
     Flush(Sender<()>),
+    SetStatus(Uuid, RecordStatus),
+    /// Replace (`Some`) or delete (`None`) the notepad draft.
+    Draft(Option<Vec<u8>>),
 }
+
+/// The notepad draft's file name (`.dpapi` appended when encrypted).
+const DRAFT: &str = "notepad-draft.json";
 
 /// Handle to the store. Reads run on the caller's thread; writes are queued
 /// to the writer thread. Dropping it finishes the queued writes.
@@ -193,6 +265,51 @@ impl DictationStore {
         let (tx, rx) = bounded(1);
         self.send(Cmd::Flush(tx));
         let _ = rx.recv();
+    }
+
+    /// Queues a new review state for a stored dictation (e.g. the user's
+    /// final text, spec §8.5). Skipped while the store is disabled.
+    pub fn set_status(&self, id: Uuid, status: RecordStatus) {
+        self.send(Cmd::SetStatus(id, status));
+    }
+
+    /// [`set_status`](Self::set_status) with `Reviewed { final_text }`.
+    pub fn mark_reviewed(&self, id: Uuid, final_text: impl Into<String>) {
+        self.set_status(
+            id,
+            RecordStatus::Reviewed {
+                final_text: final_text.into(),
+            },
+        );
+    }
+
+    /// Queues the notepad draft (any bytes; sealed like the dictations).
+    /// Skipped while the store is disabled.
+    pub fn save_draft(&self, draft: Vec<u8>) {
+        self.send(Cmd::Draft(Some(draft)));
+    }
+
+    /// Queues deleting the notepad draft.
+    pub fn clear_draft(&self) {
+        self.send(Cmd::Draft(None));
+    }
+
+    /// The notepad draft, if one is saved.
+    pub fn load_draft(&self) -> Result<Option<Vec<u8>>> {
+        for (name, encrypted) in [(format!("{DRAFT}.dpapi"), true), (DRAFT.to_string(), false)] {
+            let path = self.dir.join(name);
+            match std::fs::read(&path) {
+                Ok(bytes) if encrypted => {
+                    return crypto::unprotect(&bytes)
+                        .context("decrypting the notepad draft")
+                        .map(Some)
+                }
+                Ok(bytes) => return Ok(Some(bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+            }
+        }
+        Ok(None)
     }
 
     /// The dictation with this id, if stored.
@@ -434,6 +551,18 @@ impl Writer {
                 Ok(Cmd::Flush(reply)) => {
                     let _ = reply.send(());
                 }
+                Ok(Cmd::SetStatus(id, status)) => {
+                    if let Err(e) = self.set_status(id, status) {
+                        warn!("Could not update dictation {id}: {e:#}");
+                        on_error(e);
+                    }
+                }
+                Ok(Cmd::Draft(draft)) => {
+                    if let Err(e) = self.draft(draft) {
+                        warn!("Could not save the notepad draft: {e:#}");
+                        on_error(e);
+                    }
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
@@ -454,11 +583,7 @@ impl Writer {
             debug!("Dictation store disabled; not saving");
             return Ok(());
         }
-        let encrypt = cfg.encrypt && crypto::available();
-        if cfg.encrypt && !encrypt && !self.warned_plaintext {
-            warn!("No encryption backend on this platform: dictations are stored unencrypted");
-            self.warned_plaintext = true;
-        }
+        let encrypt = self.encrypt(&cfg);
         let seal = |bytes: Vec<u8>| {
             if encrypt {
                 crypto::protect(&bytes)
@@ -521,6 +646,81 @@ impl Writer {
         Ok(())
     }
 
+    /// Whether to encrypt now (warns once when it can't).
+    fn encrypt(&mut self, cfg: &RecordingStoreSettings) -> bool {
+        let encrypt = cfg.encrypt && crypto::available();
+        if cfg.encrypt && !encrypt && !self.warned_plaintext {
+            warn!("No encryption backend on this platform: dictations are stored unencrypted");
+            self.warned_plaintext = true;
+        }
+        encrypt
+    }
+
+    fn set_status(&mut self, id: Uuid, status: RecordStatus) -> Result<()> {
+        if !(self.settings)().enabled {
+            return Ok(());
+        }
+        let Some(conn) = self.conn(false)? else {
+            return Ok(());
+        };
+        let row: Option<(Vec<u8>, bool)> = conn
+            .query_row(
+                "SELECT payload, encrypted FROM dictations WHERE id = ?1",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((payload, encrypted)) = row else {
+            debug!("Dictation {id} is not stored; status not updated");
+            return Ok(());
+        };
+        let json = if encrypted {
+            crypto::unprotect(&payload)?
+        } else {
+            payload
+        };
+        let mut p: Payload = serde_json::from_slice(&json)?;
+        p.status = status;
+        let json = serde_json::to_vec(&p)?;
+        // Kept as sealed as it was: the row's flag says how to read it.
+        let payload = if encrypted {
+            crypto::protect(&json)?
+        } else {
+            json
+        };
+        conn.execute(
+            "UPDATE dictations SET payload = ?1 WHERE id = ?2",
+            params![payload, id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    fn draft(&mut self, draft: Option<Vec<u8>>) -> Result<()> {
+        let cfg = (self.settings)();
+        let sealed = self.dir.join(format!("{DRAFT}.dpapi"));
+        let plain = self.dir.join(DRAFT);
+        let remove = |path: &Path| match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(e).with_context(|| format!("deleting {}", path.display()))
+            }
+            _ => Ok(()),
+        };
+        let Some(draft) = draft.filter(|_| cfg.enabled) else {
+            remove(&sealed)?;
+            return remove(&plain);
+        };
+        let encrypt = self.encrypt(&cfg);
+        let (path, other, bytes) = if encrypt {
+            (sealed, plain, crypto::protect(&draft)?)
+        } else {
+            (plain, sealed, draft)
+        };
+        std::fs::create_dir_all(&self.dir)
+            .with_context(|| format!("creating {}", self.dir.display()))?;
+        crate::settings::atomic_write(&path, &bytes)?;
+        remove(&other)
+    }
+
     fn delete_all(&mut self) -> Result<()> {
         // Close the index first: Windows can't delete an open file.
         self.conn = None;
@@ -538,6 +738,16 @@ impl Writer {
         let days = (self.settings)().retention_days;
         let cutoff = (now - TimeDelta::days(i64::from(days))).timestamp_millis();
         let dir = self.dir.clone();
+        // The notepad draft follows the same retention.
+        for name in [format!("{DRAFT}.dpapi"), DRAFT.to_string()] {
+            let path = dir.join(name);
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified());
+            if let Ok(modified) = modified {
+                if DateTime::<Utc>::from(modified).timestamp_millis() < cutoff {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
         let Some(conn) = self.conn(false)? else {
             return Ok(0);
         };

@@ -37,10 +37,15 @@ enum Command {
     Suspend(Sender<()>),
     /// Register again what `Suspend` removed.
     Resume,
+    /// Replace (or with `None` remove) the notepad shortcut.
+    SetNotepad(Option<Hotkey>, Sender<Result<(), String>>),
     Shutdown,
 }
 
 type CommandSender = Arc<Mutex<Sender<Command>>>;
+
+/// What the notepad shortcut runs when pressed.
+type NotepadHook = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -53,6 +58,7 @@ pub struct Shortcuts {
     thread: Mutex<Option<JoinHandle<()>>>,
     /// Held for the length of a capture: only one at a time.
     capturing: Mutex<()>,
+    notepad: NotepadHook,
 }
 
 /// Checks that `raw` is a shortcut handy-keys accepts. Modifier-only combos
@@ -93,15 +99,35 @@ impl Shortcuts {
             .register(hotkey)
             .map_err(|e| anyhow!("Failed to register '{shortcut}': {e}"))?;
         let (tx, rx) = mpsc::channel();
+        let notepad: NotepadHook = Arc::new(Mutex::new(None));
+        let hook = Arc::clone(&notepad);
         let thread = thread::Builder::new()
             .name("medict-shortcuts".into())
-            .spawn(move || manager_thread(rx, manager, hotkey, main, Box::new(on_input)))
+            .spawn(move || manager_thread(rx, manager, hotkey, main, Box::new(on_input), hook))
             .context("starting the shortcuts thread")?;
         Ok(Shortcuts {
             tx: Arc::new(Mutex::new(tx)),
             thread: Mutex::new(Some(thread)),
             capturing: Mutex::new(()),
+            notepad,
         })
+    }
+
+    /// Binds the notepad shortcut (`None` removes it); `on_press` runs on
+    /// the manager thread at each press and must not block. On failure the
+    /// old binding stays.
+    pub fn set_notepad(
+        &self,
+        shortcut: Option<&str>,
+        on_press: impl Fn() + Send + 'static,
+    ) -> Result<()> {
+        let hotkey = shortcut.map(parse).transpose()?;
+        *lock(&self.notepad) = Some(Box::new(on_press));
+        let (tx, rx) = mpsc::channel();
+        self.send(Command::SetNotepad(hotkey, tx))?;
+        rx.recv()
+            .map_err(|_| anyhow!("the shortcuts thread stopped"))?
+            .map_err(|e| anyhow!(e))
     }
 
     /// Replaces the dictation shortcut. On failure the old one stays.
@@ -226,6 +252,7 @@ fn manager_thread(
     hotkey: Hotkey,
     main_id: HotkeyId,
     on_input: Box<dyn Fn(DictationInput) + Send>,
+    notepad_hook: NotepadHook,
 ) {
     info!("shortcuts thread started");
     let mut main = Registered {
@@ -235,6 +262,7 @@ fn manager_thread(
     let mut cancel = Hotkey::new(handy_keys::Modifiers::empty(), Key::Escape)
         .ok()
         .map(|hotkey| Registered { hotkey, id: None });
+    let mut notepad: Option<Registered> = None;
     let mut cancel_wanted = false;
     let mut suspended = false;
 
@@ -250,6 +278,10 @@ fn manager_thread(
                 });
             } else if pressed && cancel.as_ref().is_some_and(|c| Some(event.id) == c.id) {
                 on_input(DictationInput::Cancel(InputSource::Keyboard));
+            } else if pressed && notepad.as_ref().is_some_and(|n| Some(event.id) == n.id) {
+                if let Some(hook) = lock(&notepad_hook).as_ref() {
+                    hook();
+                }
             }
         }
 
@@ -295,6 +327,9 @@ fn manager_thread(
                 if let Some(c) = cancel.as_mut() {
                     set_registered(&manager, c, false, "cancel");
                 }
+                if let Some(n) = notepad.as_mut() {
+                    set_registered(&manager, n, false, "notepad");
+                }
                 let _ = reply.send(());
             }
             Ok(Command::Resume) => {
@@ -304,7 +339,41 @@ fn manager_thread(
                     if let Some(c) = cancel.as_mut() {
                         set_registered(&manager, c, cancel_wanted, "cancel");
                     }
+                    if let Some(n) = notepad.as_mut() {
+                        set_registered(&manager, n, true, "notepad");
+                    }
                 }
+            }
+            Ok(Command::SetNotepad(new, reply)) => {
+                let result = match new {
+                    _ if notepad.as_ref().map(|n| n.hotkey) == new => Ok(()),
+                    None => {
+                        if let Some(mut old) = notepad.take() {
+                            set_registered(&manager, &mut old, false, "notepad");
+                        }
+                        Ok(())
+                    }
+                    // Applied on resume.
+                    Some(hotkey) if suspended => {
+                        notepad = Some(Registered { hotkey, id: None });
+                        Ok(())
+                    }
+                    // Register first so a refusal keeps the old one.
+                    Some(hotkey) => match manager.register(hotkey) {
+                        Ok(id) => {
+                            if let Some(mut old) = notepad.take() {
+                                set_registered(&manager, &mut old, false, "notepad");
+                            }
+                            notepad = Some(Registered {
+                                hotkey,
+                                id: Some(id),
+                            });
+                            Ok(())
+                        }
+                        Err(e) => Err(format!("Failed to register the notepad shortcut: {e}")),
+                    },
+                };
+                let _ = reply.send(result);
             }
             Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}

@@ -81,6 +81,11 @@ pub trait Pipeline: Send + Sync + 'static {
     /// the pipeline, with `profile`): keep it in the dictation store if that
     /// is enabled. Must not block. The default keeps nothing.
     fn record(&self, _raw: &str, _inserted: &str, _profile: &Profile) {}
+    /// A profile to use instead of the active one (the notepad's own, while
+    /// it is the destination). The default: none.
+    fn profile_id(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The profile the text pipeline uses: `Settings.active_profile`; if it is
@@ -335,8 +340,12 @@ impl Inner {
         }
     }
 
+    /// The pipeline's profile if it names one that exists, else the active one.
     fn active_profile(&self) -> Profile {
-        active_profile(&self.settings.get(), &self.profiles)
+        self.pipeline
+            .profile_id()
+            .and_then(|id| self.profiles.get(&id))
+            .unwrap_or_else(|| active_profile(&self.settings.get(), &self.profiles))
     }
 
     /// Committed live text from the transcription (via the host tap).
@@ -467,7 +476,7 @@ impl Effects for Inner {
         if settings.streaming_output == StreamingOutput::Progressive {
             let live = Progressive::begin(
                 Arc::clone(&self.pipeline),
-                active_profile(&settings, &self.profiles),
+                self.active_profile(),
                 generation,
                 Arc::clone(&self.generation),
             );

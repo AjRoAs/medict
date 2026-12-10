@@ -38,6 +38,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 earshot = "1.2.2"
 rustfft = "6.4.0"
 handy-recorder = "0.1.2"
+# Dictation playback (spec §7.3): the same cpal fork handy-recorder uses.
+handy-cpal = "=0.18.2"
 enigo = "0.6.1"
 handy-keys = "0.3.5"
 # Clipboard access (what tauri-plugin-clipboard-manager wraps). Default features

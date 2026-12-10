@@ -37,6 +37,11 @@ pub enum NoticeCode {
     /// A dictation could not be saved to the dictation store (it was still
     /// pasted). Detail: the error.
     StoreWriteFailed,
+    /// The notepad's text could not be sent to the target window; it stays
+    /// in the notepad and is on the clipboard. Detail: the error.
+    NotepadSendFailed,
+    /// Play found no dictation audio under the cursor.
+    NoAudioForText,
 }
 
 impl NoticeCode {
@@ -46,7 +51,8 @@ impl NoticeCode {
             | NoticeCode::FocusChangedDuringProgressive
             | NoticeCode::ShortcutUnavailable
             | NoticeCode::ProgressiveIncomplete
-            | NoticeCode::StoreWriteFailed => NoticeLevel::Warning,
+            | NoticeCode::StoreWriteFailed
+            | NoticeCode::NoAudioForText => NoticeLevel::Warning,
             NoticeCode::NoModelSelected
             | NoticeCode::ModelLoadFailed
             | NoticeCode::MicrophoneUnavailable
@@ -55,7 +61,8 @@ impl NoticeCode {
             | NoticeCode::DownloadFailed
             // A disconnect cancels the dictation: nothing came out.
             | NoticeCode::DeviceDisconnected
-            | NoticeCode::InvalidConfig => NoticeLevel::Error,
+            | NoticeCode::InvalidConfig
+            | NoticeCode::NotepadSendFailed => NoticeLevel::Error,
         }
     }
 }
@@ -109,4 +116,6 @@ pub enum CoreEvent {
     ModelsChanged,
     SettingsChanged,
     ProfilesChanged,
+    /// Where dictated text goes now (for the pill and the tray).
+    DestinationChanged(crate::target::Target),
 }

@@ -149,3 +149,53 @@ fn purge_deletes_only_expired_dictations() {
     assert!(!old_audio.exists());
     assert!(store.get(fresh.id).expect("get").is_some());
 }
+
+#[test]
+fn status_and_draft_round_trip() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let store = store(tmp.path(), true, true);
+    let rec = record(Utc::now());
+    store.save(rec.clone(), vec![0.0; 160]);
+    store.mark_reviewed(rec.id, "Tome 5 mg al día");
+    store.save_draft(b"draft".to_vec());
+    store.flush();
+    let got = store.get(rec.id).expect("get").expect("stored");
+    assert_eq!(
+        got.status,
+        RecordStatus::Reviewed {
+            final_text: "Tome 5 mg al día".into()
+        }
+    );
+    assert_eq!(store.load_draft().expect("draft"), Some(b"draft".to_vec()));
+    store.clear_draft();
+    store.flush();
+    assert_eq!(store.load_draft().expect("draft"), None);
+}
+
+#[test]
+fn time_at_follows_the_trace_to_the_word() {
+    let mut rec = record(Utc::now());
+    rec.raw_text = "tome cinco miligramos al día".into();
+    rec.inserted_text = "Tome 5 mg al día".into();
+    rec.raw_to_inserted = crate::text::trace(&rec.raw_text, &rec.inserted_text);
+    let w = |text: &str, t0: i64| WordTiming {
+        text: format!(" {text}"),
+        t0_ms: t0,
+        t1_ms: t0 + 300,
+        p: None,
+    };
+    rec.words = vec![
+        w("tome", 0),
+        w("cinco", 400),
+        w("miligramos", 800),
+        w("al", 1500),
+        w("día", 1700),
+    ];
+    assert_eq!(rec.time_at(0), 0);
+    // "5 mg" came from "cinco miligramos": its start plays from "cinco".
+    assert_eq!(rec.time_at(5), 400);
+    // "día" (byte 13 of the inserted text).
+    assert_eq!(rec.time_at(13), 1700);
+    rec.words.clear();
+    assert_eq!(rec.time_at(13), 0);
+}

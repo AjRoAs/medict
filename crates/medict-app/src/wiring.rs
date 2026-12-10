@@ -9,6 +9,7 @@
 //! Both hold only weak references, so `main` keeps the sole strong
 //! `Arc<Core>` and can call `Core::shutdown` at exit.
 
+use crate::notepad;
 use crate::overlay::OverlayHandle;
 use crate::settings_ui;
 use crate::tray::{self, TrayModel};
@@ -29,6 +30,13 @@ pub enum ButtonCommand {
     Input(DictationInput),
     NextProfile,
     SetProfile(String),
+    ToggleNotepad,
+    Play,
+    StopPlayback,
+    /// Seek back (`true`) or forward by `playback.seek_ms`.
+    Seek {
+        back: bool,
+    },
 }
 
 /// Translates a button edge with `Settings.button_map` (keyed by the
@@ -54,6 +62,11 @@ pub fn map_button(
         (ButtonAction::Cancel, true) => input(DictationInput::Cancel(source())),
         (ButtonAction::NextProfile, true) => Some(ButtonCommand::NextProfile),
         (ButtonAction::SetProfile(id), true) => Some(ButtonCommand::SetProfile(id.clone())),
+        (ButtonAction::ToggleNotepad, true) => Some(ButtonCommand::ToggleNotepad),
+        (ButtonAction::PlayDictationAudio, true) => Some(ButtonCommand::Play),
+        (ButtonAction::StopPlayback, true) => Some(ButtonCommand::StopPlayback),
+        (ButtonAction::SeekBack, true) => Some(ButtonCommand::Seek { back: true }),
+        (ButtonAction::SeekForward, true) => Some(ButtonCommand::Seek { back: false }),
         _ => None,
     }
 }
@@ -171,6 +184,7 @@ fn core_event_loop(
         overlay.event(&event);
         settings.core_event(&event);
         wizard.core_event(&event);
+        notepad::core_event(&event);
         match &event {
             CoreEvent::State(state) => {
                 info!("Dictation state: {state:?}");
@@ -195,6 +209,7 @@ fn core_event_loop(
                 }
             }
             CoreEvent::DownloadProgress { .. } | CoreEvent::ModelsChanged => {}
+            CoreEvent::DestinationChanged(target) => info!("Dictation destination: {target:?}"),
         }
         if model.on_event(&event) {
             let snapshot = model.clone();
@@ -276,6 +291,13 @@ fn device_event_loop(
                         }
                     }
                     Some(ButtonCommand::SetProfile(id)) => set_profile(&core, &id),
+                    Some(ButtonCommand::ToggleNotepad) => notepad::toggle(),
+                    Some(ButtonCommand::Play) => notepad::play(),
+                    Some(ButtonCommand::StopPlayback) => core.playback().stop(),
+                    Some(ButtonCommand::Seek { back }) => {
+                        let ms = i64::from(core.settings().playback.seek_ms);
+                        core.playback().seek(if back { -ms } else { ms });
+                    }
                     None => {}
                 }
             }
@@ -388,8 +410,29 @@ mod tests {
     }
 
     #[test]
+    fn playback_buttons_by_default() {
+        assert_eq!(
+            map(DictationButton::Play, true, false),
+            Some(ButtonCommand::Play)
+        );
+        assert_eq!(map(DictationButton::Play, false, false), None);
+        assert_eq!(
+            map(DictationButton::Stop, true, false),
+            Some(ButtonCommand::StopPlayback)
+        );
+        assert_eq!(
+            map(DictationButton::Rewind, true, false),
+            Some(ButtonCommand::Seek { back: true })
+        );
+        assert_eq!(
+            map(DictationButton::FastForward, true, false),
+            Some(ButtonCommand::Seek { back: false })
+        );
+    }
+
+    #[test]
     fn unknown_and_unmapped_buttons_are_ignored() {
-        assert_eq!(map(DictationButton::Play, true, false), None);
+        assert_eq!(map(DictationButton::F3, true, false), None);
         assert_eq!(map(DictationButton::Other(7), true, false), None);
         let mut m = BTreeMap::new();
         m.insert("Record".to_string(), ButtonAction::None);

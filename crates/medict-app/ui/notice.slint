@@ -18,6 +18,8 @@ export enum NoticeKind {
     shortcut-unavailable,
     progressive-incomplete,
     store-write-failed,
+    notepad-send-failed,
+    no-audio-for-text,
 }
 
 export global NoticeText {
@@ -35,6 +37,8 @@ export global NoticeText {
         if kind == NoticeKind.shortcut-unavailable { return @tr("Shortcut Unavailable"); }
         if kind == NoticeKind.progressive-incomplete { return @tr("Partly Typed, Full Text Copied"); }
         if kind == NoticeKind.store-write-failed { return @tr("Dictation Not Saved to History"); }
+        if kind == NoticeKind.notepad-send-failed { return @tr("Notepad Text Not Sent, Copied Instead"); }
+        if kind == NoticeKind.no-audio-for-text { return @tr("This Text Has No Saved Audio"); }
         return "";
     }
 }

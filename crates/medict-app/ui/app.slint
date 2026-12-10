@@ -1,7 +1,8 @@
 // Root of the app's UI: every top-level component the Rust side creates.
 //
-// The tray (`tray.slint`), the overlay pill (`overlay.slint`) and the settings
-// window (`settings/`) and the first-run wizard (`wizard.slint`).
+// The tray (`tray.slint`), the overlay pill (`overlay.slint`), the settings
+// window (`settings/`), the first-run wizard (`wizard.slint`) and the
+// dictation notepad (`notepad.slint`).
 
 export { Tray, TrayState, ProfileItem } from "tray.slint";
 export { NoticeKind, NoticeText } from "notice.slint";
@@ -19,3 +20,4 @@ export {
     DiagByte,
     DiagLine,
 } from "settings/state.slint";
+export { NotepadWindow, NotepadConfirm, DoubtfulWord } from "notepad.slint";

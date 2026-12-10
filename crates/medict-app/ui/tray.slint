@@ -23,13 +23,17 @@ export component Tray inherits SystemTrayIcon {
     /// The taskbar is light, so the tray needs the dark glyphs.
     in property <bool> light-taskbar: false;
     in property <[ProfileItem]> profiles;
+    /// Dictation goes into the notepad.
+    in property <bool> notepad: false;
 
     callback toggle-dictation();
     callback select-profile(string);
     callback open-settings();
+    callback open-notepad();
     callback quit();
 
-    tooltip: notice == NoticeKind.none ? "medict" : "medict — " + NoticeText.title(notice);
+    tooltip: (notepad ? "medict (" + @tr("Dictation notepad") + ")" : "medict")
+        + (notice == NoticeKind.none ? "" : " — " + NoticeText.title(notice));
     title: "medict";
 
     // Light glyphs on a dark taskbar, dark glyphs on a light one. The warning
@@ -57,6 +61,12 @@ export component Tray inherits SystemTrayIcon {
                 checked: profile.active;
                 activated => { root.select-profile(profile.id); }
             }
+        }
+        MenuItem {
+            title: @tr("Dictation notepad");
+            checkable: true;
+            checked: root.notepad;
+            activated => { root.open-notepad(); }
         }
         MenuSeparator { }
         MenuItem {

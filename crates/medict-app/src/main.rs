@@ -5,6 +5,7 @@
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
 mod jobs;
+mod notepad;
 mod overlay;
 mod overlay_native;
 mod permissions;
@@ -235,6 +236,7 @@ fn run(
     }
     let settings_window = SettingsWindow::new().context("creating the settings window")?;
     let wizard_window = WizardWindow::new().context("creating the wizard window")?;
+    let notepad_window = NotepadWindow::new().context("creating the notepad window")?;
     let overlay =
         overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
     let overlay = overlay::install(overlay);
@@ -264,6 +266,8 @@ fn run(
     let (monitor, device_events) = DeviceMonitor::start(profiles, Arc::clone(&diagnostic));
     let monitor = Arc::new(monitor);
     let wizard = wizard_ui::install(&wizard_window, Arc::downgrade(&core));
+    notepad::install(notepad_window, Arc::downgrade(&core));
+    core.on_notepad_shortcut(notepad::toggle);
     let settings = settings_ui::install(
         &settings_window,
         Arc::downgrade(&core),
@@ -300,6 +304,7 @@ fn run(
         let settings = Arc::clone(&settings);
         tray.on_open_settings(move || show_settings(&window, &settings));
     }
+    tray.on_open_notepad(notepad::toggle);
     let core_slot = Arc::new(Mutex::new(Some(Arc::clone(&core))));
     {
         let slot = Arc::clone(&core_slot);

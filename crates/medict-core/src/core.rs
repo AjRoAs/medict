@@ -2,6 +2,7 @@
 //! manager, runs dictations, and reports everything as [`CoreEvent`]s on
 //! the channel [`Core::start`] returns.
 
+use crate::audio::playback::Playback;
 use crate::audio::toolkit::VadPolicy;
 use crate::audio::{list_input_devices, recording_notice_code, AudioDevice, AudioRecordingManager};
 use crate::dictation::{self, Dictation, DictationError, Pipeline};
@@ -9,11 +10,14 @@ use crate::engine::EngineSupervisor;
 use crate::events::{CoreEvent, DictationState, Notice, NoticeCode};
 use crate::host::{Host, Paths};
 use crate::models::{ModelInfo, ModelManager};
-use crate::output::{active_window_id, clipboard, MainThread, Output, PasteConfig, PasteOutcome};
+use crate::output::{
+    active_window_id, clipboard, focus_window, MainThread, Output, PasteConfig, PasteOutcome,
+};
 use crate::profiles::{Profile, ProfileStore};
 use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
 use crate::store::{AudioRef, DictationRecord, DictationStore, RecordStatus, WordTiming};
+use crate::target::{Target, TextTarget};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
     report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
@@ -23,8 +27,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Utc};
 use crossbeam_channel::Receiver;
 use log::{debug, error, info, warn};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 /// What [`Core::start`] needs from the app.
@@ -34,6 +38,50 @@ pub struct CoreConfig {
     pub main_thread: Arc<dyn MainThread>,
     /// `false` keeps transcription on the CPU.
     pub gpu_allowed: bool,
+}
+
+/// Where dictated text goes (spec §8.6), shared by the core and its pipeline.
+#[derive(Default)]
+struct Destination {
+    notepad: RwLock<Option<Arc<dyn TextTarget>>>,
+    /// The notepad's "dictate here" switch.
+    notepad_on: AtomicBool,
+    /// The last destination announced with `DestinationChanged`.
+    announced: Mutex<Option<Target>>,
+}
+
+impl Destination {
+    /// The notepad, while it exists and is the destination.
+    fn notepad(&self) -> Option<Arc<dyn TextTarget>> {
+        if !self.notepad_on.load(Ordering::Acquire) {
+            return None;
+        }
+        self.notepad
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .filter(|t| t.is_alive())
+    }
+
+    fn current(&self) -> Target {
+        if self.notepad().is_some() {
+            Target::Notepad
+        } else {
+            Target::Active
+        }
+    }
+
+    /// Emits `DestinationChanged` if the destination differs from the last
+    /// one announced.
+    fn announce(&self, host: &Host) {
+        let now = self.current();
+        let mut last = lock(&self.announced);
+        if *last != Some(now) {
+            *last = Some(now);
+            drop(last);
+            host.emit(CoreEvent::DestinationChanged(now));
+        }
+    }
 }
 
 /// The recorder's name for the dictation's recordings (Handy's binding id).
@@ -52,8 +100,11 @@ struct CorePipeline {
     /// When the current recording started.
     started_at: Mutex<DateTime<Utc>>,
     /// The last transcription's audio and timings, held for
-    /// [`Pipeline::record`] while the dictation store is enabled.
+    /// [`Pipeline::record`] while the dictation store is enabled or the
+    /// notepad is the destination.
     captured: Mutex<Option<Captured>>,
+    destination: Arc<Destination>,
+    playback: Arc<Playback>,
 }
 
 /// What the dictation store needs from a transcription besides its texts.
@@ -72,6 +123,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Pipeline for CorePipeline {
     fn start(&self) -> Result<(), DictationError> {
+        // Recording stops any playback (spec §7.3).
+        self.playback.stop();
         let tm = &self.tm;
         // Load the model in the background (and the VAD) while the
         // microphone opens.
@@ -167,13 +220,10 @@ impl Pipeline for CorePipeline {
             return Ok(String::new());
         }
         let ended_at = Utc::now();
-        // Only copied when it will be kept.
-        let kept = self
-            .settings
-            .get()
-            .recording_store
-            .enabled
-            .then(|| samples.clone());
+        // Only copied when it will be kept (the notepad keeps it in memory).
+        let keep =
+            self.settings.get().recording_store.enabled || self.destination.notepad().is_some();
+        let kept = keep.then(|| samples.clone());
         let result = self.tm.transcribe_recording(samples);
         if rm.was_cancelled_since(generation) {
             return Err(DictationError::Cancelled);
@@ -200,17 +250,15 @@ impl Pipeline for CorePipeline {
     }
 
     fn paste(&self, text: &str) -> Result<()> {
-        let cfg = PasteConfig {
-            method: self.settings.get().paste_method,
-            ..PasteConfig::default()
-        };
-        match self.output.paste(text, &cfg) {
-            Ok(PasteOutcome::Pasted) => Ok(()),
-            Ok(PasteOutcome::Blocked) => Err(anyhow!(
-                "the focused window does not accept input from Medict"
-            )),
-            Err(e) => Err(e.into()),
+        // The notepad takes the text straight into its model, focused or not
+        // (never the clipboard: it could be the focused window itself).
+        if let Some(notepad) = self.destination.notepad() {
+            return notepad
+                .insert_at_caret(text)
+                .map(|_| ())
+                .map_err(|e| anyhow!(e));
         }
+        self.paste_active(text)
     }
 
     fn copy_to_clipboard(&self, text: &str) -> Result<()> {
@@ -218,6 +266,10 @@ impl Pipeline for CorePipeline {
     }
 
     fn active_window_id(&self) -> Option<u64> {
+        // Focus doesn't matter while the notepad takes the text.
+        if self.destination.notepad().is_some() {
+            return None;
+        }
         active_window_id()
     }
 
@@ -225,11 +277,18 @@ impl Pipeline for CorePipeline {
         self.rm.last_input_silent()
     }
 
+    fn profile_id(&self) -> Option<String> {
+        self.destination.notepad()?;
+        self.settings.get().notepad.profile
+    }
+
     fn record(&self, raw: &str, inserted: &str, profile: &Profile) {
         let Some(c) = lock(&self.captured).take() else {
             return;
         };
-        if !self.settings.get().recording_store.enabled {
+        let store = self.settings.get().recording_store.enabled;
+        let notepad = self.destination.notepad();
+        if !store && notepad.is_none() {
             return;
         }
         let record = DictationRecord {
@@ -249,7 +308,31 @@ impl Pipeline for CorePipeline {
             status: RecordStatus::Fresh,
             for_training: false,
         };
-        self.store.save(record, c.samples);
+        match (notepad, store) {
+            (Some(notepad), true) => {
+                notepad.dictation_finished(&record, Arc::from(c.samples.as_slice()));
+                self.store.save(record, c.samples);
+            }
+            (Some(notepad), false) => notepad.dictation_finished(&record, Arc::from(c.samples)),
+            (None, _) => self.store.save(record, c.samples),
+        }
+    }
+}
+
+impl CorePipeline {
+    /// Pastes into the focused window with the paste path.
+    fn paste_active(&self, text: &str) -> Result<()> {
+        let cfg = PasteConfig {
+            method: self.settings.get().paste_method,
+            ..PasteConfig::default()
+        };
+        match self.output.paste(text, &cfg) {
+            Ok(PasteOutcome::Pasted) => Ok(()),
+            Ok(PasteOutcome::Blocked) => Err(anyhow!(
+                "the focused window does not accept input from Medict"
+            )),
+            Err(e) => Err(e.into()),
+        }
     }
 }
 
@@ -274,6 +357,24 @@ fn start_shortcuts(
     Ok(Arc::new(shortcuts))
 }
 
+/// What the notepad shortcut calls (set by the app).
+type NotepadHook = Arc<RwLock<Option<Arc<dyn Fn() + Send + Sync>>>>;
+
+/// Binds the notepad shortcut (`None` unbinds) to call `hook`.
+fn bind_notepad_shortcut(
+    shortcuts: &Shortcuts,
+    shortcut: Option<&str>,
+    hook: &NotepadHook,
+) -> Result<()> {
+    let hook = Arc::clone(hook);
+    shortcuts.set_notepad(shortcut.filter(|s| !s.trim().is_empty()), move || {
+        let f = hook.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(f) = f {
+            f();
+        }
+    })
+}
+
 /// The dictation core. Every method may be called from the UI thread; slow
 /// work (model loads, downloads, transcription, pasting) runs elsewhere.
 pub struct Core {
@@ -285,6 +386,10 @@ pub struct Core {
     rm: Arc<AudioRecordingManager>,
     dictation: Arc<Dictation>,
     store: Arc<DictationStore>,
+    pipeline: Arc<CorePipeline>,
+    destination: Arc<Destination>,
+    playback: Arc<Playback>,
+    notepad_hook: NotepadHook,
     /// `None` when the keyboard hook could not be registered (a notice was
     /// raised); a later shortcut change tries again.
     shortcuts: Mutex<Option<Arc<Shortcuts>>>,
@@ -336,6 +441,8 @@ impl Core {
                 },
             ))
         };
+        let destination = Arc::new(Destination::default());
+        let playback = Arc::new(Playback::new());
         let pipeline = Arc::new(CorePipeline {
             settings: settings.clone(),
             models: Arc::clone(&models),
@@ -346,13 +453,16 @@ impl Core {
             store: Arc::clone(&store),
             started_at: Mutex::new(Utc::now()),
             captured: Mutex::new(None),
+            destination: Arc::clone(&destination),
+            playback: Arc::clone(&playback),
         });
         let dictation = Arc::new(Dictation::new(
             host.clone(),
             settings.clone(),
             profiles.clone(),
-            pipeline,
+            Arc::clone(&pipeline) as Arc<dyn crate::dictation::Pipeline>,
         ));
+        let notepad_hook: NotepadHook = Arc::new(RwLock::new(None));
         let shortcut = settings.get().shortcut;
         let shortcuts = match start_shortcuts(&host, &dictation, &shortcut) {
             Ok(s) => Some(s),
@@ -365,6 +475,15 @@ impl Core {
                 None
             }
         };
+        if let (Some(s), Some(np)) = (&shortcuts, settings.get().notepad.shortcut) {
+            if let Err(e) = bind_notepad_shortcut(s, Some(&np), &notepad_hook) {
+                warn!("Notepad shortcut {np:?} unavailable: {e:#}");
+                host.notice(
+                    Notice::new(NoticeCode::ShortcutUnavailable)
+                        .with_detail(format!("{np}: {e:#}")),
+                );
+            }
+        }
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -394,6 +513,10 @@ impl Core {
                 rm,
                 dictation,
                 store,
+                pipeline,
+                destination,
+                playback,
+                notepad_hook,
                 shortcuts: Mutex::new(shortcuts),
                 runtime,
             },
@@ -455,6 +578,17 @@ impl Core {
         } else {
             None
         };
+        let notepad_rebound = next.notepad.shortcut != before.notepad.shortcut;
+        if notepad_rebound {
+            if let Err(e) = self.rebind_notepad_shortcut(next.notepad.shortcut.as_deref()) {
+                if rebound.is_some() {
+                    if let Err(e) = self.rebind_shortcut(&before.shortcut) {
+                        warn!("Could not restore the previous shortcut: {e:#}");
+                    }
+                }
+                return Err(e);
+            }
+        }
         let after = match self
             .settings
             .update(|current| apply_changes(&before, &next, current))
@@ -465,6 +599,12 @@ impl Core {
                 if rebound.is_some() {
                     if let Err(e) = self.rebind_shortcut(&before.shortcut) {
                         warn!("Could not restore the previous shortcut: {e:#}");
+                    }
+                }
+                if notepad_rebound {
+                    if let Err(e) = self.rebind_notepad_shortcut(before.notepad.shortcut.as_deref())
+                    {
+                        warn!("Could not restore the previous notepad shortcut: {e:#}");
                     }
                 }
                 return Err(e);
@@ -492,6 +632,81 @@ impl Core {
                 Ok(())
             }
         }
+    }
+
+    /// Binds the notepad shortcut (`None` unbinds). Fails if the keyboard
+    /// hook isn't running or the OS refuses the combination.
+    fn rebind_notepad_shortcut(&self, shortcut: Option<&str>) -> Result<()> {
+        let guard = self.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(s) => bind_notepad_shortcut(s, shortcut, &self.notepad_hook),
+            None if shortcut.is_none() => Ok(()),
+            None => bail!("the keyboard hook is not running"),
+        }
+    }
+
+    /// What the notepad shortcut (`Settings.notepad.shortcut`) does. Runs on
+    /// the shortcut thread: it must not block.
+    pub fn on_notepad_shortcut(&self, f: impl Fn() + Send + Sync + 'static) {
+        *self.notepad_hook.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(f));
+    }
+
+    /// Installs (or with `None` removes) the notepad's [`TextTarget`]. While
+    /// it is installed, alive and switched on
+    /// ([`set_notepad_destination`](Self::set_notepad_destination)), every
+    /// dictation goes into it. Emits `DestinationChanged` on a change.
+    pub fn set_notepad(&self, target: Option<Arc<dyn TextTarget>>) {
+        *self
+            .destination
+            .notepad
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = target;
+        self.destination.announce(&self.host);
+    }
+
+    /// The notepad's "dictate here" switch. Emits `DestinationChanged` on a
+    /// change.
+    pub fn set_notepad_destination(&self, on: bool) {
+        self.destination.notepad_on.store(on, Ordering::Release);
+        self.destination.announce(&self.host);
+    }
+
+    /// Puts `text` on the clipboard.
+    pub fn copy_to_clipboard(&self, text: &str) -> Result<()> {
+        clipboard::write_text(text).map_err(|e| anyhow!(e))
+    }
+
+    /// Where dictated text goes now.
+    pub fn destination(&self) -> Target {
+        self.destination.current()
+    }
+
+    /// Dictation audio playback (spec §7). Recording stops it.
+    pub fn playback(&self) -> &Playback {
+        &self.playback
+    }
+
+    /// Brings `window` (an [`active_window_id`]) to the front and pastes
+    /// `text` there with the paste path. Blocks (focus wait, paste): call it
+    /// off the UI thread. Fails if the window couldn't be brought to front
+    /// or the paste failed; the text is then on the clipboard.
+    pub fn send_to_window(&self, window: u64, text: &str) -> Result<()> {
+        let focused = focus_window(window);
+        // Give the window a moment to take the focus before the keys.
+        std::thread::sleep(Duration::from_millis(150));
+        let result = if focused && active_window_id() == Some(window) {
+            self.pipeline.paste_active(text)
+        } else {
+            Err(anyhow!(
+                "Windows did not bring the target window to the front"
+            ))
+        };
+        if result.is_err() {
+            if let Err(e) = clipboard::write_text(text) {
+                warn!("Could not put the notepad text on the clipboard: {e}");
+            }
+        }
+        result
     }
 
     /// Waits for the user to press a key combination and returns it as a
@@ -656,6 +871,7 @@ impl Core {
     /// Stops dictation, unloads the model (the engine worker exits) and the
     /// async runtime.
     pub fn shutdown(self) {
+        self.playback.stop();
         self.host.set_observer(None);
         drop(self.shortcuts);
         self.dictation.shutdown();

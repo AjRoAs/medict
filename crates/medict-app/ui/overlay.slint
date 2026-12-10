@@ -24,6 +24,8 @@ export component Overlay inherits Window {
     /// The window is on screen (animations only run then). Off, nothing is
     /// drawn, so a hidden window never keeps a stale frame.
     in property <bool> on-screen: false;
+    /// Dictation goes into the notepad: the recording pill says so.
+    in property <bool> notepad: false;
     /// Size of the pill/panel inside the window, which is always as big as
     /// the largest of them: resizing a transparent window is where platforms
     /// leave stale frames behind. The window is click-through, so the empty
@@ -79,6 +81,13 @@ export component Overlay inherits Window {
                     background: #ff6b6b;
                     animate width { duration: 90ms; easing: ease-out; }
                 }
+            }
+            if root.notepad: Icon {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                tint: #ffffffcc;
+                commands: "M6 3h9l4 4v14h-13z M9 11h7 M9 15h7 M9 19h4";
             }
         }
 

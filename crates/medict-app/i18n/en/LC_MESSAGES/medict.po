@@ -564,3 +564,84 @@ msgstr "Delete all"
 
 msgid "Delete everything?"
 msgstr "Delete everything?"
+
+msgid "Dictation notepad"
+msgstr "Dictation notepad"
+
+msgid "Dictate here"
+msgstr "Dictate here"
+
+msgid "Send"
+msgstr "Send"
+
+msgid "Send to {}"
+msgstr "Send to {}"
+
+msgid "Copy all"
+msgstr "Copy all"
+
+msgid "Save as .txt"
+msgstr "Save as .txt"
+
+msgid "Sent. Clear the notepad?"
+msgstr "Sent. Clear the notepad?"
+
+msgid "The text has not been sent and will be lost. Close anyway?"
+msgstr "The text has not been sent and will be lost. Close anyway?"
+
+msgid "Clear the notepad?"
+msgstr "Clear the notepad?"
+
+msgid "Close"
+msgstr "Close"
+
+msgid "Check:"
+msgstr "Check:"
+
+msgid "Words: {}"
+msgstr "Words: {}"
+
+msgid "Audio {}"
+msgstr "Audio {}"
+
+msgid "Draft saved"
+msgstr "Draft saved"
+
+msgid "Saving…"
+msgstr "Saving…"
+
+msgid "Play"
+msgstr "Play"
+
+msgid "Pause"
+msgstr "Pause"
+
+msgid "Stop"
+msgstr "Stop"
+
+msgid "Always on top"
+msgstr "Always on top"
+
+msgid "Active profile"
+msgstr "Active profile"
+
+msgid "Open / close the notepad"
+msgstr "Open / close the notepad"
+
+msgid "Play / pause the dictation"
+msgstr "Play / pause the dictation"
+
+msgid "Stop playback"
+msgstr "Stop playback"
+
+msgid "Rewind"
+msgstr "Rewind"
+
+msgid "Fast forward"
+msgstr "Fast forward"
+
+msgid "Notepad Text Not Sent, Copied Instead"
+msgstr "Notepad Text Not Sent, Copied Instead"
+
+msgid "This Text Has No Saved Audio"
+msgstr "This Text Has No Saved Audio"

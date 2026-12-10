@@ -564,3 +564,84 @@ msgstr "Borrar todo"
 
 msgid "Delete everything?"
 msgstr "¿Borrar todo?"
+
+msgid "Dictation notepad"
+msgstr "Bloc de dictado"
+
+msgid "Dictate here"
+msgstr "Dictar aquí"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Send to {}"
+msgstr "Enviar a {}"
+
+msgid "Copy all"
+msgstr "Copiar todo"
+
+msgid "Save as .txt"
+msgstr "Guardar como .txt"
+
+msgid "Sent. Clear the notepad?"
+msgstr "Enviado. ¿Vaciar el bloc?"
+
+msgid "The text has not been sent and will be lost. Close anyway?"
+msgstr "El texto no se ha enviado y se perderá. ¿Cerrar igualmente?"
+
+msgid "Clear the notepad?"
+msgstr "¿Vaciar el bloc?"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Check:"
+msgstr "Revisar:"
+
+msgid "Words: {}"
+msgstr "Palabras: {}"
+
+msgid "Audio {}"
+msgstr "Audio {}"
+
+msgid "Draft saved"
+msgstr "Borrador guardado"
+
+msgid "Saving…"
+msgstr "Guardando…"
+
+msgid "Play"
+msgstr "Reproducir"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "Always on top"
+msgstr "Siempre encima"
+
+msgid "Active profile"
+msgstr "Perfil activo"
+
+msgid "Open / close the notepad"
+msgstr "Abrir / cerrar el bloc"
+
+msgid "Play / pause the dictation"
+msgstr "Reproducir / pausar el dictado"
+
+msgid "Stop playback"
+msgstr "Detener la reproducción"
+
+msgid "Rewind"
+msgstr "Retroceder"
+
+msgid "Fast forward"
+msgstr "Avanzar"
+
+msgid "Notepad Text Not Sent, Copied Instead"
+msgstr "Texto del bloc no enviado, copiado al portapapeles"
+
+msgid "This Text Has No Saved Audio"
+msgstr "Este texto no tiene audio guardado"

@@ -3,6 +3,7 @@
 //! pushed into the Slint `Tray` on the event loop.
 
 use crate::{NoticeKind, ProfileItem, Tray, TrayState};
+use medict_core::target::Target;
 use medict_core::{CoreEvent, DictationState, NoticeCode, Profile};
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
@@ -13,6 +14,8 @@ pub struct TrayModel {
     pub state: DictationState,
     /// Active notices, oldest first. The tray shows the newest.
     notices: Vec<NoticeCode>,
+    /// Dictation goes into the notepad.
+    pub notepad: bool,
 }
 
 impl Default for TrayModel {
@@ -20,6 +23,7 @@ impl Default for TrayModel {
         TrayModel {
             state: DictationState::Idle,
             notices: Vec::new(),
+            notepad: false,
         }
     }
 }
@@ -42,6 +46,10 @@ impl TrayModel {
                 let before = self.notices.len();
                 self.notices.retain(|c| c != code);
                 before != self.notices.len()
+            }
+            CoreEvent::DestinationChanged(target) => {
+                let notepad = *target == Target::Notepad;
+                std::mem::replace(&mut self.notepad, notepad) != notepad
             }
             _ => false,
         }
@@ -82,6 +90,8 @@ pub fn notice_kind(code: NoticeCode) -> NoticeKind {
         NoticeCode::ShortcutUnavailable => NoticeKind::ShortcutUnavailable,
         NoticeCode::ProgressiveIncomplete => NoticeKind::ProgressiveIncomplete,
         NoticeCode::StoreWriteFailed => NoticeKind::StoreWriteFailed,
+        NoticeCode::NotepadSendFailed => NoticeKind::NotepadSendFailed,
+        NoticeCode::NoAudioForText => NoticeKind::NoAudioForText,
     }
 }
 
@@ -101,6 +111,7 @@ pub fn profile_items(profiles: &[Profile], active: &str) -> Vec<ProfileItem> {
 pub fn apply(tray: &Tray, model: &TrayModel) {
     tray.set_state(model.tray_state());
     tray.set_notice(model.notice());
+    tray.set_notepad(model.notepad);
     tray.set_light_taskbar(light_taskbar());
 }
 

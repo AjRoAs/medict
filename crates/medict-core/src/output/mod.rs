@@ -306,6 +306,91 @@ pub fn active_window_id() -> Option<u64> {
     }
 }
 
+/// Whether the window [`active_window_id`] returned belongs to this process
+/// (medict's own windows). `false` when unknown.
+pub fn window_is_own(id: u64) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        let mut pid = 0u32;
+        // SAFETY: `pid` outlives the call; an invalid HWND leaves it 0.
+        unsafe { GetWindowThreadProcessId(HWND(id as usize as *mut _), Some(&mut pid)) };
+        // SAFETY: no arguments.
+        pid != 0 && pid == unsafe { GetCurrentProcessId() }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        id == u64::from(std::process::id())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = id;
+        false
+    }
+}
+
+/// The title of the window [`active_window_id`] returned, if it has one.
+pub fn window_title(id: u64) -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+        let mut buf = [0u16; 256];
+        // SAFETY: the buffer outlives the call; an invalid HWND gives 0.
+        let n = unsafe { GetWindowTextW(HWND(id as usize as *mut _), &mut buf) };
+        let n = usize::try_from(n).ok().filter(|n| *n > 0)?;
+        Some(String::from_utf16_lossy(&buf[..n.min(buf.len())]))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = id;
+        None
+    }
+}
+
+/// Brings the window [`active_window_id`] returned to the foreground, so a
+/// paste lands there. Windows only lets the foreground process do that, so
+/// this thread borrows the foreground thread's input state meanwhile (the
+/// `AttachThreadInput` trick). `false` if it didn't end up in front.
+pub fn focus_window(id: u64) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
+            SetForegroundWindow, ShowWindow, SW_RESTORE,
+        };
+        let hwnd = HWND(id as usize as *mut _);
+        // SAFETY: plain Win32 calls on window handles; a stale handle makes
+        // them fail, never crash. Attached input is detached before return.
+        unsafe {
+            if !IsWindow(Some(hwnd)).as_bool() {
+                return false;
+            }
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let me = GetCurrentThreadId();
+            let fg = GetWindowThreadProcessId(GetForegroundWindow(), None);
+            let attached = fg != 0 && fg != me && AttachThreadInput(me, fg, true).as_bool();
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            if attached {
+                let _ = AttachThreadInput(me, fg, false);
+            }
+            GetForegroundWindow() == hwnd
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = id;
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
