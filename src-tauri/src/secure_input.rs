@@ -389,7 +389,7 @@ mod imp {
         }
 
         let carbon_hotkey = handy_keys::Hotkey::new(widened, hotkey.key).ok()?;
-        Some((carbon_hotkey.to_medict_string(), degraded))
+        Some((carbon_hotkey.to_handy_string(), degraded))
     }
 
     /// Desired fallback for one binding, computed without plugin calls.
