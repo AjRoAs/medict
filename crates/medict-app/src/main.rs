@@ -112,6 +112,11 @@ fn main() {
             None
         }
     };
+    // No other instance took the command: medict isn't running, so there is
+    // nothing to cancel, and `--cancel` must not start it.
+    if matches!(cli.command(), CliCommand::Cancel) {
+        std::process::exit(0);
+    }
 
     let paths = match Paths::for_app() {
         Ok(p) => p,
@@ -413,8 +418,13 @@ fn shutdown_core(mut core: Arc<Core>) {
                 core = shared;
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Err(_) => {
+            Err(shared) => {
                 warn!("Core still in use at exit; skipping its shutdown");
+                // The process ends without Core::shutdown: stop any dictation
+                // and give the system audio back now, or a mute applied for
+                // the recording would outlive the app.
+                shared.input(DictationInput::Cancel(InputSource::Cli));
+                shared.release_audio();
                 return;
             }
         }

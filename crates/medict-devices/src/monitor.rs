@@ -364,10 +364,13 @@ impl ReaderCtx {
                 Err(_) => break true,
             }
         };
-        lock(&self.shared.devices).remove(&self.id);
+        // Disconnected goes out before the device leaves the list: once it is
+        // gone, the scan may see it again and send Connected, which must not
+        // overtake this Disconnected.
         if failed {
             let _ = self.events.send(DeviceEvent::Disconnected(self.id.clone()));
         }
+        lock(&self.shared.devices).remove(&self.id);
     }
 }
 

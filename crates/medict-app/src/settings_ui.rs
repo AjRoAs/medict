@@ -715,12 +715,15 @@ fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
                 s.set_capturing(true);
             }
             // Its own thread: the capture waits for a key for up to 10 s.
+            // It holds the core only briefly (before and after the wait), so
+            // a Quit meanwhile can still shut the core down.
             let ctl = Arc::clone(&ctl);
             std::thread::spawn(move || {
-                let outcome = ctl.core().map(|core| {
-                    core.capture_shortcut().and_then(|shortcut| {
-                        core.update_settings(|s| s.shortcut = shortcut)?;
-                        Ok(())
+                let capture = ctl.core().map(|core| core.shortcut_capture());
+                let outcome = capture.map(|capture| {
+                    capture().and_then(|shortcut| match ctl.core() {
+                        Some(core) => core.update_settings(|s| s.shortcut = shortcut),
+                        None => Ok(()),
                     })
                 });
                 if let Some(Err(e)) = &outcome {
