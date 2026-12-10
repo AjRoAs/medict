@@ -83,15 +83,6 @@ impl From<DictationButton> for String {
     }
 }
 
-/// Indicator state a device LED can show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Led {
-    Off,
-    Record,
-    Standby,
-    Insert,
-}
-
 /// Identity of a connected device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
@@ -100,6 +91,10 @@ pub struct DeviceInfo {
     pub vendor_id: u16,
     pub product_id: u16,
     pub serial: Option<String>,
+    /// Name of the matched [`crate::DeviceProfile`].
+    pub profile: String,
+    /// Whether the matched profile was validated on real hardware.
+    pub verified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

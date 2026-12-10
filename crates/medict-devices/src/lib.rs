@@ -6,8 +6,12 @@
 
 mod button;
 mod decode;
+mod led;
+mod monitor;
 mod profile;
 
-pub use button::{DeviceEvent, DeviceId, DeviceInfo, DictationButton, Led};
+pub use button::{DeviceEvent, DeviceId, DeviceInfo, DictationButton};
 pub use decode::Decoder;
+pub use led::Led;
+pub use monitor::{DeviceMonitor, HidApiBackend, HidBackend, HidHandle, RawDevice};
 pub use profile::{builtin_profiles, load_profiles, ButtonSpec, DeviceProfile, LedSpec};

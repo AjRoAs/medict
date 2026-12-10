@@ -8,6 +8,7 @@ description = "Dictation microphone profiles (SpeechMike, SpeechOne, PowerMic) a
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+hidapi = "2.6"
 
 [dev-dependencies]
 tempfile = "3"
