@@ -221,6 +221,9 @@ pub struct Settings {
     pub streaming_output: StreamingOutput,
     pub use_device_microphone: bool,
     /// Keyed by the dictation button's name ("Record", "Trigger", ...).
+    /// An unmapped button is stored as `ButtonAction::None`: a missing one
+    /// gets its default action on load (see [`with_default_buttons`]).
+    #[serde(deserialize_with = "with_default_buttons")]
     pub button_map: BTreeMap<String, ButtonAction>,
     pub paste_method: PasteMethod,
     pub recording_store: RecordingStoreSettings,
@@ -287,6 +290,16 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
     Ok(())
+}
+
+/// The saved button map over the default one, so a button whose default
+/// came after the file was written (Play, Rewind, ...) still works.
+fn with_default_buttons<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, ButtonAction>, D::Error> {
+    let mut map = Settings::default().button_map;
+    map.extend(BTreeMap::<String, ButtonAction>::deserialize(d)?);
+    Ok(map)
 }
 
 /// Copies every field `edited` changed from `base` into `current`, leaving
@@ -501,6 +514,10 @@ mod tests {
             ButtonAction::SetProfile("cardio".into())
         );
         assert_eq!(s.playback.seek_ms, 3000);
+        // Buttons the file doesn't name get their defaults; "None" stays.
+        assert_eq!(s.button_map["Play"], ButtonAction::PlayDictationAudio);
+        assert_eq!(s.button_map["FastForward"], ButtonAction::SeekForward);
+        assert_eq!(s.button_map["F3"], ButtonAction::None);
         assert_eq!(s.notepad, NotepadSettings::default());
     }
 

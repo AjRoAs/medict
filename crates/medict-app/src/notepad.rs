@@ -220,6 +220,18 @@ fn doubtful_words(record: &DictationRecord, span: &Span, text: &str) -> Vec<(Str
         .collect()
 }
 
+/// The notepad byte range of the word that starts at `ins` (an offset in
+/// the dictation's `inserted_text`), when one of the dictation's `spans`
+/// still holds it.
+fn word_range(text: &str, spans: &[Span], ins: usize) -> Option<Range<usize>> {
+    let span = spans.iter().find(|s| s.inserted.contains(&ins))?;
+    let at = floor_boundary(text, span.range.start + (ins - span.inserted.start));
+    let rest = text.get(at..span.range.end)?.trim_start();
+    let at = span.range.end - rest.len();
+    let end = at + rest.find(char::is_whitespace).unwrap_or(rest.len());
+    (end > at).then_some(at..end)
+}
+
 /// `ms` as `m:ss`.
 fn clock(ms: u64) -> String {
     let s = ms / 1000;
@@ -324,6 +336,8 @@ struct Notepad {
     profile_ids: Vec<Option<String>>,
     alive: Arc<AtomicBool>,
     sending: bool,
+    /// The dictation playing and the word of it selected as it sounds.
+    playing: Option<(Uuid, Option<Range<usize>>)>,
 }
 
 thread_local! {
@@ -410,6 +424,7 @@ pub fn install(window: NotepadWindow, core: Weak<Core>) {
         profile_ids: Vec::new(),
         alive: Arc::new(AtomicBool::new(false)),
         sending: false,
+        playing: None,
     };
     NOTEPAD.with(|n| *n.borrow_mut() = Some(notepad));
 }
@@ -489,6 +504,14 @@ fn connect(w: &NotepadWindow) {
     });
     w.on_play(|| {
         with(Notepad::play_at_cursor);
+    });
+    w.on_seek(|back| {
+        with(|n| {
+            if let Some(core) = n.core.upgrade() {
+                let ms = i64::from(core.settings().playback.seek_ms);
+                core.playback().seek(if back { -ms } else { ms });
+            }
+        });
     });
     w.on_stop(|| {
         with(|n| {
@@ -929,18 +952,69 @@ impl Notepad {
             later(move |n| n.progress(p));
         });
         match started {
-            Ok(()) => self.window.set_paused(false),
+            Ok(()) => {
+                self.window.set_paused(false);
+                // The highlight is the editor's selection: shown with its focus.
+                self.window.invoke_focus_editor();
+                self.playing = Some((id, None));
+            }
             Err(e) => warn!("Playback failed: {e:#}"),
         }
     }
 
     fn progress(&mut self, p: PlaybackProgress) {
         self.window.set_paused(p.paused);
+        self.window
+            .set_playback_progress(if p.finished || p.total_ms == 0 {
+                0.0
+            } else {
+                p.position_ms as f32 / p.total_ms as f32
+            });
         self.window.set_playback_status(if p.finished {
             SharedString::new()
         } else {
             format!("{} / {}", clock(p.position_ms), clock(p.total_ms)).into()
         });
+        if p.finished {
+            self.playing = None;
+        } else {
+            self.highlight_word(p.position_ms);
+        }
+    }
+
+    /// Selects the word of the playing dictation that sounds at `ms` (the
+    /// last one started by then), only when it changes so the user can still
+    /// move the caret between words.
+    fn highlight_word(&mut self, ms: u64) {
+        let Some((id, shown)) = self.playing.clone() else {
+            return;
+        };
+        let spans: Vec<Span> = self
+            .doc
+            .spans
+            .iter()
+            .filter(|s| s.id == Some(id))
+            .cloned()
+            .collect();
+        let ms = i64::try_from(ms).unwrap_or(i64::MAX);
+        let Some(ins) = self.entry(id).and_then(|e| {
+            let record = &e.record;
+            let starts = record.raw_word_starts();
+            let raw = record
+                .words
+                .iter()
+                .zip(&starts)
+                .rfind(|(w, s)| w.t0_ms <= ms && s.is_some())
+                .and_then(|(_, s)| *s)?;
+            Some(record.inserted_offset(raw))
+        }) else {
+            return;
+        };
+        let range = word_range(&self.doc.text, &spans, ins);
+        if let Some(r) = range.filter(|r| shown.as_ref() != Some(r)) {
+            self.window.invoke_select(r.start as i32, r.end as i32);
+            self.playing = Some((id, Some(r)));
+        }
     }
 
     /// Marks each dictation in the notepad as reviewed with its exact final
@@ -1103,6 +1177,24 @@ fn ask_save_path() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_range_finds_the_word_in_its_span() {
+        // "Tome 5 mg" inserted at notepad byte 4, after the user's "Hoy ".
+        let text = "Hoy Tome 5 mg ahora";
+        let spans = [Span {
+            range: 4..13,
+            id: None,
+            inserted: 0..9,
+        }];
+        assert_eq!(word_range(text, &spans, 0), Some(4..8));
+        assert_eq!(word_range(text, &spans, 5), Some(9..10));
+        assert_eq!(word_range(text, &spans, 7), Some(11..13));
+        // A gap before the word is skipped.
+        assert_eq!(word_range(text, &spans, 4), Some(9..10));
+        // Outside the dictation's text.
+        assert_eq!(word_range(text, &spans, 9), None);
+    }
 
     fn span(range: Range<usize>) -> Span {
         Span {

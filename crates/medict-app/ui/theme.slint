@@ -103,6 +103,67 @@ export component Btn inherits Rectangle {
     }
 }
 
+/// A square button showing an `Icon` (`commands`); `label` is its name for
+/// screen readers. Same states as `Btn`; `primary` fills it with the accent.
+export component IconBtn inherits Rectangle {
+    in property <string> commands;
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 34px;
+    height: 30px;
+    border-radius: 8px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.control-border;
+    background: !root.enabled ? (root.primary ? Theme.accent-disabled : Theme.ground)
+        : root.primary ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : (ta.pressed ? #E9EDF1 : ta.has-hover ? Theme.ground : Theme.surface);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        commands: root.commands;
+        stroke-width: 2px;
+        tint: !root.enabled ? Theme.muted : root.primary ? #FFFFFF : Theme.text;
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 10px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
 /// An on/off switch. `label` is read by screen readers.
 export component Toggle inherits Rectangle {
     in-out property <bool> checked;

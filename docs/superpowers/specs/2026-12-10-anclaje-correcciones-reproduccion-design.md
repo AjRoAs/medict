@@ -262,6 +262,8 @@ Las correcciones de tipo *pipeline* y las sustituciones de reconocimiento repeti
 
 Mapeo por defecto en SpeechMike: Play → `PlayDictationAudio`, Stop → `StopPlayback`, Rewind/FastForward → `SeekBack`/`SeekForward`. Solo cuando el almacén está activado; si no, Play no hace nada y la interfaz lo explica.
 
+Un `settings.json` anterior a estas acciones no las nombra: al cargar, cada botón que falte en `button_map` recibe su acción por defecto. Por eso desasignar un botón en Ajustes guarda `None` en vez de borrar la entrada.
+
 ### 7.2 Encontrar el dictado bajo el cursor
 
 1. Determinar el campo con el foco (o el anclado) y su `TargetInfo`.
@@ -300,7 +302,10 @@ Un destino que **siempre funciona**, porque es de medict: no depende de UI Autom
 
 ### 8.3 Ventana
 
-- `NotepadWindow` en Slint, con el mismo tema que los ajustes: barra superior (destino sí/no, perfil, Enviar), área de texto, franja de palabras dudosas, barra inferior (palabras, duración del audio, estado de guardado).
+- `NotepadWindow` en Slint, con el mismo tema que los ajustes: barra superior (destino sí/no, perfil, Enviar), área de texto, franja de palabras dudosas, barra inferior (palabras, duración del audio, estado de guardado, tiempo "0:07 / 0:24", controles de reproducción y "siempre encima").
+- Controles de reproducción en el orden del dictáfono, como botones de icono (`IconBtn` del tema, 34×30 px, con nombre accesible): Retroceder, Reproducir/Pausa (el principal, en acento), Detener, Avanzar. Retroceder/Detener/Avanzar se desactivan si no suena nada; Retroceder/Avanzar mueven `playback.seek_ms`, igual que los botones del dictáfono.
+- Mientras suena, una línea de progreso de 3 px (`Theme.line`, relleno `Theme.accent`) sobre la barra inferior, con rol de indicador de progreso. No es arrastrable.
+- La palabra que suena se marca con la selección del editor (`accent-soft`) y el editor recibe el foco al empezar, para que la selección se vea.
 - El editor no puede ser el `TextEdit` estándar: en Slint 1.19 solo expone `set-selection-offsets` y no publica la posición del cursor, que hace falta para insertar en su sitio y para Play. Se construye sobre el elemento base `TextInput` (posición de cursor y ancla en bytes) dentro de un `Flickable`, con su propio deshacer.
 - Sin formato dentro del texto (Slint no admite estilos por tramo en un campo editable): por eso las dudosas van en la franja aparte y no subrayadas.
 

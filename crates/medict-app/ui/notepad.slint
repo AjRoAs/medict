@@ -4,7 +4,7 @@
 // this file only draws and reports edits.
 
 import { ComboBox, Palette } from "std-widgets.slint";
-import { Theme, Btn, Toggle, Badge } from "theme.slint";
+import { Theme, Btn, IconBtn, Toggle, Badge } from "theme.slint";
 
 /// A low-confidence word: its text and its index in Rust's list.
 export struct DoubtfulWord {
@@ -41,6 +41,8 @@ export component NotepadWindow inherits Window {
     in property <string> audio-duration;
     /// "0:07 / 0:24" while playing, "" otherwise.
     in property <string> playback-status;
+    /// How far the playback is, 0..1 (0 when nothing plays).
+    in property <float> playback-progress;
     in property <bool> saved;
     in property <bool> store-enabled;
     in-out property <bool> on-top: true;
@@ -62,6 +64,8 @@ export component NotepadWindow inherits Window {
     callback doubtful-clicked(int);
     callback play();
     callback stop();
+    /// Moves the playback back (`true`) or forward by the seek step.
+    callback seek(bool);
     callback confirm-answered(bool);
 
     /// Places the caret (and selection) at byte offsets.
@@ -271,6 +275,20 @@ export component NotepadWindow inherits Window {
             }
         }
 
+        // Playback progress: a thin accent line over the bottom bar.
+        if root.playback-status != "": Rectangle {
+            height: 3px;
+            background: Theme.line;
+            accessible-role: progress-indicator;
+            accessible-label: @tr("Playback");
+            accessible-value: root.playback-status;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.playback-progress, 0, 1);
+                background: Theme.accent;
+            }
+        }
+
         // Bottom bar: counts, playback, options.
         Rectangle {
             background: Theme.rail;
@@ -300,19 +318,45 @@ export component NotepadWindow inherits Window {
                     color: Theme.accent;
                     vertical-alignment: center;
                 }
-                Btn {
-                    text: root.playback-status == "" || root.paused ? @tr("Play") : @tr("Pause");
-                    min-height: 30px;
-                    clicked => {
-                        root.play();
+                // Transport, in the dictaphone's order.
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: center;
+                    IconBtn {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Rewind");
+                        commands: "M11 7l-6 5 6 5z M19 7l-6 5 6 5z";
+                        enabled: root.playback-status != "";
+                        clicked => {
+                            root.seek(true);
+                        }
                     }
-                }
-                Btn {
-                    text: @tr("Stop");
-                    min-height: 30px;
-                    enabled: root.playback-status != "";
-                    clicked => {
-                        root.stop();
+                    IconBtn {
+                        y: (parent.height - self.height) / 2;
+                        primary: true;
+                        label: root.playback-status == "" || root.paused ? @tr("Play") : @tr("Pause");
+                        commands: root.playback-status == "" || root.paused ? "M8 5l11 7-11 7z" : "M9 6v12 M15 6v12";
+                        clicked => {
+                            root.play();
+                        }
+                    }
+                    IconBtn {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Stop");
+                        commands: "M7 7h10v10h-10z";
+                        enabled: root.playback-status != "";
+                        clicked => {
+                            root.stop();
+                        }
+                    }
+                    IconBtn {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Fast forward");
+                        commands: "M5 7l6 5-6 5z M13 7l6 5-6 5z";
+                        enabled: root.playback-status != "";
+                        clicked => {
+                            root.seek(false);
+                        }
                     }
                 }
                 HorizontalLayout {
