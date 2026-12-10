@@ -235,15 +235,15 @@ phrases = ["kilogramos", "kilogramo", "kilos", "kilo"]
 symbol = "kg"
 
 [[units]]
-phrases = ["centímetros", "centímetro"]
+phrases = ["centímetros", "centímetro", "centimetros", "centimetro"]
 symbol = "cm"
 
 [[units]]
-phrases = ["milímetros", "milímetro"]
+phrases = ["milímetros", "milímetro", "milimetros", "milimetro"]
 symbol = "mm"
 
 [[units]]
-phrases = ["milímetros de mercurio"]
+phrases = ["milímetros de mercurio", "milimetros de mercurio"]
 symbol = "mmHg"
 
 [[units]]
@@ -251,7 +251,7 @@ phrases = ["latidos por minuto", "latido por minuto"]
 symbol = "lpm"
 
 [[units]]
-phrases = ["respiraciones por minuto", "respiración por minuto"]
+phrases = ["respiraciones por minuto", "respiración por minuto", "respiracion por minuto"]
 symbol = "rpm"
 
 [[units]]
@@ -263,6 +263,6 @@ phrases = ["por ciento"]
 symbol = "%"
 
 [[units]]
-phrases = ["grados", "grados centígrados", "grados celsius", "grado"]
+phrases = ["grados", "grados centígrados", "grados celsius", "grado", "grados centigrados"]
 symbol = "°C"
 

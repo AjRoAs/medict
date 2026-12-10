@@ -153,3 +153,106 @@ fn loads_commands_for_task_4() {
     assert!(c.hybrid && c.capitalize_next);
     assert!(LangRules::builtin("xx").is_none());
 }
+
+// ---- puntuación, vocabulario y limpieza (Task 4) ----
+
+use medict_core::text::process;
+use medict_core::{Profile, PunctuationMode, Replacement};
+
+fn profile(lang: &str, mode: PunctuationMode) -> Profile {
+    Profile {
+        id: "t".into(),
+        name: "t".into(),
+        language: lang.into(),
+        punctuation: mode,
+        numbers: true,
+        vocabulary: vec![],
+        replacements: vec![],
+    }
+}
+
+#[test]
+fn dictated_punctuation() {
+    let p = profile("es", PunctuationMode::Dictated);
+    assert_eq!(
+        process("paciente estable coma sin fiebre punto", &p),
+        "Paciente estable, sin fiebre."
+    );
+    assert_eq!(
+        process(
+            "motivo de consulta dos puntos dolor torácico punto y aparte exploración",
+            &p
+        ),
+        "Motivo de consulta: dolor torácico.\nExploración"
+    );
+    assert_eq!(
+        process("dosis de tres coma cinco miligramos punto", &p),
+        "Dosis de 3,5 mg."
+    );
+    // model punctuation is dropped in dictated mode, digits are kept
+    assert_eq!(
+        process("Hola, mundo. tres coma cinco", &p),
+        "Hola mundo 3,5"
+    );
+}
+
+#[test]
+fn hybrid_punctuation() {
+    let p = profile("es", PunctuationMode::Hybrid);
+    assert_eq!(
+        process(
+            "Desde el punto de vista clínico, estable nueva línea plan",
+            &p
+        ),
+        "Desde el punto de vista clínico, estable\nPlan"
+    );
+}
+
+#[test]
+fn auto_applies_no_commands() {
+    let p = profile("es", PunctuationMode::Auto);
+    assert_eq!(
+        process("tiene buena evolución punto", &p),
+        "Tiene buena evolución punto"
+    );
+}
+
+#[test]
+fn replacements_whole_word() {
+    let mut p = profile("es", PunctuationMode::Auto);
+    p.replacements.push(Replacement {
+        from: "fa".into(),
+        to: "FA".into(),
+        case_sensitive: false,
+    });
+    assert_eq!(
+        process("paciente con fa crónica", &p),
+        "Paciente con FA crónica"
+    );
+    assert_eq!(process("paciente con fármaco", &p), "Paciente con fármaco");
+    p.replacements[0].case_sensitive = true;
+    assert_eq!(process("Fa y fa", &p), "Fa y FA");
+}
+
+#[test]
+fn capitalization_and_cleanup() {
+    let p = profile("es", PunctuationMode::Auto);
+    assert_eq!(
+        process("¿cómo está? bien. ¡excelente!  ok", &p),
+        "¿Cómo está? Bien. ¡Excelente! Ok"
+    );
+    assert_eq!(process("hola ehh  mundo", &p), "Hola mundo");
+}
+
+#[test]
+fn unknown_language_only_vocab_and_cleanup() {
+    let p = profile("fr", PunctuationMode::Dictated);
+    assert_eq!(process("bonjour coma cinq", &p), "Bonjour coma cinq");
+}
+
+#[test]
+fn accentless_units() {
+    let p = profile("es", PunctuationMode::Auto);
+    assert_eq!(process("cinco centimetros", &p), "5 cm");
+    assert_eq!(process("diez milimetros", &p), "10 mm");
+}

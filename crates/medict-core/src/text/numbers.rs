@@ -389,8 +389,10 @@ fn join(carry: &str, text: &str) -> String {
     format!("{carry}{}{text}", if glue { " " } else { "" })
 }
 
-/// Normalizes numbers and units. Any unfinished numeric tail is returned in
-/// `carry`; pass it back as `input.carry` with the next fragment.
+/// Normalizes numbers and units. A trailing numeric sequence (one that could
+/// still grow, such as a chunk ending in a number word) is withheld in `carry`
+/// until the next chunk arrives or [`flush`] is called; pass the carry back as
+/// `input.carry` with the next fragment.
 pub fn apply(input: &TextChunk, rules: &LangRules) -> TextChunk {
     let (text, carry) = process(&join(&input.carry, &input.text), rules, false);
     TextChunk { text, carry }

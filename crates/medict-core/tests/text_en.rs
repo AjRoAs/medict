@@ -91,3 +91,27 @@ fn loads_commands_for_task_4() {
     assert!(r.commands.iter().any(|c| c.phrase == "exclamation point"));
     assert_eq!(r.commands.len(), 16);
 }
+
+use medict_core::text::process;
+use medict_core::{Profile, PunctuationMode};
+
+#[test]
+fn dictated_punctuation_en() {
+    let p = Profile {
+        id: "t".into(),
+        name: "t".into(),
+        language: "en".into(),
+        punctuation: PunctuationMode::Dictated,
+        numbers: true,
+        vocabulary: vec![],
+        replacements: vec![],
+    };
+    assert_eq!(
+        process("patient is stable comma afebrile period", &p),
+        "Patient is stable, afebrile."
+    );
+    assert_eq!(
+        process("take five milligrams new line next", &p),
+        "Take 5 mg\nNext"
+    );
+}
