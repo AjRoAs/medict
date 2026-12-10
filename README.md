@@ -114,7 +114,7 @@ chmod +x transcription
 
 ## Native build (preview)
 
-A native (Slint, no webview) rewrite of Medict lives in `crates/medict-app`. It targets lower startup time and idle memory than the Tauri build; so far startup is lower, while idle memory is lower only with a model loaded (see the measurements). See [BUILD-native.md](BUILD-native.md) for requirements, packaging and measurements.
+A native (Slint, no webview) rewrite of Medict lives in `crates/medict-app`. It targets lower startup time and idle memory than the Tauri build; so far startup is lower; with a model loaded, private memory is lower while working set is a tie, and against an idle Tauri build with no model loaded it uses more (see the measurements). See [BUILD-native.md](BUILD-native.md) for requirements, packaging and measurements.
 
 ## Known Issues & Current Limitations
 

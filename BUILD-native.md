@@ -66,7 +66,7 @@ Model state matters: medict loads its model at startup in the worker; Handy load
 | No model loaded (cold) | medict (loads at start) | 145 | 604 | 400 | 2 |
 | No model loaded (cold) | Handy | 207 (window) / 512 (log) | 462 | 215 | 8 |
 
-Commands (PowerShell, `$M = "$env:APPDATAjroas\medict\data\logs\medict_rCURRENT.log"`, `$H = "$env:LOCALAPPDATA\com.pais.handy\logs\handy.log"`, `$W = '--toggle-transcription','--toggle-transcription'`):
+Commands (PowerShell, `$M = "$env:APPDATA\ajroas\medict\data\logs\medict_rCURRENT.log"`, `$H = "$env:LOCALAPPDATA\com.pais.handy\logs\handy.log"`, `$W = '--toggle-transcription','--toggle-transcription'`):
 
 | Row | Command |
 |---|---|
