@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 
 /// How many raw reports the diagnostic list keeps.
@@ -46,7 +46,7 @@ const CHIPS: [&str; 12] = [
     "Trigger",
 ];
 
-type Job = Box<dyn FnOnce() + Send>;
+use crate::jobs::Job;
 
 /// What the rest of the app holds. Cheap to clone, usable from any thread.
 pub type Handle = Arc<Ctl>;
@@ -108,17 +108,7 @@ pub fn install(
     monitor: Weak<DeviceMonitor>,
     diagnostic: Arc<AtomicBool>,
 ) -> Handle {
-    let (tx, rx) = mpsc::channel::<Job>();
-    std::thread::Builder::new()
-        .name("settings-worker".into())
-        .spawn(move || {
-            for job in rx {
-                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
-                    warn!("A settings job panicked");
-                }
-            }
-        })
-        .expect("spawning the settings worker");
+    let tx = crate::jobs::spawn_worker("settings-worker");
 
     let ctl = Arc::new(Ctl {
         core,
@@ -476,23 +466,8 @@ impl Ctl {
         let rows = bridge::model_rows(&models, selected.as_deref(), loaded.as_deref(), &progress);
         self.on_ui(move |_| {
             with_ui(|ui| {
-                ui.models.set_vec(
-                    rows.into_iter()
-                        .map(|r| ModelRow {
-                            id: r.id.into(),
-                            name: r.name.into(),
-                            description: r.description.into(),
-                            size_mb: r.size_mb,
-                            streaming: r.streaming,
-                            languages: r.languages.into(),
-                            downloaded: r.downloaded,
-                            downloading: r.downloading,
-                            selected: r.selected,
-                            loaded: r.loaded,
-                            progress: r.progress,
-                        })
-                        .collect::<Vec<_>>(),
-                );
+                ui.models
+                    .set_vec(rows.into_iter().map(model_row).collect::<Vec<_>>());
             });
         });
     }
@@ -534,6 +509,23 @@ impl Ctl {
         self.on_ui(move |_| {
             with_ui(|ui| ui.devices.set_vec(rows));
         });
+    }
+}
+
+/// The view row of a model.
+pub fn model_row(r: bridge::ModelRowData) -> ModelRow {
+    ModelRow {
+        id: r.id.into(),
+        name: r.name.into(),
+        description: r.description.into(),
+        size_mb: r.size_mb,
+        streaming: r.streaming,
+        languages: r.languages.into(),
+        downloaded: r.downloaded,
+        downloading: r.downloading,
+        selected: r.selected,
+        loaded: r.loaded,
+        progress: r.progress,
     }
 }
 

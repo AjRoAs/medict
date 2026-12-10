@@ -1,12 +1,13 @@
 // Root of the app's UI: every top-level component the Rust side creates.
 //
 // The tray (`tray.slint`), the overlay pill (`overlay.slint`) and the settings
-// window (`settings/`). Task 17 adds the first-run wizard: another export here.
+// window (`settings/`) and the first-run wizard (`wizard.slint`).
 
 export { Tray, TrayState, ProfileItem } from "tray.slint";
 export { NoticeKind, NoticeText } from "notice.slint";
 export { Overlay, OverlayMode } from "overlay.slint";
 
+export { WizardWindow, WizardState } from "wizard.slint";
 export { SettingsWindow, SettingsState, SettingsError } from "settings/window.slint";
 export {
     ModelRow,

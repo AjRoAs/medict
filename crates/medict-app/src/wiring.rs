@@ -12,6 +12,7 @@
 use crate::overlay::OverlayHandle;
 use crate::settings_ui;
 use crate::tray::{self, TrayModel};
+use crate::wizard_ui;
 use crate::Tray;
 use log::{debug, info, warn};
 use medict_core::{
@@ -124,7 +125,7 @@ pub fn run(
     device_events: mpsc::Receiver<DeviceEvent>,
     tray: slint::Weak<Tray>,
     overlay: OverlayHandle,
-    settings: settings_ui::Handle,
+    (settings, wizard): (settings_ui::Handle, wizard_ui::Handle),
 ) {
     let session = Arc::new(Mutex::new(DeviceSession::default()));
 
@@ -134,7 +135,15 @@ pub fn run(
         std::thread::Builder::new()
             .name("core-events".into())
             .spawn(move || {
-                core_event_loop(core, core_events, monitor, session, tray, overlay, settings)
+                core_event_loop(
+                    core,
+                    core_events,
+                    monitor,
+                    session,
+                    tray,
+                    overlay,
+                    (settings, wizard),
+                )
             })
             .expect("spawning the core event thread");
     }
@@ -155,12 +164,13 @@ fn core_event_loop(
     session: Arc<Mutex<DeviceSession>>,
     tray: slint::Weak<Tray>,
     overlay: OverlayHandle,
-    settings: settings_ui::Handle,
+    (settings, wizard): (settings_ui::Handle, wizard_ui::Handle),
 ) {
     let mut model = TrayModel::default();
     for event in events {
         overlay.event(&event);
         settings.core_event(&event);
+        wizard.core_event(&event);
         match &event {
             CoreEvent::State(state) => {
                 info!("Dictation state: {state:?}");

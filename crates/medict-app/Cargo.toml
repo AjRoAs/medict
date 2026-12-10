@@ -46,6 +46,7 @@ notify-rust = "4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

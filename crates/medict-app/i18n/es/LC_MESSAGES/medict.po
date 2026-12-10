@@ -359,3 +359,96 @@ msgstr "No se pudo cambiar el inicio con el sistema"
 
 msgid "Dismiss"
 msgstr "Cerrar"
+
+msgid "Spanish"
+msgstr "español"
+
+msgid "English"
+msgstr "inglés"
+
+msgid "Recommended"
+msgstr "Recomendado"
+
+msgid "Allowed"
+msgstr "Permitido"
+
+msgid "Not allowed yet"
+msgstr "Aún no permitido"
+
+msgid "Open System Settings"
+msgstr "Abrir Ajustes del Sistema"
+
+msgid "Welcome to medict"
+msgstr "Bienvenido a medict"
+
+msgid "Step {} of {}"
+msgstr "Paso {} de {}"
+
+msgid "medict turns your voice into text in any application. Everything is transcribed on this computer: your audio never leaves it."
+msgstr "medict convierte tu voz en texto en cualquier aplicación. Todo se transcribe en este equipo: tu audio nunca sale de él."
+
+msgid "This short setup checks the permissions, downloads a speech model and lets you try a dictation. It takes a few minutes, mostly the download."
+msgstr "Esta configuración rápida comprueba los permisos, descarga un modelo de voz y te deja probar un dictado. Tarda unos minutos, sobre todo por la descarga."
+
+msgid "Permissions"
+msgstr "Permisos"
+
+msgid "This system needs no special permissions for medict. You can continue."
+msgstr "Este sistema no necesita permisos especiales para medict. Puedes continuar."
+
+msgid "medict needs two permissions. Allow them in System Settings; this page updates by itself."
+msgstr "medict necesita dos permisos. Permítelos en Ajustes del Sistema; esta página se actualiza sola."
+
+msgid "To hear you while you dictate."
+msgstr "Para oírte mientras dictas."
+
+msgid "Accessibility"
+msgstr "Accesibilidad"
+
+msgid "To detect the shortcut and paste the text into other applications."
+msgstr "Para detectar el atajo y pegar el texto en otras aplicaciones."
+
+msgid "Speech model"
+msgstr "Modelo de voz"
+
+msgid "Recommended for {}: a small, fast model for your first dictation. You can change it later in the settings."
+msgstr "Recomendado para {}: un modelo pequeño y rápido para tu primer dictado. Puedes cambiarlo después en los ajustes."
+
+msgid "The model could not be downloaded"
+msgstr "No se pudo descargar el modelo"
+
+msgid "The model could not be loaded"
+msgstr "No se pudo cargar el modelo"
+
+msgid "Hide other models"
+msgstr "Ocultar otros modelos"
+
+msgid "Other models"
+msgstr "Otros modelos"
+
+msgid "Try a dictation"
+msgstr "Prueba un dictado"
+
+msgid "Click in the box, press {} and speak (press it again to finish), or use the button below. The text appears in the box."
+msgstr "Haz clic en el cuadro, pulsa {} y habla (púlsalo otra vez para terminar), o usa el botón de abajo. El texto aparece en el cuadro."
+
+msgid "Start dictation"
+msgstr "Iniciar dictado"
+
+msgid "Transcribing..."
+msgstr "Transcribiendo..."
+
+msgid "Last result"
+msgstr "Último resultado"
+
+msgid "Nothing yet."
+msgstr "Todavía nada."
+
+msgid "Back"
+msgstr "Atrás"
+
+msgid "Finish"
+msgstr "Terminar"
+
+msgid "Next"
+msgstr "Siguiente"

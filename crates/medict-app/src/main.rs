@@ -4,13 +4,17 @@
 //! `medict`: the desktop app. Starts the core and the dictation-device
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
+mod jobs;
 mod overlay;
 mod overlay_native;
+mod permissions;
 mod settings_bridge;
 mod settings_ui;
 mod single_instance;
 mod tray;
 mod wiring;
+mod wizard;
+mod wizard_ui;
 
 slint::include_modules!();
 
@@ -85,7 +89,13 @@ fn main() {
 
     let cli = Cli::parse();
 
-    let commands = match single_instance::acquire(INSTANCE_NAME) {
+    // A debug run with its own data dir must not talk to the real instance.
+    let instance_name = if cfg!(debug_assertions) && std::env::var_os("MEDICT_DATA_DIR").is_some() {
+        format!("{INSTANCE_NAME}.dev")
+    } else {
+        INSTANCE_NAME.to_string()
+    };
+    let commands = match single_instance::acquire(&instance_name) {
         Ok(Instance::Primary(rx)) => Some(rx),
         Ok(Instance::Secondary(other)) => {
             let code = match other.send(cli.command()) {
@@ -219,6 +229,7 @@ fn run(
         warn!("UI language {language:?} unavailable: {e:?}");
     }
     let settings_window = SettingsWindow::new().context("creating the settings window")?;
+    let wizard_window = WizardWindow::new().context("creating the wizard window")?;
     let overlay =
         overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
     let overlay = overlay::install(overlay);
@@ -247,6 +258,7 @@ fn run(
     let diagnostic = Arc::new(AtomicBool::new(false));
     let (monitor, device_events) = DeviceMonitor::start(profiles, Arc::clone(&diagnostic));
     let monitor = Arc::new(monitor);
+    let wizard = wizard_ui::install(&wizard_window, Arc::downgrade(&core));
     let settings = settings_ui::install(
         &settings_window,
         Arc::downgrade(&core),
@@ -310,7 +322,7 @@ fn run(
         device_events,
         tray.as_weak(),
         overlay,
-        Arc::clone(&settings),
+        (Arc::clone(&settings), Arc::clone(&wizard)),
     );
 
     if let Some(commands) = commands {
@@ -341,7 +353,13 @@ fn run(
     if cli.toggle_transcription {
         core.input(DictationInput::Toggle(InputSource::Cli));
     }
-    if !(cli.start_hidden || core.settings().start_hidden) {
+    if wizard_ui::needed(&core) {
+        // First run (or no model yet): the wizard instead of the settings.
+        // Closing it early leaves the app in the tray; it opens again at the
+        // next launch while no model is selected.
+        info!("No model selected: showing the first-run wizard");
+        wizard_ui::show(&wizard);
+    } else if !(cli.start_hidden || core.settings().start_hidden) {
         show_settings(&settings_window.as_weak(), &settings);
     }
     tray.show()?;

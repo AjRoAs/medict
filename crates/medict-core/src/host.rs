@@ -21,6 +21,14 @@ impl Paths {
     pub fn for_app() -> Result<Paths> {
         let dirs = directories::ProjectDirs::from("com", "ajroas", "medict")
             .context("could not determine the user's home directory")?;
+        // Debug builds only: `MEDICT_DATA_DIR` points the app at another data
+        // directory (a first-run simulation that leaves the user's data alone).
+        #[cfg(debug_assertions)]
+        let data_dir = std::env::var_os("MEDICT_DATA_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dirs.data_dir().to_path_buf());
+        #[cfg(not(debug_assertions))]
         let data_dir = dirs.data_dir().to_path_buf();
         let resources_dir = std::env::current_exe()
             .ok()

@@ -5085,6 +5085,7 @@ dependencies = [
  "medict-devices",
  "notify-rust",
  "objc2-app-kit 0.3.2",
+ "objc2-av-foundation",
  "raw-window-handle",
  "slint",
  "slint-build",
