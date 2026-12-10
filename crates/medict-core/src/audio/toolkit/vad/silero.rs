@@ -114,13 +114,13 @@ impl SpeechScorer for SileroVad {
 mod tests {
     use super::*;
 
-    /// Needs the bundled model (see AGENTS.md; lives in src-tauri/resources); run with `--ignored`.
+    /// Needs the bundled model (crates/medict-app/assets/models); run with `--ignored`.
     #[test]
     #[ignore]
     fn scores_the_same_in_pieces_and_frame_by_frame() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../src-tauri/resources/models/silero-vad-v6.2-F32.gguf"
+            "/../medict-app/assets/models/silero-vad-v6.2-F32.gguf"
         );
         let mut vad = SileroVad::new(path, 0.3).unwrap();
         let frame = vad.frame_samples();

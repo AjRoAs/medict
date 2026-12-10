@@ -8,7 +8,7 @@
 //! copies there:
 //!
 //! * `resources/models/silero-vad-v6.2-F32.gguf` from
-//!   `src-tauri/resources/models/` (the VAD every recording needs),
+//!   `crates/medict-app/assets/models/` (the VAD every recording needs),
 //! * `resources/*.wav` (feedback sounds) from `crates/medict-app/assets/`.
 //!
 //! Tray and window icons are embedded with `@image-url`, so they need no copy.
@@ -41,15 +41,13 @@ fn copy_dev_resources() {
     };
     let resources = profile_dir.join("resources");
 
-    let vad = manifest_dir
-        .join("../../src-tauri/resources/models")
-        .join(VAD_MODEL);
+    let vad = manifest_dir.join("assets/models").join(VAD_MODEL);
     println!("cargo:rerun-if-changed={}", vad.display());
     if vad.exists() {
         copy_if_changed(&vad, &resources.join("models").join(VAD_MODEL));
     } else {
         println!(
-            "cargo:warning={} is missing: recordings will fail until it is downloaded (see AGENTS.md)",
+            "cargo:warning={} is missing: recordings will fail until it is restored (see BUILD-native.md)",
             vad.display()
         );
     }

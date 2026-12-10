@@ -65,7 +65,7 @@ icons = ["assets/32x32.png", "assets/128x128.png", "assets/128x128@2x.png", "ass
 binaries = [{ path = "medict", main = true }]
 # Same layout build.rs stages for dev runs: <exe dir>/resources/{models/*.gguf, *.wav}.
 resources = [
-  { src = "../../src-tauri/resources/models/silero-vad-v6.2-F32.gguf", target = "resources/models/silero-vad-v6.2-F32.gguf" },
+  { src = "assets/models/silero-vad-v6.2-F32.gguf", target = "resources/models/silero-vad-v6.2-F32.gguf" },
   { src = "assets/*.wav", target = "resources" },
 ]
 

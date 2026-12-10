@@ -4,7 +4,7 @@ The native app (`crates/medict-app`, binary `medict`) is a Slint app with the so
 
 ## Requirements
 
-All platforms: Rust stable and CMake (transcribe.cpp is built from source). Model setup: `src-tauri/resources/models/silero-vad-v6.2-F32.gguf` must exist (see AGENTS.md); `build.rs` and the packager copy it.
+All platforms: Rust stable and CMake (transcribe.cpp is built from source). The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
 
 - **Windows:** MSVC (Visual Studio Build Tools, "Desktop development with C++"). NSIS for the installer (`makensis`; cargo-packager downloads it on first use).
 - **Linux (dependency list untested):** `pkg-config`, `libudev-dev` (hidapi), `libasound2-dev` (alsa), and the X11/GTK/xkbcommon libs winit and Slint need (`libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev`, plus `libwayland-dev` for Wayland). Install the udev rule so non-root users can open the dictation devices: copy `crates/medict-devices/udev/70-medict-dictation.rules` to `/etc/udev/rules.d/`, then `sudo udevadm control --reload && sudo udevadm trigger`.
