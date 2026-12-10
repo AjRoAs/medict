@@ -13,6 +13,7 @@ pub mod models;
 pub mod output;
 pub mod profiles;
 pub mod settings;
+pub mod shortcuts;
 pub mod text;
 pub mod transcription;
 

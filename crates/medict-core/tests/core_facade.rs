@@ -126,6 +126,40 @@ fn core_facade_round_trip() {
     core.shutdown();
 }
 
+/// An invalid stored shortcut must not stop the app: a notice, and a later
+/// valid change brings the shortcut up.
+fn invalid_stored_shortcut_still_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("HF_HOME", tmp.path().join("hf"));
+    std::fs::write(tmp.path().join("settings.json"), r#"{"shortcut": "ctrl+"}"#).unwrap();
+    let (core, rx) = Core::start(CoreConfig {
+        paths: Paths::in_dir(tmp.path()),
+        main_thread: Arc::new(InlineMainThread),
+        gpu_allowed: false,
+    })
+    .expect("core starts despite the shortcut");
+    assert_eq!(core.settings().shortcut, "ctrl+");
+    let events = wait_for(
+        &rx,
+        |e| matches!(e, CoreEvent::Notice(n) if n.code == NoticeCode::ShortcutUnavailable),
+    );
+    match events.last() {
+        Some(CoreEvent::Notice(n)) => {
+            assert_eq!(n.level, NoticeLevel::Warning);
+            assert!(n.detail.as_deref().unwrap_or("").contains("ctrl+"));
+        }
+        other => panic!("{other:?}"),
+    }
+    // A bad new shortcut is refused and nothing changes.
+    let before = core.settings();
+    assert!(core
+        .update_settings(|s| s.shortcut = "ctrl+nosuchkey".into())
+        .is_err());
+    assert!(core.update_settings(|s| s.shortcut = "".into()).is_err());
+    assert_eq!(core.settings(), before);
+    core.shutdown();
+}
+
 fn read_wav(path: &std::path::Path) -> Vec<f32> {
     let reader = hound::WavReader::open(path).expect("open wav");
     let spec = reader.spec();
@@ -324,6 +358,11 @@ fn main() {
         } else {
             println!("test {e2e} ... ignored (needs MEDICT_TEST_WAV; run with --ignored)");
         }
+    }
+    let name = "invalid_stored_shortcut_still_starts";
+    if selected(name) && !only_ignored {
+        invalid_stored_shortcut_still_starts();
+        println!("test {name} ... ok");
     }
     let name = "core_facade_round_trip";
     if selected(name) && !only_ignored {

@@ -29,14 +29,16 @@ pub enum NoticeCode {
     DeviceDisconnected,
     FocusChangedDuringProgressive,
     InvalidConfig,
+    /// The global shortcut could not be registered (detail: shortcut and error).
+    ShortcutUnavailable,
 }
 
 impl NoticeCode {
     pub fn level(&self) -> NoticeLevel {
         match self {
-            NoticeCode::MicrophoneSilent | NoticeCode::FocusChangedDuringProgressive => {
-                NoticeLevel::Warning
-            }
+            NoticeCode::MicrophoneSilent
+            | NoticeCode::FocusChangedDuringProgressive
+            | NoticeCode::ShortcutUnavailable => NoticeLevel::Warning,
             // A disconnect cancels the dictation: nothing came out.
             _ => NoticeLevel::Error,
         }

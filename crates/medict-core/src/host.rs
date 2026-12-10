@@ -55,6 +55,7 @@ struct Inner {
     paths: Paths,
     tx: Sender<CoreEvent>,
     tap: RwLock<Option<Tap>>,
+    observer: RwLock<Option<Tap>>,
 }
 
 /// Cheap to clone; shared by every core component.
@@ -72,6 +73,7 @@ impl Host {
                     paths,
                     tx,
                     tap: RwLock::new(None),
+                    observer: RwLock::new(None),
                 }),
             },
             rx,
@@ -82,6 +84,15 @@ impl Host {
     pub fn emit(&self, e: CoreEvent) {
         if let Some(tap) = self.tap() {
             tap(&e);
+        }
+        if let Some(observer) = self
+            .inner
+            .observer
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            observer(&e);
         }
         let _ = self.inner.tx.send(e);
     }
@@ -98,6 +109,16 @@ impl Host {
     /// emitting thread, before the event is sent, so it must be quick.
     pub(crate) fn set_tap(&self, tap: Option<Tap>) {
         *self.inner.tap.write().unwrap_or_else(|e| e.into_inner()) = tap;
+    }
+
+    /// A second tap, independent of `set_tap` (the app's shortcut follows the
+    /// dictation state through it). Same rules: quick, on the emitting thread.
+    pub(crate) fn set_observer(&self, observer: Option<Tap>) {
+        *self
+            .inner
+            .observer
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = observer;
     }
 
     pub fn paths(&self) -> &Paths {

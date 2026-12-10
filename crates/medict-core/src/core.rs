@@ -6,12 +6,13 @@ use crate::audio::toolkit::VadPolicy;
 use crate::audio::{list_input_devices, recording_notice_code, AudioDevice, AudioRecordingManager};
 use crate::dictation::{self, Dictation, DictationError, Pipeline};
 use crate::engine::EngineSupervisor;
-use crate::events::{CoreEvent, Notice};
+use crate::events::{CoreEvent, DictationState, Notice, NoticeCode};
 use crate::host::{Host, Paths};
 use crate::models::{ModelInfo, ModelManager};
 use crate::output::{active_window_id, clipboard, MainThread, Output, PasteConfig, PasteOutcome};
 use crate::profiles::{Profile, ProfileStore};
 use crate::settings::{Settings, SettingsStore};
+use crate::shortcuts::{self, Shortcuts};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
     report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
@@ -21,7 +22,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use crossbeam_channel::Receiver;
 use log::{debug, error, info, warn};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// What [`Core::start`] needs from the app.
@@ -184,6 +185,27 @@ impl Pipeline for CorePipeline {
     }
 }
 
+/// Starts the global shortcut, routing its keys to `dictation`, and follows
+/// the dictation state so Escape cancels only while one is in progress.
+fn start_shortcuts(
+    host: &Host,
+    dictation: &Arc<Dictation>,
+    shortcut: &str,
+) -> Result<Arc<Shortcuts>> {
+    let target = Arc::clone(dictation);
+    let shortcuts = Shortcuts::start(shortcut, move |input| target.input(input))?;
+    let cancel_switch = shortcuts.cancel_switch();
+    host.set_observer(Some(Arc::new(move |event: &CoreEvent| {
+        if let CoreEvent::State(state) = event {
+            cancel_switch(matches!(
+                state,
+                DictationState::Recording | DictationState::Transcribing
+            ));
+        }
+    })));
+    Ok(Arc::new(shortcuts))
+}
+
 /// The dictation core. Every method may be called from the UI thread; slow
 /// work (model loads, downloads, transcription, pasting) runs elsewhere.
 pub struct Core {
@@ -193,7 +215,10 @@ pub struct Core {
     models: Arc<ModelManager>,
     tm: TranscriptionManager,
     rm: Arc<AudioRecordingManager>,
-    dictation: Dictation,
+    dictation: Arc<Dictation>,
+    /// `None` when the keyboard hook could not be registered (a notice was
+    /// raised); a later shortcut change tries again.
+    shortcuts: Mutex<Option<Arc<Shortcuts>>>,
     runtime: tokio::runtime::Runtime,
 }
 
@@ -237,7 +262,24 @@ impl Core {
             output: Output::new(main_thread),
             cancel_generation: AtomicU64::new(0),
         });
-        let dictation = Dictation::new(host.clone(), settings.clone(), profiles.clone(), pipeline);
+        let dictation = Arc::new(Dictation::new(
+            host.clone(),
+            settings.clone(),
+            profiles.clone(),
+            pipeline,
+        ));
+        let shortcut = settings.get().shortcut;
+        let shortcuts = match start_shortcuts(&host, &dictation, &shortcut) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                warn!("Shortcut {shortcut:?} unavailable: {e:#}");
+                host.notice(
+                    Notice::new(NoticeCode::ShortcutUnavailable)
+                        .with_detail(format!("{shortcut}: {e:#}")),
+                );
+                None
+            }
+        };
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -266,6 +308,7 @@ impl Core {
                 tm,
                 rm,
                 dictation,
+                shortcuts: Mutex::new(shortcuts),
                 runtime,
             },
             events,
@@ -309,7 +352,23 @@ impl Core {
         } else {
             None
         };
-        let after = self.settings.update(|s| *s = next)?;
+        let rebound = if next.shortcut != before.shortcut {
+            Some(self.rebind_shortcut(&next.shortcut)?)
+        } else {
+            None
+        };
+        let after = match self.settings.update(|s| *s = next) {
+            Ok(after) => after,
+            Err(e) => {
+                // Saving failed: the old shortcut stays in force.
+                if rebound.is_some() {
+                    if let Err(e) = self.rebind_shortcut(&before.shortcut) {
+                        warn!("Could not restore the previous shortcut: {e:#}");
+                    }
+                }
+                return Err(e);
+            }
+        };
         if let Some((guard, id)) = load {
             self.spawn_model_load(guard, id, before.model.clone());
         }
@@ -319,6 +378,35 @@ impl Core {
             }
         }
         Ok(())
+    }
+
+    /// Binds the dictation shortcut to `shortcut`; starts the keyboard hook
+    /// if it could not start earlier. On failure the old shortcut stays.
+    fn rebind_shortcut(&self, shortcut: &str) -> Result<()> {
+        let mut guard = self.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(s) => s.rebind(shortcut),
+            None => {
+                *guard = Some(start_shortcuts(&self.host, &self.dictation, shortcut)?);
+                Ok(())
+            }
+        }
+    }
+
+    /// Waits for the user to press a key combination and returns it as a
+    /// shortcut string (for the settings field "press your shortcut"). The
+    /// dictation shortcut is suspended meanwhile. Blocks up to 10 s: call it
+    /// off the UI thread, then apply the result with `update_settings`.
+    pub fn capture_shortcut(&self) -> Result<String> {
+        // Not held during the capture: other calls must not wait for it.
+        let capture = {
+            let guard = self.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
+            guard.as_ref().map(Arc::clone)
+        };
+        match capture {
+            Some(capture) => capture.capture_next(),
+            None => shortcuts::capture_unbound(),
+        }
     }
 
     pub fn profiles(&self) -> Vec<Profile> {
@@ -441,6 +529,8 @@ impl Core {
     /// Stops dictation, unloads the model (the engine worker exits) and the
     /// async runtime.
     pub fn shutdown(self) {
+        self.host.set_observer(None);
+        drop(self.shortcuts);
         self.dictation.shutdown();
         if let Err(e) = self.tm.unload_model() {
             debug!("Unload at shutdown: {e:#}");
