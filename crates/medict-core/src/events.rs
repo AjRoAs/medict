@@ -1,0 +1,91 @@
+//! Events the core sends to the interface.
+
+/// Stage of one dictation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DictationState {
+    Idle,
+    Recording,
+    Transcribing,
+    Pasting,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeLevel {
+    /// Nothing came out, or the app can't do its job.
+    Error,
+    /// The user got a result, but not the one they set up.
+    Warning,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoticeCode {
+    NoModelSelected,
+    ModelLoadFailed,
+    MicrophoneUnavailable,
+    MicrophoneSilent,
+    TranscriptionFailed,
+    PasteFailed,
+    DownloadFailed,
+    DeviceDisconnected,
+    FocusChangedDuringProgressive,
+    InvalidConfig,
+}
+
+impl NoticeCode {
+    pub fn level(&self) -> NoticeLevel {
+        match self {
+            NoticeCode::MicrophoneSilent
+            | NoticeCode::FocusChangedDuringProgressive
+            | NoticeCode::DeviceDisconnected => NoticeLevel::Warning,
+            _ => NoticeLevel::Error,
+        }
+    }
+}
+
+/// A background problem to show the user. Rust sends codes, never text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub code: NoticeCode,
+    pub level: NoticeLevel,
+    pub detail: Option<String>,
+}
+
+impl Notice {
+    pub fn new(code: NoticeCode) -> Self {
+        Notice {
+            level: code.level(),
+            code,
+            detail: None,
+        }
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+/// Identifier of a model in the catalog.
+pub type ModelId = String;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CoreEvent {
+    State(DictationState),
+    Level(f32),
+    LiveText {
+        committed: String,
+        tentative: String,
+    },
+    Pasted {
+        text: String,
+    },
+    Notice(Notice),
+    DownloadProgress {
+        model: ModelId,
+        done: u64,
+        total: u64,
+    },
+    ModelsChanged,
+    SettingsChanged,
+    ProfilesChanged,
+}

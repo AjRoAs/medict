@@ -1,0 +1,35 @@
+[package]
+name = "medict-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Medict dictation core: audio, transcription, models, output (UI-agnostic)"
+
+[features]
+default = ["gpu"]
+# GPU acceleration for transcribe-cpp. The backend features are selected per
+# target in the `[target.*.dependencies]` tables below (the same sets
+# src-tauri uses); this feature only switches those optional entries on.
+# Without it transcribe-cpp is built with no backend features (CPU only).
+gpu = ["dep:transcribe-cpp"]
+
+[dependencies]
+anyhow = "1.0.95"
+crossbeam-channel = "0.5"
+directories = "5"
+# CPU-only baseline (what `--no-default-features` builds).
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["serde"] }
+
+# GPU entries: same crate, optional, adding the per-target backend features.
+# Cargo unifies them with the baseline entry when `gpu` is on.
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"], optional = true }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"
