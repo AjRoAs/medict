@@ -10,6 +10,7 @@ pub mod models;
 pub mod profiles;
 pub mod settings;
 pub mod text;
+pub mod transcription;
 
 pub use events::{CoreEvent, DictationState, Notice, NoticeCode, NoticeLevel};
 pub use host::{Host, Paths};

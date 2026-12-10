@@ -4,13 +4,16 @@
 //! an `Arc<StreamRouter>` directly, so a frame with no stream pending costs a
 //! single relaxed atomic load: no lock, no lookup.
 
-use crate::engine::{EngineError, Finalized};
+use crate::engine::EngineError;
+use crate::transcription::RunOutcome;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
-/// What a finalize request answers: the live result, or `None` when there is
-/// no usable live result (the caller falls back to batch transcription).
-pub type StreamFinalizeReply = Result<Option<Finalized>, EngineError>;
+/// What a finalize request answers: what the live decode (a stream, or chunks
+/// decoded while recording) produced, or `None` when there is no usable live
+/// result (the caller falls back to batch transcription). `Err(Cancelled)` if
+/// the finalize itself was cancelled.
+pub type StreamFinalizeReply = Result<Option<RunOutcome>, EngineError>;
 
 /// Commands sent to the streaming worker thread. Audio frames and the finalize
 /// request travel the same channel so FIFO ordering guarantees every fed frame

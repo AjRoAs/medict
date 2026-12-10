@@ -49,16 +49,25 @@ transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dyn
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"], optional = true }
 
-# System output mute while recording (the Windows endpoint-volume COM API).
+# System output mute while recording (the Windows endpoint-volume COM API);
+# IsWow64Process2 lookup for the emulated-x64-on-ARM64 GPU guard.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61.3", features = [
   "Win32_Foundation",
   "Win32_Media_Audio_Endpoints",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
   "Win32_System_Variant",
 ] }
 
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1.43.0", features = ["macros", "net", "io-util", "sync", "time", "rt-multi-thread"] }
+
+# The engine launches its worker from the current executable, so this test
+# binary must answer a worker invocation itself: it has its own `main`.
+[[test]]
+name = "integration_wav"
+harness = false
