@@ -267,4 +267,4 @@ Textos con `@tr()` (gettext), catálogos `es` y `en`. Tema según el sistema. Lo
 | R4 | Protocolos HID de SpeechMike/PowerMic no documentados | Perfiles como datos + modo diagnóstico + validación con hardware real |
 | R5 | Reglas de números/puntuación con falsos positivos ("punto de vista") | Tests de tabla con frases reales; modo automático por defecto |
 | R6 | Licencia de Slint | Licencia *Royalty-free*: mostrar *Made with Slint* en Acerca de |
-| P1 | **Modelos concretos de SpeechMike y PowerMic disponibles para pruebas** | El usuario los indicará antes de implementar `medict-devices` |
+| P1 | **Validación con hardware real** | El usuario tiene acceso a varios modelos de SpeechMike y PowerMic; se probarán cuando `medict-devices` y el modo diagnóstico estén listos, y los perfiles se ajustarán con esos volcados |
