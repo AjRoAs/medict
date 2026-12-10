@@ -1,0 +1,36 @@
+// Notice codes and their translated titles, shared by the tray tooltip, the
+// overlay and the Linux notifications.
+
+/// One `NoticeCode` per entry (plus `none`). `src/tray.rs` maps them, and
+/// `NoticeText.title` below holds each one's translated title.
+export enum NoticeKind {
+    none,
+    no-model-selected,
+    model-load-failed,
+    microphone-unavailable,
+    microphone-silent,
+    transcription-failed,
+    paste-failed,
+    download-failed,
+    device-disconnected,
+    focus-changed-during-progressive,
+    invalid-config,
+    shortcut-unavailable,
+}
+
+export global NoticeText {
+    pure public function title(kind: NoticeKind) -> string {
+        if kind == NoticeKind.no-model-selected { return @tr("No Model Selected"); }
+        if kind == NoticeKind.model-load-failed { return @tr("Model Failed to Load"); }
+        if kind == NoticeKind.microphone-unavailable { return @tr("Microphone Unavailable"); }
+        if kind == NoticeKind.microphone-silent { return @tr("Microphone Is Silent"); }
+        if kind == NoticeKind.transcription-failed { return @tr("Transcription Failed"); }
+        if kind == NoticeKind.paste-failed { return @tr("Paste Failed"); }
+        if kind == NoticeKind.download-failed { return @tr("Download Failed"); }
+        if kind == NoticeKind.device-disconnected { return @tr("Dictation Microphone Disconnected"); }
+        if kind == NoticeKind.focus-changed-during-progressive { return @tr("Window Changed While Typing"); }
+        if kind == NoticeKind.invalid-config { return @tr("Invalid Configuration File"); }
+        if kind == NoticeKind.shortcut-unavailable { return @tr("Shortcut Unavailable"); }
+        return "";
+    }
+}

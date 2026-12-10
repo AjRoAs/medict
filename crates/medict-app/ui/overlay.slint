@@ -1,0 +1,142 @@
+// The floating pill (spec §6.2): a small passive window that shows the
+// dictation state. Rust (`src/overlay.rs`) feeds it and sizes/places the
+// window; this file only draws.
+//
+// * recording: a level bar
+// * transcribing: three bouncing dots
+// * preview: the live text, `committed` normal and `tentative` dimmed
+// * notice: the translated title of the latest notice, fading out
+
+import { NoticeKind, NoticeText } from "notice.slint";
+
+export enum OverlayMode { recording, transcribing, preview, notice }
+
+export component Overlay inherits Window {
+    in property <OverlayMode> mode: OverlayMode.recording;
+    /// Mic level, already scaled to 0..1 for display.
+    in property <float> level: 0;
+    in property <string> committed;
+    in property <string> tentative;
+    in property <NoticeKind> notice: NoticeKind.none;
+    /// The notice is on its way out.
+    in property <bool> notice-fading: false;
+    /// The window is on screen (animations only run then). Off, nothing is
+    /// drawn, so a hidden window never keeps a stale frame.
+    in property <bool> on-screen: false;
+    /// Size of the pill/panel inside the window, which is always as big as
+    /// the largest of them: resizing a transparent window is where platforms
+    /// leave stale frames behind. The window is click-through, so the empty
+    /// part never gets in the way.
+    in property <length> content-width: 160px;
+    in property <length> content-height: 40px;
+
+    title: "medict overlay";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 420px;
+    preferred-height: 160px;
+
+    out property <bool> panel: mode == OverlayMode.preview;
+
+    if root.on-screen: Rectangle {
+        width: root.content-width;
+        height: root.content-height;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height;
+        animate width, height { duration: 160ms; easing: ease-out; }
+        background: #1c1c1ee8;
+        border-radius: root.panel ? 14px : self.height / 2;
+        border-width: 1px;
+        border-color: #ffffff26;
+        opacity: root.notice-fading ? 0 : 1;
+        animate opacity { duration: 500ms; easing: ease-in-out; }
+
+        // Recording: red dot + level bar.
+        if root.mode == OverlayMode.recording: HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 10px;
+            alignment: stretch;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 5px;
+                background: #ff4d4d;
+            }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 8px;
+                border-radius: 4px;
+                background: #ffffff26;
+                Rectangle {
+                    x: 0;
+                    width: max(8px, parent.width * clamp(root.level, 0, 1));
+                    height: parent.height;
+                    border-radius: 4px;
+                    background: #ff6b6b;
+                    animate width { duration: 90ms; easing: ease-out; }
+                }
+            }
+        }
+
+        // Transcribing: three bouncing dots.
+        if root.mode == OverlayMode.transcribing: Rectangle {
+            for i in 3: Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: #ffffff;
+                x: (parent.width - 50px) / 2 + i * 20px;
+                y: (parent.height - self.height) / 2
+                    + (root.on-screen ? -5px * sin((animation-tick() / 1ms * 0.4deg) - i * 70deg) : 0px);
+                opacity: 0.55 + 0.45 * (root.on-screen ? (sin((animation-tick() / 1ms * 0.4deg) - i * 70deg) + 1) / 2 : 0.5);
+            }
+        }
+
+        // Preview: live text, committed then tentative.
+        if root.mode == OverlayMode.preview: VerticalLayout {
+            padding: 14px;
+            spacing: 6px;
+            alignment: end;
+            if root.committed != "": Text {
+                text: root.committed;
+                color: #ffffff;
+                font-size: 15px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            if root.tentative != "": Text {
+                text: root.tentative;
+                color: #ffffff8c;
+                font-size: 15px;
+                font-italic: true;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+
+        // Notice: dot + translated title.
+        if root.mode == OverlayMode.notice: HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 18px;
+            spacing: 10px;
+            alignment: center;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 5px;
+                background: #ffb84d;
+            }
+            Text {
+                text: NoticeText.title(root.notice);
+                color: #ffffff;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

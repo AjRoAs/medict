@@ -4,6 +4,8 @@
 //! `medict`: the desktop app. Starts the core and the dictation-device
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
+mod overlay;
+mod overlay_native;
 mod single_instance;
 mod tray;
 mod wiring;
@@ -200,12 +202,24 @@ fn run(
 
     // Creating the first component initialises the Slint backend, which
     // `invoke_from_event_loop` (used by the core) needs.
+    // The overlay needs its window created unfocused (see `overlay_native`),
+    // and the software renderer: with the OpenGL one its transparent window
+    // comes out opaque black wherever the pill isn't drawn (Windows).
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .with_winit_window_attributes_hook(overlay_native::window_attributes)
+        .select()
+        .context("selecting the winit backend")?;
     let tray = Tray::new().context("creating the tray")?;
     let language = ui_language();
     if let Err(e) = slint::select_bundled_translation(language) {
         warn!("UI language {language:?} unavailable: {e:?}");
     }
     let settings_window = SettingsWindow::new().context("creating the settings window")?;
+    let overlay =
+        overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
+    let overlay = overlay::install(overlay);
 
     let (core, core_events) = Core::start(CoreConfig {
         paths: paths.clone(),
@@ -285,6 +299,7 @@ fn run(
         Arc::downgrade(&monitor),
         device_events,
         tray.as_weak(),
+        overlay,
     );
 
     if let Some(commands) = commands {

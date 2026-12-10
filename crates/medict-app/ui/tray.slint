@@ -5,25 +5,10 @@
 // the binary with `@image-url`, so the tray never depends on files next to
 // the executable.
 
+import { NoticeKind, NoticeText } from "notice.slint";
+
 /// Dictation stage, as the tray draws it (Pasting shows as Transcribing).
 export enum TrayState { idle, recording, transcribing }
-
-/// One `NoticeCode` per entry (plus `none`). `src/tray.rs` maps them, and
-/// `notice-title` below holds each one's translated title.
-export enum NoticeKind {
-    none,
-    no-model-selected,
-    model-load-failed,
-    microphone-unavailable,
-    microphone-silent,
-    transcription-failed,
-    paste-failed,
-    download-failed,
-    device-disconnected,
-    focus-changed-during-progressive,
-    invalid-config,
-    shortcut-unavailable,
-}
 
 export struct ProfileItem {
     id: string,
@@ -44,22 +29,7 @@ export component Tray inherits SystemTrayIcon {
     callback open-settings();
     callback quit();
 
-    pure function notice-title(kind: NoticeKind) -> string {
-        if kind == NoticeKind.no-model-selected { return @tr("No Model Selected"); }
-        if kind == NoticeKind.model-load-failed { return @tr("Model Failed to Load"); }
-        if kind == NoticeKind.microphone-unavailable { return @tr("Microphone Unavailable"); }
-        if kind == NoticeKind.microphone-silent { return @tr("Microphone Is Silent"); }
-        if kind == NoticeKind.transcription-failed { return @tr("Transcription Failed"); }
-        if kind == NoticeKind.paste-failed { return @tr("Paste Failed"); }
-        if kind == NoticeKind.download-failed { return @tr("Download Failed"); }
-        if kind == NoticeKind.device-disconnected { return @tr("Dictation Microphone Disconnected"); }
-        if kind == NoticeKind.focus-changed-during-progressive { return @tr("Window Changed While Typing"); }
-        if kind == NoticeKind.invalid-config { return @tr("Invalid Configuration File"); }
-        if kind == NoticeKind.shortcut-unavailable { return @tr("Shortcut Unavailable"); }
-        return "";
-    }
-
-    tooltip: notice == NoticeKind.none ? "medict" : "medict — " + notice-title(notice);
+    tooltip: notice == NoticeKind.none ? "medict" : "medict — " + NoticeText.title(notice);
     title: "medict";
 
     // Light glyphs on a dark taskbar, dark glyphs on a light one. The warning

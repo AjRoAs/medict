@@ -19,7 +19,9 @@ gpu = ["medict-core/gpu"]
 [dependencies]
 medict-core = { path = "../medict-core", default-features = false }
 medict-devices = { path = "../medict-devices" }
-slint = "1.19.1"
+# `unstable-winit-030`: the overlay needs the native window (spec §6.2).
+slint = { version = "1.19.1", features = ["unstable-winit-030"] }
+raw-window-handle = "0.6"
 anyhow = "1.0.95"
 clap = { version = "4", features = ["derive"] }
 crossbeam-channel = "0.5"
@@ -30,6 +32,19 @@ sys-locale = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_HiDpi",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Wayland has no overlay window: notices become desktop notifications.
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = "0.3"
 
 [build-dependencies]
 slint-build = "1.19.1"

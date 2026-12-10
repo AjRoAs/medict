@@ -9,6 +9,7 @@
 //! Both hold only weak references, so `main` keeps the sole strong
 //! `Arc<Core>` and can call `Core::shutdown` at exit.
 
+use crate::overlay::OverlayHandle;
 use crate::tray::{self, TrayModel};
 use crate::Tray;
 use log::{debug, info, warn};
@@ -121,6 +122,7 @@ pub fn run(
     monitor: Weak<DeviceMonitor>,
     device_events: mpsc::Receiver<DeviceEvent>,
     tray: slint::Weak<Tray>,
+    overlay: OverlayHandle,
 ) {
     let session = Arc::new(Mutex::new(DeviceSession::default()));
 
@@ -128,7 +130,7 @@ pub fn run(
         let (core, monitor, session) = (core.clone(), monitor.clone(), Arc::clone(&session));
         std::thread::Builder::new()
             .name("core-events".into())
-            .spawn(move || core_event_loop(core, core_events, monitor, session, tray))
+            .spawn(move || core_event_loop(core, core_events, monitor, session, tray, overlay))
             .expect("spawning the core event thread");
     }
     std::thread::Builder::new()
@@ -147,9 +149,11 @@ fn core_event_loop(
     monitor: Weak<DeviceMonitor>,
     session: Arc<Mutex<DeviceSession>>,
     tray: slint::Weak<Tray>,
+    overlay: OverlayHandle,
 ) {
     let mut model = TrayModel::default();
     for event in events {
+        overlay.event(&event);
         match &event {
             CoreEvent::State(state) => {
                 info!("Dictation state: {state:?}");
@@ -165,7 +169,7 @@ fn core_event_loop(
             CoreEvent::Notice(n) => warn!("Notice {:?} ({:?}): {:?}", n.code, n.level, n.detail),
             CoreEvent::NoticeCleared(code) => debug!("Notice cleared: {code:?}"),
             CoreEvent::Pasted { text } => info!("Pasted {} characters", text.chars().count()),
-            // Task 15: the overlay pill consumes Level and LiveText.
+            // Only the overlay uses these (it got them above).
             CoreEvent::Level(_) | CoreEvent::LiveText { .. } => {}
             CoreEvent::SettingsChanged | CoreEvent::ProfilesChanged => {
                 if let Some(core) = core.upgrade() {

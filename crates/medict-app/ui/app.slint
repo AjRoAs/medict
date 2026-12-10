@@ -1,10 +1,12 @@
 // Root of the app's UI: every top-level component the Rust side creates.
 //
 // Task 14 has the tray and a placeholder settings window. Task 15 adds the
-// overlay pill, Task 16 replaces `SettingsWindow` with the real settings
+// overlay pill (`overlay.slint`), Task 16 replaces `SettingsWindow` with the real settings
 // pages, Task 17 adds the first-run wizard: each is another export here.
 
-export { Tray, TrayState, NoticeKind, ProfileItem } from "tray.slint";
+export { Tray, TrayState, ProfileItem } from "tray.slint";
+export { NoticeKind, NoticeText } from "notice.slint";
+export { Overlay, OverlayMode } from "overlay.slint";
 
 export component SettingsWindow inherits Window {
     title: "medict";
