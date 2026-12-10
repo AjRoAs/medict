@@ -112,6 +112,10 @@ EOF
 chmod +x transcription
 ```
 
+## Native build (preview)
+
+A native (Slint, no webview) rewrite of Medict lives in `crates/medict-app`. It targets lower idle memory and startup time than the Tauri build. See [BUILD-native.md](BUILD-native.md) for requirements, packaging and measurements.
+
 ## Known Issues & Current Limitations
 
 This project is actively being developed and has some [known issues](https://github.com/AjRoAs/medict/issues). We believe in transparency about the current state:
