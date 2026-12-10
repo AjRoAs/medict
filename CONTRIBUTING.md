@@ -21,72 +21,38 @@ Medict aims to be the most forkable speech-to-text app. The goal is to create bo
 
 ### Prerequisites
 
-Before you begin, ensure you have the following installed:
-
 - [Rust](https://rustup.rs/) (latest stable)
-- [Bun](https://bun.sh/) package manager
-- Platform-specific build tools (see [BUILD.md](BUILD.md))
+- CMake and a C++ toolchain (MSVC Build Tools on Windows)
+- Vulkan SDK only if you build with the default `gpu` feature
+
+Platform details: [BUILD.md](BUILD.md).
 
 ### Setting Up Your Development Environment
 
 1. **Fork the repository** on GitHub
-
-2. **Clone your fork**:
-
-   ```bash
-   git clone git@github.com:YOUR_USERNAME/Medict.git
-   cd Medict
-   ```
-
-3. **Add upstream remote**:
+2. **Clone your fork** and add upstream:
 
    ```bash
+   git clone git@github.com:YOUR_USERNAME/medict.git
+   cd medict
    git remote add upstream git@github.com:AjRoAs/medict.git
    ```
 
-4. **Install dependencies**:
+3. **Run in development mode** (the VAD model ships in the repo):
 
    ```bash
-   bun install
+   cargo run -p medict-app --no-default-features
    ```
-
-5. **Download required models**:
-
-   ```bash
-   mkdir -p src-tauri/resources/models
-   curl -L -o src-tauri/resources/models/silero-vad-v6.2-F32.gguf https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/main/silero-vad-v6.2-F32.gguf
-   ```
-
-6. **Run in development mode**:
-   ```bash
-   bun run tauri dev
-   # On macOS if you encounter cmake errors:
-   CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri dev
-   ```
-
-For detailed platform-specific setup instructions, see [BUILD.md](BUILD.md).
 
 ### Understanding the Codebase
 
-Medict follows a clean architecture pattern:
+Medict is a Rust workspace:
 
-**Backend (Rust - `src-tauri/src/`):**
+- `crates/medict-core` - audio, transcription engine, models, text pipeline, output, settings, dictation coordinator (no UI dependency)
+- `crates/medict-devices` - HID dictation devices (SpeechMike, PowerMic)
+- `crates/medict-app` - the Slint app: UI, tray, overlay, wizard, i18n `.po` files
 
-- `lib.rs` - Main application entry point with Tauri setup
-- `managers/` - Core business logic (audio, model, transcription)
-- `audio_toolkit/` - Low-level audio processing (recording, VAD)
-- `commands/` - Tauri command handlers for frontend communication
-- `shortcut.rs` - Global keyboard shortcut handling
-- `settings.rs` - Application settings management
-
-**Frontend (React/TypeScript - `src/`):**
-
-- `App.tsx` - Main application component
-- `components/` - React UI components
-- `hooks/` - Reusable React hooks
-- `lib/types.ts` - Shared TypeScript types
-
-For more details, see the Architecture section in [README.md](README.md) or [AGENTS.md](AGENTS.md).
+See [AGENTS.md](AGENTS.md) for the architecture summary.
 
 ## 🐛 Reporting Bugs
 
@@ -95,7 +61,7 @@ For more details, see the Architecture section in [README.md](README.md) or [AGE
 1. **Search existing issues** at [github.com/AjRoAs/medict/issues](https://github.com/AjRoAs/medict/issues)
 2. **Check discussions** at [github.com/AjRoAs/medict/discussions](https://github.com/AjRoAs/medict/discussions)
 3. **Try the latest release** to see if the issue has been fixed
-4. **Enable debug mode** (`Cmd/Ctrl+Shift+D`) to gather diagnostic information
+4. **Run with `--debug`** to gather diagnostic logs
 
 ### Submitting a Bug Report
 
@@ -115,7 +81,7 @@ When creating a bug report, please include:
 - Expected behavior
 - Actual behavior
 - Screenshots or logs if applicable
-- Information from debug mode if relevant
+- Logs (run with `--debug`) if relevant
 
 Use the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) when creating an issue.
 
@@ -182,7 +148,7 @@ Community feedback is essential to keeping Medict the best it can be for everyon
    - Test on your target platform(s)
    - Verify existing functionality still works
    - Test edge cases and error conditions
-   - Use debug mode to verify audio/transcription behavior
+   - Run with `--debug` to verify audio/transcription behavior
 
 4. **Commit your changes**:
 
@@ -243,18 +209,10 @@ In your PR description, please include:
 **Rust:**
 
 - Follow standard Rust formatting (`cargo fmt`)
-- Run `cargo clippy` and address warnings
+- Run `cargo clippy --workspace --no-default-features --all-targets -- -D warnings` and fix warnings
 - Use descriptive variable and function names
 - Add doc comments for public APIs
 - Handle errors explicitly (avoid unwrap in production code)
-
-**TypeScript/React:**
-
-- Use TypeScript strictly, avoid `any` types
-- Follow React hooks best practices
-- Use functional components
-- Keep components small and focused
-- Use Tailwind CSS for styling
 
 **General:**
 
@@ -267,8 +225,9 @@ In your PR description, please include:
 
 **Manual Testing:**
 
-- Run the app in development mode: `bun run tauri dev`
-- Test your changes with debug mode enabled
+- Run the app in development mode: `cargo run -p medict-app --no-default-features`
+- Run the tests: `cargo test --workspace --no-default-features`
+- Test your changes with `--debug` logging enabled
 - Verify on multiple platforms if possible
 - Test with different audio devices
 - Try various transcription scenarios
@@ -276,7 +235,7 @@ In your PR description, please include:
 **Building for Production:**
 
 ```bash
-bun run tauri build
+cargo build -p medict-app --release --no-default-features
 ```
 
 Test the production build to ensure it works as expected.

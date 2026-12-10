@@ -1,264 +1,85 @@
-# Build Instructions
+# Building Medict
 
-This guide covers how to set up the development environment and build Medict from source across different platforms.
+The native app (`crates/medict-app`, binary `medict`) is a Slint app with the software renderer (no webview). The transcription engine runs in a worker child process (the same exe relaunched with `--transcribe-worker`).
 
-## Prerequisites
+## Requirements
 
-### All Platforms
+All platforms: Rust stable and CMake (transcribe.cpp is built from source). The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
 
-- [Rust](https://rustup.rs/) (latest stable)
-- [Bun](https://bun.sh/) package manager
-- [Tauri Prerequisites](https://tauri.app/start/prerequisites/)
-- [CMake](https://cmake.org/download/) (must be on `PATH`):
-  - macOS: `brew install cmake`
-  - Windows: `winget install Kitware.CMake`
-  - Linux: included in the package lists below
+- **Windows:** MSVC (Visual Studio Build Tools, "Desktop development with C++"). NSIS for the installer (`makensis`; cargo-packager downloads it on first use).
+- **Linux (dependency list untested):** `pkg-config`, `libudev-dev` (hidapi), `libasound2-dev` (alsa), and the X11/GTK/xkbcommon libs winit and Slint need (`libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev`, plus `libwayland-dev` for Wayland). Install the udev rule so non-root users can open the dictation devices: copy `crates/medict-devices/udev/70-medict-dictation.rules` to `/etc/udev/rules.d/`, then `sudo udevadm control --reload && sudo udevadm trigger`.
+- **macOS:** Xcode Command Line Tools. Untested so far.
+- **Vulkan SDK:** only for the default `gpu` feature. Without it, build with `--no-default-features` (CPU only).
 
-### Platform-Specific Requirements
-
-#### macOS
-
-- Xcode Command Line Tools
-- Install with: `xcode-select --install`
-
-#### Windows
-
-- Microsoft C++ Build Tools: Visual Studio 2019/2022 with C++ development
-  tools, or Visual Studio Build Tools 2019/2022
-- [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) from LunarG — required to
-  build the Vulkan GPU backend (`vulkan-shaders-gen` needs the SDK's headers
-  and `glslc`):
-
-  ```powershell
-  winget install KhronosGroup.VulkanSDK
-  ```
-
-  Open a new terminal afterward so `VULKAN_SDK` is set.
-
-> [!NOTE]
-> Windows' 260-character path limit used to break the native Vulkan build in
-> most checkouts. Since `transcribe-cpp` 0.1.3 the build works around it
-> automatically (it compiles through a short NTFS junction — no admin rights
-> or setup needed), so a normal checkout just builds. If you still hit
-> path-limit errors, see
-> [Windows build fails with path-limit errors](#windows-build-fails-with-path-limit-errors-msb3491--ftk1011--msb6003)
-> in Troubleshooting.
-
-#### Linux
-
-- Build essentials
-- ALSA development libraries
-- Install with:
-
-  ```bash
-  # Ubuntu/Debian
-  sudo apt update
-  sudo apt install build-essential clang libclang-dev libevdev-dev libasound2-dev pkg-config libssl-dev libvulkan-dev vulkan-tools glslc spirv-headers glslang-tools libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libgtk-layer-shell0 libgtk-layer-shell-dev patchelf cmake
-
-  # Fedora/RHEL
-  sudo dnf groupinstall "Development Tools"
-  sudo dnf install alsa-lib-devel pkgconf openssl-devel vulkan-devel glslc \
-    clang clang-devel libevdev-devel \
-    spirv-headers-devel spirv-tools-devel glslang \
-    gtk3-devel webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel \
-    gtk-layer-shell gtk-layer-shell-devel \
-    cmake
-
-  # Arch Linux
-  sudo pacman -S base-devel clang libevdev shaderc spirv-headers glslang alsa-lib pkgconf openssl vulkan-devel \
-    gtk3 webkit2gtk-4.1 libappindicator-gtk3 librsvg gtk-layer-shell \
-    cmake
-  ```
-
-## Setup Instructions
-
-### 1. Clone the Repository
+## Development
 
 ```bash
-git clone git@github.com:AjRoAs/medict.git
-cd Medict
+cargo run -p medict-app --no-default-features        # CPU only, no Vulkan SDK
+cargo run -p medict-app --no-default-features -- --start-hidden
+cargo test -p medict-core -p medict-devices -p medict-app --no-default-features
+cargo clippy -p medict-app --no-default-features --all-targets -- -D warnings
 ```
 
-### 2. Install Dependencies
+Debug builds also accept the `MEDICT_DATA_DIR` override. Release builds always use the real data dir (`%APPDATA%\ajroas\medict\data` on Windows); logs are in its `logs/` folder.
+
+## Packaging
 
 ```bash
-bun install
+cargo install cargo-packager --locked
+cargo build -p medict-app --release --no-default-features   # or without the flag, with the Vulkan SDK
+cargo packager -p medict-app --release --formats nsis --out-dir target/release
 ```
 
-### 3. Start Dev Server
+(When using a custom `CARGO_TARGET_DIR`, point `--out-dir` at its `release` folder; cargo-packager finds `medict.exe` there.) Configuration lives in `crates/medict-app/Cargo.toml` under `[package.metadata.packager]`: product `Medict`, identifier `com.ajroas.medict`, icons from `assets/`, resources `resources/models/silero-vad-v6.2-F32.gguf` and `resources/*.wav` (same layout `build.rs` stages for dev runs; tray and window icons are embedded in the exe). Formats declared: `nsis`, `dmg`, `deb`, `appimage`; only NSIS (per-user install, no admin) has been built so far (~12 MB installer, `medict_0.1.0_x64-setup.exe`). The installer supports `/S /D=<dir>` for silent installs, and `uninstall.exe /S`.
 
-```bash
-bun tauri dev
-```
+### Release GPU builds and transcribe libraries
 
-### 4. Build for Production
+- A **CPU-only** build (`--no-default-features`) links transcribe.cpp statically: `medict.exe` (~32 MB) is self-contained, no DLLs ship beside it. Verified by installing and running it.
+- A **`gpu` build** on Windows/Linux uses transcribe-cpp's dynamic backends (`transcribe.dll`, `ggml*.dll`, `ggml-cpu-*.dll`, `ggml-vulkan.dll`, plus the MSVC runtime DLLs, see `scripts/ci/stage-transcribe-libs.sh` and `crates/medict-app/build.rs`). These must sit next to `medict.exe`; they are NOT yet declared in the packager `resources` (that needs the Vulkan SDK to produce and validate). Add them as `resources` entries before shipping a GPU release.
 
-```bash
-bun run tauri build
-```
+## Dictation devices
 
-This compiles a release binary and generates platform-specific bundles (deb, rpm, AppImage on Linux; dmg on macOS; msi on Windows).
+- **Philips SpeechMike:** set the device to its factory **HID mode** (not keyboard emulation, not "Dictation Driver" keyboard mode). In keyboard emulation the buttons never reach Medict as HID reports.
+- **Philips/Nuance PowerMic:** supported through the same HID layer; the device profile maps are shipped, see `crates/medict-devices`.
+- Profiles for dictaphones other than the ones tested are unverified until hardware validation.
 
-## Linux Install (from source)
+## Known limitations
 
-The raw binary (`src-tauri/target/release/medict`) cannot run standalone — it needs Tauri resource files (tray icons, sounds, VAD model) to be co-located at the expected path.
+- Wayland has no overlay window: notices become desktop notifications.
+- macOS is untested.
+- Button maps and LEDs for dictaphones are unverified until hardware validation (only a SpeechMike III has been connected, no buttons pressed).
+- There is no tray quit from the command line; quit from the tray menu.
+- Release builds hide the console, so CLI errors from a second launch print nowhere.
 
-**Install from the deb bundle** (works on any Linux distro):
+## Measurements (historical comparison against Handy v0.10.3, the Tauri app Medict replaced)
 
-```bash
-cd /tmp
-ar x /path/to/Medict/src-tauri/target/release/bundle/deb/Medict_*_amd64.deb data.tar.gz
-tar xzf data.tar.gz
-sudo cp usr/bin/medict /usr/bin/
-sudo cp -a usr/lib/. /usr/lib/
-sudo cp -r usr/share/icons/hicolor/* /usr/share/icons/hicolor/
-sudo cp usr/share/applications/Medict.desktop /usr/share/applications/
-```
+Machine: Windows 11, AMD Ryzen 9 7940HS, Radeon RX 7600 XT + 780M. Method: `scripts/measure.ps1` starts the exe, measures time to ready, waits 10 s idle, then sums `WorkingSet64` / `PrivateMemorySize64` over the whole process tree (including `msedgewebview2` children and the transcribe worker). 3 runs each, median shown. Medict is the NSIS-installed release build (CPU only, `--no-default-features`), installed at `C:\mt\inst\medict`. Handy is the installed v0.10.3 (Vulkan).
 
-The runtime libraries live in the app-private `/usr/lib/Medict/` (on the binary's rpath), so no `ldconfig` step is needed.
+**The "ready" points are not the same event.** Medict's startup is the time to the tray (log line `Tray created`); its model loads asynchronously afterwards. Handy's is either its first top-level window ("window") or its last init log line `Shortcuts initialized successfully` ("log"). The closest like-for-like pairing is medict tray vs Handy first window: **145 vs 207 ms**. The 512 ms figure measures a later Handy init step and should not be compared with medict's 145 ms.
 
-After subsequent rebuilds, copy the binary and any refreshed runtime libraries:
+Model state matters: medict loads its model at startup in the worker; Handy loads it lazily on first dictation. So two states are reported. Models differ (medict: nemotron-3.5-asr-streaming-0.6b Q8_0 on CPU; Handy: parakeet-ultra Q8_0 on Vulkan GPU, so much of its model sits in VRAM).
 
-```bash
-sudo cp src-tauri/target/release/medict /usr/bin/
-sudo mkdir -p /usr/lib/Medict
-sudo cp -a src-tauri/transcribe-libs/. /usr/lib/Medict/
-```
+| State | App | startup ms | idle working set MB | idle private MB | processes |
+|---|---|---|---|---|---|
+| Model loaded | medict | 142 | 627 | 422 | 2 |
+| Model loaded | Handy | 212 (window) | 643 | 1101 | 9 |
+| No model loaded (cold) | medict (loads at start) | 145 | 604 | 400 | 2 |
+| No model loaded (cold) | Handy | 207 (window) / 512 (log) | 462 | 215 | 8 |
 
-Resources only need re-copying if they change upstream (new icons, sounds, models, etc.).
+Commands (PowerShell, `$M = "$env:APPDATA\ajroas\medict\data\logs\medict_rCURRENT.log"`, `$H = "$env:LOCALAPPDATA\com.pais.handy\logs\handy.log"`, `$W = '--toggle-transcription','--toggle-transcription'`):
 
-## Troubleshooting
+| Row | Command |
+|---|---|
+| medict, loaded | `.\scripts\measure.ps1 -Exe C:\mt\inst\medict\medict.exe -ReadyLog $M -ReadyPattern 'Tray created' -Warmup $W` |
+| Handy, loaded | `.\scripts\measure.ps1 -Exe $env:LOCALAPPDATA\Handy\handy.exe -Warmup $W` (window ready) |
+| medict, cold | `.\scripts\measure.ps1 -Exe C:\mt\inst\medict\medict.exe -ReadyLog $M -ReadyPattern 'Tray created'` |
+| Handy, cold (window) | `.\scripts\measure.ps1 -Exe $env:LOCALAPPDATA\Handy\handy.exe` |
+| Handy, cold (log) | `.\scripts\measure.ps1 -Exe $env:LOCALAPPDATA\Handy\handy.exe -ReadyLog $H -ReadyPattern 'Shortcuts initialized successfully'` |
 
-### macOS Accessibility remains enabled after a local rebuild
+How the "model loaded" state was confirmed:
+- medict: the log shows `Loaded transcribe-cpp model '...nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf'` (about 0.4 s after start, seen on a separate run), and the worker process is ~570 MB.
+- Handy: **not confirmed from its log** for the measured runs. It is inferred: the cold runs show no worker process (8 processes, 1 `handy`), and after the two toggles the tree has 9 processes (2 `handy`, i.e. the worker) and private memory rises from ~215 to ~1100 MB.
 
-Local builds use the ad-hoc `signingIdentity: "-"`. A rebuild can have a new macOS code
-identity while the old **System Settings > Privacy & Security > Accessibility** entry
-remains visibly enabled, leaving Medict on `Waiting...`.
+Medict's main process alone is ~34 MB working set; the worker with the model is ~570 MB. Handy's main process is ~44 MB and its seven WebView2 processes add ~420 MB.
 
-After installing the final bundle at `/Applications/Medict.app`, quit Medict, clear only its
-stale Accessibility record, then reopen it:
-
-```bash
-osascript -e 'tell application id "com.ajroas.medict" to quit' || true
-tccutil reset Accessibility com.ajroas.medict
-open /Applications/Medict.app
-```
-
-Grant Accessibility again when prompted. This does not reset Microphone or other TCC
-services, and official releases normally do not need it.
-
-For optional diagnosis, compare the designated requirements of the previous and rebuilt
-bundles:
-
-```bash
-codesign -dr - /path/to/previous/Medict.app 2>&1
-codesign -dr - /Applications/Medict.app 2>&1
-```
-
-An ad-hoc requirement contains a `cdhash`; a changed requirement confirms the rebuild is
-not covered by the old grant. The reset procedure does not require this check.
-
-See [issue #1618](https://github.com/cjpais/Handy/issues/1618) for the related onboarding
-and stale-permission report.
-
-### AppImage build fails on Arch / rolling-release distros
-
-`linuxdeploy` bundles its own `strip` binary which is too old to process system libraries built with newer toolchains on rolling-release distros (Arch, CachyOS, Manjaro, EndeavourOS).
-
-The error from Tauri:
-
-```
-Bundling Medict_*_amd64.AppImage
-failed to bundle project `failed to run linuxdeploy`
-```
-
-Tauri swallows the real linuxdeploy error. To see it, run linuxdeploy manually:
-
-```bash
-cd src-tauri/target/release/bundle/appimage
-~/.cache/tauri/linuxdeploy-x86_64.AppImage --appimage-extract-and-run \
-  --appdir Medict.AppDir --plugin gtk --output appimage
-```
-
-**Workaround:** The binary, deb, and rpm bundles all build fine — only the AppImage step fails. To skip it:
-
-```bash
-bun run tauri build -- --bundles deb
-```
-
-Then install using the deb extraction method above.
-
-### Windows build fails with path-limit errors (`MSB3491` / `FTK1011` / `MSB6003`)
-
-On Windows the native build can fail partway through `transcribe-cpp-sys` with
-any of these (all the same root cause):
-
-```
-error MSB3491: Could not write lines to file "...VCTargetsPath.tlog\VCTargetsPath.lastbuildstate".
-Path: ... exceeds the OS max path limit. The fully qualified file name must be less than 260 characters.
-```
-
-```
-FileTracker : error FTK1011: could not create the new file tracking log file:
-...\vulkan-shaders-gen-build\...\cmTC_xxxxx.tlog\link.write.1.tlog.
-The system cannot find the path specified.
-```
-
-```
-error MSB6003: The specified task executable "CL.exe" could not be run.
-System.IO.DirectoryNotFoundException: Could not find a part of the path ...
-```
-
-This is **not** a code or toolchain problem — it's Windows' legacy 260-character
-path limit (`MAX_PATH`), overflowed by the Vulkan shader generator's nested
-CMake build tree on top of Cargo's already-deep
-`target\release\build\<crate>-<hash>\out\build\...` directory.
-
-Since `transcribe-cpp` 0.1.3 this is mitigated automatically: the native build
-compiles through a short NTFS junction under `%LOCALAPPDATA%\tcs` (created
-without admin rights), so a normal checkout builds with no setup. Enabling
-Windows long paths does **not** reliably help here — MSBuild's native
-`FileTracker` (`tracker.exe`) ignores the long-paths flag — which is why the
-junction, not the registry flag, is the fix.
-
-If you still see the errors above, junction creation was likely blocked
-(filesystem or corporate policy) — the failing build's log then contains a
-`transcribe-cpp-sys: could not create short build junction ...` warning — or
-your checkout is deep enough to overflow even the shortened layout. Work
-around either case with a short Cargo target directory:
-
-```powershell
-# Per-shell:
-$env:CARGO_TARGET_DIR = "C:\h"
-
-# Or persist it for all future terminals (note: redirects ALL your
-# Rust projects' build output, not just Medict):
-[Environment]::SetEnvironmentVariable('CARGO_TARGET_DIR', 'C:\h', 'User')
-```
-
-Artifacts then land in `C:\h\release\...` instead of the repo's
-`src-tauri\target\`. Open a **new terminal** if you persisted the variable —
-it is only picked up by freshly started processes. Then `bun run tauri dev`
-and `bun run tauri build` work normally.
-
-### Windows `tauri build` fails at bundling with `program not found`
-
-If the build compiles all the way to `Built application at: ...\medict.exe` and
-then fails with:
-
-```
-Signing C:\...\medict.exe with a custom signing command
-failed to bundle project `program not found`
-```
-
-that's the code-signing step: `tauri.conf.json` configures a custom
-`signCommand` (`trusted-signing-cli`, Azure Trusted Signing) that only exists
-in the release CI environment. Local development doesn't need it:
-
-```powershell
-# Development (no bundling/signing at all):
-bun run tauri dev
-
-# Or compile a release binary without the installer/signing step:
-bun run tauri build --no-bundle
-```
+Result: startup is lower (145 vs 207 ms, like for like). With a model loaded, working set is 627 vs 643 MB, which is within noise and not significant; private memory is 422 vs 1101 MB, a large difference, but partly because Handy's model runs on the GPU and medict's on CPU. Against Handy with no model loaded, medict uses more (604 vs 462 MB) because it preloads the model. Making the model load lazy, or using a smaller default model, is the obvious next step to win the cold case. The spec criterion is therefore not demonstrated for idle memory.
