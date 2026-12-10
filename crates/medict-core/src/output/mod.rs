@@ -30,6 +30,11 @@ static PASTE_LOCK: Mutex<()> = Mutex::new(());
 /// `slint::invoke_from_event_loop`.
 pub trait MainThread: Send + Sync {
     fn run(&self, f: Box<dyn FnOnce() + Send>);
+
+    /// Whether the calling thread is the one `run` dispatches to. `Output`
+    /// then runs its work inline instead of hopping and blocking, which would
+    /// deadlock.
+    fn is_current(&self) -> bool;
 }
 
 /// Runs the closure immediately on the calling thread. For tests and for
@@ -39,6 +44,10 @@ pub struct InlineMainThread;
 impl MainThread for InlineMainThread {
     fn run(&self, f: Box<dyn FnOnce() + Send>) {
         f();
+    }
+
+    fn is_current(&self) -> bool {
+        true
     }
 }
 
@@ -107,6 +116,15 @@ impl fmt::Display for PasteError {
 
 impl std::error::Error for PasteError {}
 
+/// The config to paste with: when the focused window blocks our input, the
+/// transcript must stay on the clipboard instead of being restored.
+fn config_for(cfg: &PasteConfig, blocked: bool) -> PasteConfig {
+    PasteConfig {
+        restore_clipboard: cfg.restore_clipboard && !blocked,
+        ..cfg.clone()
+    }
+}
+
 /// The text actually pasted: the transcript plus the optional trailing space.
 fn final_text(text: &str, cfg: &PasteConfig) -> String {
     if cfg.append_trailing_space {
@@ -144,30 +162,41 @@ impl Output {
         }
     }
 
-    /// Runs `f` with the shared Enigo on the main thread and waits for the
-    /// result. Never call from the main thread unless the executor runs inline.
-    fn with_enigo<T: Send + 'static>(
+    /// Runs `f` on the main thread and waits for its result; inline when the
+    /// caller already is the main thread (see [`MainThread::is_current`]).
+    fn hop<T: Send + 'static>(
         &self,
-        f: impl FnOnce(&mut Enigo) -> Result<T, PasteError> + Send + 'static,
+        f: impl FnOnce() -> Result<T, PasteError> + Send + 'static,
     ) -> Result<T, PasteError> {
+        if self.main_thread.is_current() {
+            return f();
+        }
         let (tx, rx) = mpsc::sync_channel(1);
-        let enigo = self.enigo.clone();
         self.main_thread.run(Box::new(move || {
-            let result = (|| {
-                let mut guard = enigo.lock().unwrap_or_else(PoisonError::into_inner);
-                if guard.is_none() {
-                    *guard = Some(Enigo::new(&EnigoSettings::default()).map_err(|e| {
-                        log::error!("Failed to initialize Enigo: {e}");
-                        PasteError::KeystrokeFailed
-                    })?);
-                }
-                f(guard.as_mut().expect("initialized above"))
-            })();
-            let _ = tx.send(result);
+            let _ = tx.send(f());
         }));
         // A dropped closure (event loop shutting down) closes the channel.
         rx.recv()
             .map_err(|_| PasteError::Other("main thread dropped the input request".into()))?
+    }
+
+    /// Runs `f` with the shared Enigo on the main thread and waits for the
+    /// result.
+    fn with_enigo<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Enigo) -> Result<T, PasteError> + Send + 'static,
+    ) -> Result<T, PasteError> {
+        let enigo = self.enigo.clone();
+        self.hop(move || {
+            let mut guard = enigo.lock().unwrap_or_else(PoisonError::into_inner);
+            if guard.is_none() {
+                *guard = Some(Enigo::new(&EnigoSettings::default()).map_err(|e| {
+                    log::error!("Failed to initialize Enigo: {e}");
+                    PasteError::KeystrokeFailed
+                })?);
+            }
+            f(guard.as_mut().expect("initialized above"))
+        })
     }
 
     /// Sends the paste chord (Ctrl+V / Cmd+V) from the main thread.
@@ -179,8 +208,10 @@ impl Output {
         self.with_enigo(chord_via_enigo)
     }
 
-    /// Pastes `text` into the focused app. Call from a worker thread, never the
-    /// main thread: it sleeps between steps.
+    /// Pastes `text` into the focused app. Call from a worker thread: it sleeps
+    /// between steps and waits for the main thread to inject keystrokes. If
+    /// called from the main thread itself, [`MainThread::is_current`] must
+    /// return `true` there so the work runs inline instead of deadlocking.
     pub fn paste(&self, text: &str, cfg: &PasteConfig) -> Result<PasteOutcome, PasteError> {
         let _paste = PASTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -188,7 +219,10 @@ impl Output {
         // may not say so, so ask before pasting instead of trusting the
         // result. The paste still runs as usual; only what we report changes.
         let blocked = elevated::foreground_window_is_elevated();
-        let result = self.paste_locked(&final_text(text, cfg), cfg);
+        // Windows swallows input sent to an elevated window while reporting
+        // success, so restoring the clipboard would lose the transcript.
+        let cfg = config_for(cfg, blocked);
+        let result = self.paste_locked(&final_text(text, &cfg), &cfg);
         if !blocked {
             return result.map(|()| PasteOutcome::Pasted);
         }
@@ -303,12 +337,69 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), 7);
     }
 
+    struct FakeMainThread;
+
+    impl MainThread for FakeMainThread {
+        fn run(&self, _f: Box<dyn FnOnce() + Send>) {
+            panic!("must run inline, not hop to the main thread");
+        }
+        fn is_current(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn hop_runs_inline_when_already_on_the_main_thread() {
+        let output = Output::new(Arc::new(FakeMainThread));
+        assert_eq!(output.hop(|| Ok(42)), Ok(42));
+        assert_eq!(
+            output.hop(|| Err::<(), _>(PasteError::KeystrokeFailed)),
+            Err(PasteError::KeystrokeFailed)
+        );
+    }
+
+    #[test]
+    fn blocked_window_disables_clipboard_restore() {
+        let cfg = PasteConfig::default();
+        assert!(cfg.restore_clipboard);
+        assert!(!config_for(&cfg, true).restore_clipboard);
+        assert!(config_for(&cfg, false).restore_clipboard);
+        let keep = PasteConfig {
+            restore_clipboard: false,
+            ..cfg
+        };
+        assert!(!config_for(&keep, false).restore_clipboard);
+    }
+
     #[test]
     fn errors_display() {
         assert!(PasteError::KeystrokeFailed
             .to_string()
             .contains("keystroke"));
         assert_eq!(PasteError::Other("x".into()).to_string(), "x");
+    }
+
+    /// Blocked (elevated) window: the chord "succeeds" but the transcript must
+    /// remain on the clipboard. Needs a desktop session.
+    #[test]
+    #[ignore = "touches the real system clipboard"]
+    fn paste_into_blocked_window_keeps_text_in_clipboard() {
+        let cfg = config_for(
+            &PasteConfig {
+                restore_delay_ms: 0,
+                paste_delay_after_ms: 0,
+                ..PasteConfig::default()
+            },
+            true,
+        );
+        let before = clipboard::read_text();
+        let result = paste_with(MARKER, &cfg, &|| Ok(()));
+        let after = clipboard::read_text();
+        if let Some(previous) = before {
+            let _ = clipboard::write_text(&previous);
+        }
+        assert_eq!(result, Ok(()));
+        assert_eq!(after.as_deref(), Some(MARKER));
     }
 
     /// Needs a desktop session with a usable clipboard.

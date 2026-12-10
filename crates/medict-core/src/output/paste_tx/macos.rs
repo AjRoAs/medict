@@ -92,7 +92,7 @@ impl MedictPasteProvider {
 
 struct MacPending {
     state: Arc<Mutex<TxState>>,
-    saved: SavedClipboard,
+    saved: Option<SavedClipboard>,
     change_count: NSInteger,
     provider: Option<Retained<MedictPasteProvider>>,
     /// Restore disabled in the config — instead of restoring, settle by
@@ -137,7 +137,9 @@ fn settle(pending: &Arc<Mutex<MacPending>>) {
         let _ = clipboard::write_text(&p.transcript);
         info!("[reliable-paste] left transcript on clipboard as plain text");
     } else {
-        p.saved.restore();
+        if let Some(saved) = p.saved.take() {
+            saved.restore();
+        }
         info!("[reliable-paste] restored previous clipboard");
     }
 
@@ -268,7 +270,7 @@ pub(super) fn run(
 
     let pending = Arc::new(Mutex::new(MacPending {
         state,
-        saved,
+        saved: Some(saved),
         change_count,
         provider: Some(provider),
         preserve_transcript: !restore_clipboard,
