@@ -5,6 +5,7 @@ pub mod engine;
 pub mod events;
 pub mod host;
 pub mod memory;
+pub mod models;
 pub mod profiles;
 pub mod settings;
 pub mod text;
