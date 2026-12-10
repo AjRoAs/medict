@@ -3506,7 +3506,10 @@ dependencies = [
  "anyhow",
  "crossbeam-channel",
  "directories",
+ "serde",
+ "serde_json",
  "tempfile",
+ "toml 0.8.2",
  "transcribe-cpp",
 ]
 

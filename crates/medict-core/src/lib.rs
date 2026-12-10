@@ -3,6 +3,13 @@
 
 pub mod events;
 pub mod host;
+pub mod profiles;
+pub mod settings;
 
 pub use events::{CoreEvent, DictationState, Notice, NoticeCode, NoticeLevel};
 pub use host::{Host, Paths};
+pub use profiles::{Profile, ProfileStore, PunctuationMode, Replacement};
+pub use settings::{
+    Activation, ButtonAction, ChunkingSettings, PasteMethod, Settings, SettingsStore,
+    StreamingOutput,
+};
