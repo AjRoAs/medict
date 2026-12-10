@@ -1,4 +1,4 @@
-# Anclaje a un campo, registro de correcciones y reproducción del audio — Diseño
+# Anclaje a un campo, bloc de dictado, registro de correcciones y reproducción del audio — Diseño
 
 - **Fecha:** 2026-12-10
 - **Estado:** pendiente de revisión
@@ -7,11 +7,12 @@
 
 ## 1. Objetivo y contexto
 
-Tres funciones pedidas por el usuario, que comparten una misma base (un almacén de dictados):
+Cuatro funciones pedidas por el usuario, que comparten una misma base (un almacén de dictados):
 
 1. **Anclaje:** fijar el dictado a un campo de texto concreto, de modo que el texto llegue ahí aunque el campo no tenga el foco o su ventana esté debajo de otra aplicación.
 2. **Registro de correcciones:** guardar lo que el usuario corrige a mano sobre el texto dictado, para reentrenar, generar una LoRA o hacer fine-tuning más adelante.
 3. **Reproducción:** con el cursor sobre un texto dictado, el botón Play del dictáfono reproduce el audio de ese texto.
+4. **Bloc de dictado integrado:** un editor de texto propio de medict, para dictar ahí cuando la aplicación de trabajo no admite dictado en segundo plano (web, Citrix, escritorio remoto, aplicaciones elevadas), revisar y luego enviar el texto a esa aplicación.
 
 **Situación actual (comprobada en el código):**
 
@@ -26,6 +27,7 @@ Tres funciones pedidas por el usuario, que comparten una misma base (un almacén
 - Con un campo anclado en una aplicación Win32 clásica o en Word, dictar con su ventana tapada deja el texto en ese campo, en su posición de cursor, sin cambiar el foco.
 - Tras editar a mano un informe dictado, la exportación produce pares *(audio, texto del modelo, texto corregido)* utilizables por un script de fine-tuning, sin intervención manual.
 - Con el cursor dentro de un fragmento dictado, Play reproduce su audio en menos de 300 ms.
+- En cualquier aplicación, incluida una sesión Citrix, el usuario puede dictar en el bloc, corregir, escuchar el audio y enviar el texto con una sola acción.
 
 ## 2. Alcance
 
@@ -35,13 +37,15 @@ Tres funciones pedidas por el usuario, que comparten una misma base (un almacén
 - Anclaje en Windows para: controles Edit/RichEdit, controles con `ValuePattern` de UI Automation (WPF, WinUI, la mayoría de .NET), Microsoft Word; y "anclaje con salto" (traer, pegar, devolver el foco) para el resto.
 - Detección de correcciones por relectura del campo y exportación de un conjunto de datos.
 - Acciones de dictáfono: reproducir, parar, retroceder y avanzar sobre el audio del texto bajo el cursor.
+- Bloc de dictado integrado (§8): ventana propia, destino de dictado, reproducción y correcciones exactas, envío a la aplicación de trabajo.
 - Ajustes e indicadores en la interfaz.
 
 ### Fuera
 
 - El entrenamiento en sí (LoRA/fine-tuning) y la carga del modelo resultante: Subproyecto 3.
 - Aprendizaje automático de reemplazos o vocabulario a partir de las correcciones (se deja el hueco en §6.5, sin implementarlo).
-- Leer o escribir en Citrix, escritorio remoto y aplicaciones que no exponen sus controles: no es posible desde fuera.
+- Leer o escribir en Citrix, escritorio remoto y aplicaciones que no exponen sus controles: no es posible desde fuera. Para ellas, el camino es el bloc (§8) y enviar el texto con portapapeles o teclas simuladas.
+- Texto con formato en el bloc (negritas, listas, tablas): solo texto plano.
 - Sincronizar el almacén entre equipos o subirlo a ningún servidor.
 
 ## 3. Decisiones que debe tomar el usuario antes de implementar
@@ -264,13 +268,55 @@ Mapeo por defecto en SpeechMike: Play → `PlayDictationAudio`, Stop → `StopPl
 - Empezar a grabar detiene la reproducción.
 - Si la opción de silenciar mientras se graba está activa, no afecta a la reproducción.
 
-## 8. Cambios por crate
+## 8. Bloc de dictado integrado
+
+### 8.1 Para qué
+
+Un destino que **siempre funciona**, porque es de medict: no depende de UI Automation, del foco ni de lo que exponga otra aplicación. Cubre:
+
+- aplicaciones donde el anclaje no es posible (web sin campos accesibles, Citrix, escritorio remoto, procesos elevados);
+- redactar un informe entero con calma, revisarlo escuchando el audio y enviarlo de una vez;
+- un registro de correcciones **exacto**, porque medict ve cada edición (§8.5).
+
+### 8.2 Experiencia de uso
+
+- **Abrir:** atajo configurable, menú de la bandeja ("Bloc de dictado"), o un botón del dictáfono con `ButtonAction::ToggleNotepad`. Se abre junto a la aplicación de trabajo, con opción "siempre encima".
+- **Dictar:** mientras el bloc está abierto y marcado como destino (interruptor en su barra, activo por defecto al abrirlo), todo dictado entra en él, en la posición del cursor del bloc, **tenga o no el foco**. La píldora muestra "Bloc" como destino. Si el bloc tiene ancla y destino a la vez, manda el bloc.
+- **Editar:** como un editor de texto plano; deshacer y rehacer propios.
+- **Escuchar:** Play/Stop/Rewind/FastForward del dictáfono funcionan sobre el texto del bloc (§7), sin buscar nada: el bloc sabe qué dictado hay en cada tramo. La palabra que suena se marca con la selección.
+- **Revisar:** las palabras de baja confianza (`p` bajo, §4.5) se listan en una franja bajo el texto; al pulsar una, el cursor salta a ella y suena su audio.
+- **Enviar:** botón "Enviar a <aplicación>" (y atajo). Destino, por orden: el campo anclado si lo hay (§5); si no, la ventana que estaba activa justo antes de abrir o enfocar el bloc. Se envía con el camino de pegado actual (portapapeles o teclas simuladas), que también funciona en Citrix y escritorio remoto porque allí la ventana sí recibe el pegado. Tras enviar: opción de limpiar el bloc (por defecto, preguntar).
+- **Otras acciones:** Copiar todo, Limpiar, Guardar como `.txt`, selector de perfil (el perfil del bloc puede ser distinto del activo).
+- **Cerrar con texto sin enviar:** se pide confirmación, salvo que el almacén esté activo (el borrador queda guardado, §8.4).
+
+### 8.3 Ventana
+
+- `NotepadWindow` en Slint, con el mismo tema que los ajustes: barra superior (destino sí/no, perfil, Enviar), área de texto, franja de palabras dudosas, barra inferior (palabras, duración del audio, estado de guardado).
+- El editor no puede ser el `TextEdit` estándar: en Slint 1.19 solo expone `set-selection-offsets` y no publica la posición del cursor, que hace falta para insertar en su sitio y para Play. Se construye sobre el elemento base `TextInput` (posición de cursor y ancla en bytes) dentro de un `Flickable`, con su propio deshacer.
+- Sin formato dentro del texto (Slint no admite estilos por tramo en un campo editable): por eso las dudosas van en la franja aparte y no subrayadas.
+
+### 8.4 Persistencia
+
+- Con el almacén activo: el borrador se guarda cifrado en el almacén cada pocos segundos y al cerrar, con la misma retención (§4.3). Lista de borradores recientes en el menú del bloc.
+- Con el almacén desactivado: el texto solo vive en memoria; no se guarda audio, así que Play solo funciona en la sesión actual con el audio retenido en memoria hasta cerrar el bloc.
+
+### 8.5 Correcciones exactas
+
+El bloc mantiene una lista de tramos `(rango en el texto, id de dictado, rango en inserted_text)`. Cada edición del usuario desplaza o recorta los tramos afectados. Al enviar, limpiar o cerrar, cada dictado pasa a `Reviewed` con su texto final exacto, sin la búsqueda aproximada de §6.2. La clasificación (§6.3) y la exportación (§6.4) son las mismas.
+
+### 8.6 Encaje en el núcleo
+
+- El núcleo no depende de Slint, así que el bloc entra como un destino más: `TextTarget` implementado en `medict-app` e inyectado mediante el `Host` (`Target::Notepad`). El coordinador lo trata como un ancla que nunca se pierde mientras la ventana existe.
+- Evita un error sutil: si el bloc tiene el foco, el camino actual "pegar en la ventana activa" pegaría en el propio bloc con teclas simuladas. Con el bloc como destino, el texto se inserta directamente en su modelo, nunca por portapapeles.
+- `CoreEvent::DestinationChanged` sustituye a `AnchorChanged` (§5.5) y cubre ventana activa, ancla y bloc.
+
+## 9. Cambios por crate
 
 | Crate | Cambios |
 |---|---|
-| `medict-core` | `store/` (SQLite, cifrado, retención, exportación); `target/` (trait, backends Windows, hilo COM/UIA, diagnóstico); `audio/playback`; `text/` devuelve la traza raw→inserted; `transcription/` pide y une marcas de tiempo; coordinador con ancla y acciones de reproducción; nuevos `Notice` (§9); ajustes nuevos. |
+| `medict-core` | `store/` (SQLite, cifrado, retención, exportación); `target/` (trait, backends Windows, hilo COM/UIA, diagnóstico); `audio/playback`; `text/` devuelve la traza raw→inserted; `transcription/` pide y une marcas de tiempo; coordinador con ancla y acciones de reproducción; nuevos `Notice` (§10); ajustes nuevos. |
 | `medict-devices` | Sin cambios de decodificación; mapeos por defecto nuevos para Play/Stop/Rewind/FastForward. |
-| `medict-app` | Página de Ajustes "Datos y privacidad" (activar registro, retención, cifrado, exportar, borrar todo); indicador de ancla en la píldora y la bandeja; atajo de anclar; cadenas en `en`/`es`. |
+| `medict-app` | Página de Ajustes "Datos y privacidad" (activar registro, retención, cifrado, exportar, borrar todo); indicador de destino (ancla o bloc) en la píldora y la bandeja; atajos de anclar y de bloc; `NotepadWindow` con su editor sobre `TextInput` y su `TextTarget`; cadenas en `en`/`es`. |
 
 Dependencias nuevas: `rusqlite` (`bundled`), `uuid`. Características nuevas del crate `windows`: `Win32_UI_Accessibility` (UIA), `Win32_Security_Cryptography` (DPAPI), `Win32_System_Com` ya está.
 
@@ -280,11 +326,12 @@ Ajustes nuevos (`settings.json`):
 {
   "recording_store": { "enabled": false, "retention_days": 30, "encrypt": true, "review_after_minutes": 15 },
   "anchor": { "shortcut": null, "allow_focus_hop": true },
-  "playback": { "seek_ms": 3000 }
+  "playback": { "seek_ms": 3000 },
+  "notepad": { "shortcut": null, "always_on_top": true, "clear_after_send": "ask", "profile": null }
 }
 ```
 
-## 9. Errores y avisos
+## 10. Errores y avisos
 
 Nuevos `NoticeCode` (el núcleo envía códigos; la interfaz los traduce):
 
@@ -293,15 +340,16 @@ Nuevos `NoticeCode` (el núcleo envía códigos; la interfaz los traduce):
 - `AnchorInsertFailed`: el backend falló; texto en el portapapeles.
 - `StoreWriteFailed`: no se pudo guardar el dictado (se dictó igualmente).
 - `NoAudioForText`: Play sin dictado guardado bajo el cursor.
+- `NotepadSendFailed`: no se pudo enviar el texto del bloc; el texto queda en el bloc y en el portapapeles.
 
-## 10. Pruebas
+## 11. Pruebas
 
-- **Unitarias:** localización aproximada (§6.2) y clasificación (§6.3) con casos sintéticos; traza raw→inserted del pipeline con números, reemplazos y puntuación; desplazamiento de marcas de tiempo al unir trozos; manifiesto exportado válido.
+- **Unitarias:** localización aproximada (§6.2) y clasificación (§6.3) con casos sintéticos; traza raw→inserted del pipeline con números, reemplazos y puntuación; desplazamiento de marcas de tiempo al unir trozos; manifiesto exportado válido; desplazamiento y recorte de tramos del bloc ante inserciones, borrados y pegados (§8.5).
 - **Integración en Windows (manual + automatizable):** una aplicación de prueba propia con Edit, RichEdit, WPF TextBox y un WebView, para cada backend: insertar con la ventana tapada, leer, posición del cursor. Word con un documento de prueba.
 - **Privacidad:** el archivo de audio cifrado no se puede leer con otro usuario de Windows; la limpieza por retención borra lo caducado; con el registro desactivado no se escribe nada en `dictations/`.
 - **Rendimiento:** guardar un dictado no añade latencia al pegado (cola en otro hilo); Play responde en menos de 300 ms con 10 000 dictados en el índice.
 
-## 11. Riesgos
+## 12. Riesgos
 
 | Riesgo | Impacto | Mitigación |
 |---|---|---|
@@ -310,15 +358,17 @@ Nuevos `NoticeCode` (el núcleo envía códigos; la interfaz los traduce):
 | Correcciones de redacción contaminan el conjunto de datos | Fine-tuning peor | Clasificación (§6.3) y revisión manual opcional antes de exportar |
 | `SetValue` borra el historial de deshacer de la aplicación | Pérdida de trabajo del usuario al deshacer | Aviso en la interfaz al anclar con `UiaValue`; preferir otros backends |
 | Windows niega el primer plano en `FocusHop` | El texto no llega | Portapapeles + `Notice`; documentar |
+| El editor propio del bloc (sobre `TextInput`) tiene menos comodidades que un editor del sistema (corrector ortográfico, IME complejos) | Usuarios que prefieren su editor | Mantenerlo simple; el bloc es una herramienta de reserva, no un procesador de textos |
 | Disco: audio a 16 kHz PCM16 ≈ 1,9 MB por minuto | Unos 2–3 GB al mes con uso intenso | Retención; opción futura de comprimir (FLAC/Opus) |
 
-## 12. Fases
+## 13. Fases
 
 1. **Almacén de dictados** (§4) con marcas de tiempo y traza del pipeline, privacidad incluida, y la página de Ajustes. Base de todo lo demás.
-2. **Reproducción** por dictado y por palabra (§7) en controles Win32 y Word. Valida el almacén de punta a punta.
-3. **Diagnóstico** (§5.7) y respuesta a D1 con las aplicaciones reales.
-4. **Anclaje** (§5) con los backends que D1 justifique, más el salto de foco.
-5. **Correcciones y exportación** (§6).
-6. macOS y Linux (§5.6), si se necesitan.
+2. **Bloc de dictado** (§8) con envío, reproducción y correcciones exactas dentro del bloc. Es la vía que funciona en cualquier aplicación y no depende de D1, así que aporta valor antes que el anclaje.
+3. **Reproducción** fuera del bloc (§7), en controles Win32 y Word.
+4. **Diagnóstico** (§5.7) y respuesta a D1 con las aplicaciones reales.
+5. **Anclaje** (§5) con los backends que D1 justifique, más el salto de foco.
+6. **Correcciones fuera del bloc y exportación** (§6).
+7. macOS y Linux (§5.6), si se necesitan.
 
 Cada fase termina con fmt, clippy, tests y una prueba manual en las aplicaciones de destino, y se especifica en detalle (plan de implementación) al empezarla.
