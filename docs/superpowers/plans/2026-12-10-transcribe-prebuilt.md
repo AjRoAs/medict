@@ -146,7 +146,7 @@ against new bindings.
 | 4 | Worker version check + notice | **Done:** checked before any other FFI call (the binding's own gate only runs at model load, after backend init); a mismatch becomes the hello error, so the existing load-failure notice shows it. Unit tests with forged versions; normal run unchanged |
 | 5 | CI check job on the prefix; source lane on `main` | **Written:** the check job fetches the cpu prefix when `transcribe-prefix.lock` exists (source build until then); `source-build` job on pushes only. Still to do: commit the first lock, then measure check job time before and after |
 | 6 | GPU packaging (Windows resources, Linux rpath + staging) | **Done (Windows verified):** `runtime/*` packager resource filled by `stage-transcribe-libs.sh` (now Windows too); NSIS installer 18.2 MB; extracted package loads Vulkan (Radeon 860M + RTX 5070) and the AVX-512 CPU variant with no Vulkan SDK, and `medict.exe` starts. Linux rpath added, not validated on Linux. The VC++ runtime is not shipped (pre-existing, CPU builds need it too) |
-| 7 | BUILD.md / AGENTS.md: prefix workflow, the `LOCALAPPDATA` junction workaround, bump procedure | Docs updated |
+| 7 | BUILD.md / AGENTS.md: prefix workflow, the `LOCALAPPDATA` junction workaround, bump procedure | **Done** |
 
 Order: 0, then 1-2 (the core value), then 3, 5, 4, 6, 7. Tasks 1-5 need no GPU hardware.
 

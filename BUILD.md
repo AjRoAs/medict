@@ -4,12 +4,35 @@ The native app (`crates/medict-app`, binary `medict`) is a Slint app with the so
 
 ## Requirements
 
-All platforms: Rust stable, and CMake unless you link a prebuilt transcribe.cpp (`scripts/transcribe_prefix.py fetch`, then set `TRANSCRIBE_DIR`; see `docs/superpowers/plans/2026-12-10-transcribe-prebuilt.md`). The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
+All platforms: Rust stable, and CMake unless you link a prebuilt transcribe.cpp (see [Prebuilt transcribe.cpp](#prebuilt-transcribecpp)). The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
 
 - **Windows:** MSVC (Visual Studio Build Tools, "Desktop development with C++"). NSIS for the installer (`makensis`; cargo-packager downloads it on first use).
 - **Linux (dependency list untested):** `pkg-config`, `libudev-dev` (hidapi), `libasound2-dev` (alsa), and the X11/GTK/xkbcommon libs winit and Slint need (`libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev`, plus `libwayland-dev` for Wayland). Install the udev rule so non-root users can open the dictation devices: copy `crates/medict-devices/udev/70-medict-dictation.rules` to `/etc/udev/rules.d/`, then `sudo udevadm control --reload && sudo udevadm trigger`.
 - **macOS:** Xcode Command Line Tools. Untested so far.
-- **Vulkan SDK:** only for the default `gpu` feature. Without it, build with `--no-default-features` (CPU only).
+- **Vulkan SDK:** only to build the default `gpu` feature from source. Not needed with the gpu prefix, or with `--no-default-features` (CPU only).
+
+## Prebuilt transcribe.cpp
+
+transcribe-cpp-sys builds transcribe.cpp + ggml from source with CMake (MSVC on Windows, the Vulkan SDK for `gpu`), which is most of a clean build. Instead, link a pinned prebuilt install prefix through `TRANSCRIBE_DIR`. CI does this for PR checks. Opt-in: with `TRANSCRIBE_DIR` unset nothing changes.
+
+```powershell
+python scripts/transcribe_prefix.py fetch --posture cpu   # or gpu; prints the TRANSCRIBE_DIR to set
+$env:TRANSCRIBE_DIR = '<printed path>'
+cargo build -p medict-app --no-default-features           # gpu prefix: --features gpu
+```
+
+- `transcribe-prefix.lock` pins the release (`transcribe-prefix-v<version>-<build>`) and a SHA-256 per target and posture (`cpu` = static, CPU backend; `gpu` = shared with dynamic backends incl. Vulkan on Windows/Linux, Metal on macOS arm64). Targets: `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu` (built on Ubuntu 22.04), `aarch64-apple-darwin`.
+- `fetch` verifies the hash, the abihash and that the lock matches the `transcribe-cpp-sys` version in `Cargo.lock`, then unpacks into the gitignored `.transcribe/`.
+- The posture must match the features: `crates/medict-core/build.rs` fails the build on a cpu prefix with `gpu`, or a gpu prefix without it.
+- Unset `TRANSCRIBE_DIR` to go back to the source build (the `source-build` CI job keeps it working on `main`).
+
+**Bumping transcribe-cpp** (one PR):
+
+1. Bump `transcribe-cpp` in `crates/medict-core/Cargo.toml` and push the branch. Its `check` job fails until step 3: `fetch` refuses a lock for another version, so stale headers never meet new bindings.
+2. Run the prefix workflow from that branch: `gh workflow run transcribe-prefix.yml --ref <branch> -f build=1`. Use the next build number to republish the same version.
+3. Download the `transcribe-prefix.lock` attached to the new release, commit it to the branch, and merge once CI is green.
+
+**Windows source builds:** the sys crate shortens its CMake path with a junction under `%LOCALAPPDATA%\tcs\`. Where `%LOCALAPPDATA%` is redirected (e.g. a sandboxed or packaged-app shell), MSBuild fails with `MSB3491` writing `VCTargetsPath.lastbuildstate`; point it elsewhere for the build command (`$env:LOCALAPPDATA = 'C:\mt\la'`), or use the prefix. Keep `CARGO_TARGET_DIR` short (e.g. `C:\mt`) either way.
 
 ## Development
 
@@ -26,7 +49,7 @@ Debug builds also accept the `MEDICT_DATA_DIR` override. Release builds always u
 
 ```bash
 cargo install cargo-packager --locked
-cargo build -p medict-app --release --no-default-features   # or without the flag, with the Vulkan SDK
+cargo build -p medict-app --release --no-default-features   # gpu: see below
 cargo packager -p medict-app --release --formats nsis --out-dir target/release
 ```
 

@@ -9,7 +9,7 @@ Medict is a native (Rust + Slint) offline dictation app. It started as a fork of
 - `crates/medict-core` - UI-agnostic core: audio capture + VAD, transcription engine (worker child process), model catalog/downloads, text pipeline, output (clipboard/paste), settings, profiles, dictation coordinator.
 - `crates/medict-devices` - HID dictation devices (Philips SpeechMike / PowerMic): decode, button maps, LEDs, hotplug monitor. udev rule in `udev/`.
 - `crates/medict-app` - the `medict` binary: Slint UI (`ui/`), tray, overlay, wizard, single instance, CLI, i18n (`i18n/<lang>/LC_MESSAGES/medict.po`), assets. `build.rs` stages resources next to the exe.
-- `scripts/` - `measure.ps1` (startup/memory), `mirror_models.py` (model mirroring from the catalog), `ci/stage-transcribe-libs.sh` (GPU builds).
+- `scripts/` - `measure.ps1` (startup/memory), `mirror_models.py` (model mirroring from the catalog), `transcribe_prefix.py` (prebuilt transcribe.cpp prefixes), `ci/stage-transcribe-libs.sh` (GPU runtime libraries for packaging).
 - `docs/superpowers/` - design spec and implementation plan.
 
 ## Commands
@@ -26,9 +26,10 @@ Run fmt, clippy and tests before committing. CI (`.github/workflows/native.yml`)
 
 ## Environment notes
 
-- CMake is required (transcribe.cpp builds from source). MSVC on Windows.
+- CMake is required unless `TRANSCRIBE_DIR` points at a prebuilt prefix (`python scripts/transcribe_prefix.py fetch --posture cpu|gpu`; must match the `gpu` feature, the build fails otherwise). MSVC on Windows. Bumping transcribe-cpp needs a new prefix release and lock in the same PR (BUILD.md).
 - Vulkan SDK only for the default `gpu` feature; use `--no-default-features` otherwise.
 - On Windows use a short `CARGO_TARGET_DIR` (e.g. `C:\mt`) to avoid path-length failures in the CMake build.
+- If the Windows source build fails with `MSB3491` (`VCTargetsPath.lastbuildstate`), `%LOCALAPPDATA%` is redirected: set `LOCALAPPDATA=C:\mt\la` for the build command, or use the prefix.
 - Debug builds accept `MEDICT_DATA_DIR` to relocate settings/models/logs.
 - Details: [BUILD.md](BUILD.md).
 
