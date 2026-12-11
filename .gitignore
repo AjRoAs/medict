@@ -29,3 +29,5 @@ __pycache__/
 
 # Prebuilt transcribe.cpp prefixes (scripts/transcribe_prefix.py fetch)
 /.transcribe/
+# GPU runtime libraries staged for packaging (scripts/ci/stage-transcribe-libs.sh)
+/crates/medict-app/runtime/

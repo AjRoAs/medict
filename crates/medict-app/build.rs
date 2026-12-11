@@ -30,6 +30,13 @@ fn main() {
     println!("cargo:rerun-if-changed=i18n");
 
     copy_dev_resources();
+
+    // Linux gpu builds link the shared libtranscribe; scripts/ci/stage-transcribe-libs.sh
+    // puts it next to the exe or in a sibling lib/ (AppImage usr/lib). cpu builds
+    // link it statically and ignore the rpath.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN:$ORIGIN/../lib");
+    }
 }
 
 fn copy_dev_resources() {
