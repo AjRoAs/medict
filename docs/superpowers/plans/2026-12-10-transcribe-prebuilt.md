@@ -72,7 +72,7 @@ abihash, the posture, the MSVC/glibc/macOS toolchain versions, and the git SHA o
 New workflow `.github/workflows/transcribe-prefix.yml`, `workflow_dispatch` only:
 
 - Matrix over the table above: `windows-2022` (older MSVC toolset, so its static libs link with newer linkers),
-  `ubuntu-22.04` (oldest glibc we support), `macos-14`.
+  `ubuntu-22.04` (oldest glibc we support), `macos-latest`.
 - The GPU lanes install the Vulkan SDK (only in CI, never on developer machines).
 - Uploads to a GitHub Release in this repo, tag `transcribe-prefix-v<sys version>-<n>`.
 
