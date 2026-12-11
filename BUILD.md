@@ -4,7 +4,7 @@ The native app (`crates/medict-app`, binary `medict`) is a Slint app with the so
 
 ## Requirements
 
-All platforms: Rust stable and CMake (transcribe.cpp is built from source). The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
+All platforms: Rust stable, and CMake unless you link a prebuilt transcribe.cpp (`scripts/transcribe_prefix.py fetch`, then set `TRANSCRIBE_DIR`; see `docs/superpowers/plans/2026-12-10-transcribe-prebuilt.md`). The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
 
 - **Windows:** MSVC (Visual Studio Build Tools, "Desktop development with C++"). NSIS for the installer (`makensis`; cargo-packager downloads it on first use).
 - **Linux (dependency list untested):** `pkg-config`, `libudev-dev` (hidapi), `libasound2-dev` (alsa), and the X11/GTK/xkbcommon libs winit and Slint need (`libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev`, plus `libwayland-dev` for Wayland). Install the udev rule so non-root users can open the dictation devices: copy `crates/medict-devices/udev/70-medict-dictation.rules` to `/etc/udev/rules.d/`, then `sudo udevadm control --reload && sudo udevadm trigger`.
@@ -35,7 +35,14 @@ cargo packager -p medict-app --release --formats nsis --out-dir target/release
 ### Release GPU builds and transcribe libraries
 
 - A **CPU-only** build (`--no-default-features`) links transcribe.cpp statically: `medict.exe` (~32 MB) is self-contained, no DLLs ship beside it. Verified by installing and running it.
-- A **`gpu` build** on Windows/Linux uses transcribe-cpp's dynamic backends (`transcribe.dll`, `ggml*.dll`, `ggml-cpu-*.dll`, `ggml-vulkan.dll`, plus the MSVC runtime DLLs, see `scripts/ci/stage-transcribe-libs.sh` and `crates/medict-app/build.rs`). These must sit next to `medict.exe`; they are NOT yet declared in the packager `resources` (that needs the Vulkan SDK to produce and validate). Add them as `resources` entries before shipping a GPU release.
+- A **`gpu` build** on Windows/Linux uses transcribe-cpp's dynamic backends: `transcribe.dll`, `ggml*.dll`, `ggml-cpu-<isa>.dll`, `ggml-vulkan.dll` (Linux: `libtranscribe.so`, `libggml*.so`). They must sit next to `medict.exe`. No Vulkan SDK is needed with the prebuilt prefix:
+  ```powershell
+  python scripts/transcribe_prefix.py fetch --posture gpu   # prints TRANSCRIBE_DIR; set it
+  cargo build -p medict-app --release --features gpu
+  bash scripts/ci/stage-transcribe-libs.sh "$env:TRANSCRIBE_DIR/bin" crates/medict-app/runtime
+  cargo packager -p medict-app --release --formats nsis --out-dir target/release   # with a custom CARGO_TARGET_DIR, keep it set: the packager reads the exe from it
+  ```
+  The packager ships `crates/medict-app/runtime/*` (gitignored) to the install root; leave it empty for a CPU build. On Linux stage from `<prefix>/lib` into the AppImage's `usr/lib` (or next to the exe); `build.rs` sets the `$ORIGIN:$ORIGIN/../lib` rpath. Runtime needs: the GPU driver's `vulkan-1.dll`, and the VC++ 2015-2022 runtime (`msvcp140`, `vcruntime140(_1)`), which CPU builds already need too and which the installer does not ship.
 
 ## Dictation devices
 

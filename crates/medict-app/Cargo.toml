@@ -73,6 +73,10 @@ binaries = [{ path = "medict", main = true }]
 resources = [
   { src = "assets/models/silero-vad-v6.2-F32.gguf", target = "resources/models/silero-vad-v6.2-F32.gguf" },
   { src = "assets/*.wav", target = "resources" },
+  # gpu builds: transcribe.cpp's shared library and ggml backend modules, beside
+  # the exe. Filled by scripts/ci/stage-transcribe-libs.sh; empty (nothing
+  # shipped) for cpu builds, which link transcribe.cpp statically.
+  { src = "runtime/*", target = "." },
 ]
 
 [package.metadata.packager.nsis]
