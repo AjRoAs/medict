@@ -1,6 +1,6 @@
 # Medict
 
-> **Medict is a fork of [Handy](https://github.com/cjpais/handy)** by CJ Pais. All credit for the original application goes to the Handy authors and contributors. This fork is maintained at [AjRoAs/medict](https://github.com/AjRoAs/medict). Medict was originally a Tauri + React app; it is now a native Rust + Slint application.
+> **Medict is derived from [Handy](https://github.com/cjpais/handy)** by CJ Pais. It began as a fork of that Tauri + React app and has since been rewritten as a native Rust + Slint application, developed independently at [AjRoAs/medict](https://github.com/AjRoAs/medict). Credit for the original application and the parts Medict still builds on goes to the Handy authors and contributors.
 
 **A free, open source speech-to-text application that works completely offline.**
 
@@ -27,7 +27,7 @@ Download the latest release from the [releases page](https://github.com/AjRoAs/m
 cargo run -p medict-app --no-default-features
 ```
 
-Requirements (Rust, CMake, MSVC on Windows, Vulkan SDK only for the `gpu` feature), packaging, dictation device setup, known limitations and measurements are in [BUILD.md](BUILD.md).
+Requirements (Rust; CMake, MSVC on Windows and the Vulkan SDK only when building transcribe.cpp from source instead of the prebuilt prefix), packaging, dictation device setup, known limitations and measurements are in [BUILD.md](BUILD.md).
 
 ## Usage
 
@@ -64,7 +64,7 @@ More in [BUILD.md](BUILD.md#known-limitations).
 ## Contributing
 
 1. Check existing [issues](https://github.com/AjRoAs/medict/issues).
-2. Fork, branch, and read [CONTRIBUTING.md](CONTRIBUTING.md) (setup, style, feature freeze).
+2. Fork, branch, and read [CONTRIBUTING.md](CONTRIBUTING.md) (setup, style).
 3. Run `cargo fmt --all --check`, `cargo clippy --workspace --no-default-features --all-targets -- -D warnings` and `cargo test --workspace --no-default-features`.
 4. Open a pull request using the template.
 
@@ -74,11 +74,11 @@ Translations: UI strings use Slint `@tr` and gettext `.po` files in `crates/medi
 
 MIT License - see [LICENSE](LICENSE).
 
-Medict is based on [Handy](https://github.com/cjpais/handy), which is MIT-licensed open-source software. The Handy name, logo, icon, and brand assets are not open-source and belong to the Handy project; Medict is an independent fork and is not endorsed by or affiliated with Handy.
+Medict is based on [Handy](https://github.com/cjpais/handy), which is MIT-licensed open-source software. The Handy name, logo, icon, and brand assets are not open-source and belong to the Handy project; Medict is an independent project and is not endorsed by or affiliated with Handy.
 
 ## Acknowledgments
 
-- **[Handy](https://github.com/cjpais/handy)** by CJ Pais, the project this is forked from
+- **[Handy](https://github.com/cjpais/handy)** by CJ Pais, the project Medict is derived from
 - **Whisper** by OpenAI and **ggml** for speech recognition and tensors
 - **Silero** for lightweight VAD
 - **Slint** for the UI toolkit

@@ -2,7 +2,7 @@
 
 Guidance for AI coding assistants working in this repository.
 
-Medict is a native (Rust + Slint) offline dictation app. It started as a fork of Handy (a Tauri + React app); that code is gone.
+Medict is a native (Rust + Slint) offline dictation app. It is derived from Handy (a Tauri + React app by CJ Pais): it began as a fork, was rewritten natively, and is now developed independently. Keep the Handy copyright notice in LICENSE.
 
 ## Workspace layout
 
@@ -58,4 +58,4 @@ User-facing UI strings use Slint `@tr("...")`. Translations are gettext `.po` fi
 
 ## GitHub workflow for AI coding assistants
 
-Before opening a PR or issue, read `.github/PULL_REQUEST_TEMPLATE.md` / `.github/ISSUE_TEMPLATE/` and follow them, including the AI disclosure and the "Human Written Description" (leave a TODO for the human). Feature requests go to Discussions; Medict is under a feature freeze. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Before opening a PR or issue, read `.github/PULL_REQUEST_TEMPLATE.md` / `.github/ISSUE_TEMPLATE/` and follow them, including the AI disclosure. Open PRs against `AjRoAs/medict` (pass `-R AjRoAs/medict` to `gh`; the `upstream` remote is Handy, not this project). Feature requests go to Discussions. See [CONTRIBUTING.md](CONTRIBUTING.md).

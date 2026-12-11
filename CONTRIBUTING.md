@@ -2,18 +2,11 @@
 
 Thank you for your interest in contributing to Medict! This guide will help you get started with contributing to this open source speech-to-text application.
 
-## ⚠️ Feature Freeze
-
-**Medict is currently undergoing a feature freeze.** If you are submitting a PR which is a new feature that the community has not asked for, it will be rejected. If the community has asked for it, or you have explicitly gathered support, it may still be considered.
-
-**Bug fixes are the top priority.** There are 60+ issues to fix. Please focus your contributions on fixing bugs and improving stability.
-
 ## 📖 Philosophy
 
-Medict aims to be the most forkable speech-to-text app. The goal is to create both a useful tool and a foundation for others to build upon—a well-patterned, simple codebase that serves the community. We prioritize:
+Medict is a local, offline dictation app for clinical-style workflows. We prioritize:
 
 - **Simplicity**: Clear, maintainable code over clever solutions
-- **Extensibility**: Make it easy for others to fork and customize
 - **Privacy**: Keep everything local and offline
 - **Accessibility**: Free tooling that belongs in everyone's hands
 
@@ -22,8 +15,8 @@ Medict aims to be the most forkable speech-to-text app. The goal is to create bo
 ### Prerequisites
 
 - [Rust](https://rustup.rs/) (latest stable)
-- CMake and a C++ toolchain (MSVC Build Tools on Windows)
-- Vulkan SDK only if you build with the default `gpu` feature
+- A C/C++ toolchain (MSVC Build Tools on Windows)
+- CMake, and the Vulkan SDK for the `gpu` feature, only when building transcribe.cpp from source; the prebuilt prefix needs neither ([BUILD.md](BUILD.md#prebuilt-transcribecpp))
 
 Platform details: [BUILD.md](BUILD.md).
 
@@ -92,9 +85,6 @@ We use GitHub Discussions for feature requests rather than issues. This keeps is
 ### Before Suggesting a Feature
 
 1. **Search existing discussions** at [github.com/AjRoAs/medict/discussions](https://github.com/AjRoAs/medict/discussions)
-2. **Check common feature requests**:
-   - [Post-processing / Editing Transcripts](https://github.com/cjpais/Handy/discussions/168)
-   - [Keyboard Shortcuts / Hotkeys](https://github.com/cjpais/Handy/discussions/211)
 
 ### Submitting a Feature Request
 
@@ -268,9 +258,8 @@ Look for issues labeled `good first issue` or `help wanted` if you're new to the
 
 ## 📞 Getting Help
 
-- **Discord**: Join our [Discord community](https://discord.com/invite/WVBeWsNXK4)
 - **Discussions**: Ask questions in [GitHub Discussions](https://github.com/AjRoAs/medict/discussions)
-- **Email**: Reach out at [contact@handy.computer](mailto:contact@handy.computer)
+- **Issues**: Report bugs in [GitHub Issues](https://github.com/AjRoAs/medict/issues)
 
 ## 📜 License
 
@@ -278,4 +267,4 @@ By contributing to Medict, you agree that your contributions will be licensed un
 
 ---
 
-**Thank you for contributing to Medict!** Your efforts help make speech-to-text technology more accessible, private, and extensible for everyone.
+**Thank you for contributing to Medict!**
