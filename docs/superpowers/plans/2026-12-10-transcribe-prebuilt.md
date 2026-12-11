@@ -142,7 +142,7 @@ against new bindings.
 | 0 | Inspect the upstream `transcribe-native-0.6.0-windows-x86_64-cpu-vulkan` bundle (18 MB): manifest, import libs, headers? | **Done:** DLLs only, unusable; we build our own |
 | 1 | `transcribe-prefix.yml`: harvest via `scripts/transcribe_prefix.py`, archive, `prefix.json`, release upload | **Written.** Done when one release with all postures for 0.6.0 exists (needs a workflow run) |
 | 2 | `transcribe-prefix.lock` + `scripts/transcribe_prefix.py fetch`, `.transcribe/` in `.gitignore` | **Written, validated locally on Windows (cpu):** harvest 10 MB archive (54 MB unpacked); fresh-target `medict-app --no-default-features` build without CMake on PATH in 3m52s; workspace tests green; real Q8_0 inference identical text and RTF. Still Done when a fresh clone can fetch, set `TRANSCRIBE_DIR` and `cargo build -p medict-app --no-default-features` without CMake on PATH |
-| 3 | `medict-core/build.rs` posture guard | Both mismatches fail with a clear message; matching builds pass |
+| 3 | `medict-core/build.rs` posture guard | **Done:** prefix.json posture check plus runtime_dir cross-check (not on macOS); both mismatches fail, matching and source builds pass (Windows; gpu source build untested without the Vulkan SDK) |
 | 4 | Worker version check + notice | Test with a forged version; normal run unchanged |
 | 5 | CI check job on the prefix; source lane on `main` | CI green; check job time measured before and after |
 | 6 | GPU packaging (Windows resources, Linux rpath + staging) | NSIS install with the GPU prefix runs Vulkan on a machine without the SDK |

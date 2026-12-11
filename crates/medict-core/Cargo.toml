@@ -51,6 +51,10 @@ arboard = { version = "3.6.1", features = ["wayland-data-control"] }
 # CPU-only baseline (what `--no-default-features` builds).
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["serde"] }
 
+[build-dependencies]
+# Reads prefix.json for the transcribe.cpp posture guard (build.rs).
+serde_json = "1"
+
 # GPU entries: same crate, optional, adding the per-target backend features.
 # Cargo unifies them with the baseline entry when `gpu` is on.
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
