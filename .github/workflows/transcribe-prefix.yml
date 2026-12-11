@@ -27,8 +27,8 @@ jobs:
           # ubuntu-22.04: the oldest glibc we support.
           - { os: ubuntu-22.04, posture: cpu }
           - { os: ubuntu-22.04, posture: gpu }
-          - { os: macos-14, posture: cpu }
-          - { os: macos-14, posture: gpu }
+          - { os: macos-latest, posture: cpu }
+          - { os: macos-latest, posture: gpu }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -41,13 +41,36 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake pkg-config libasound2-dev libwayland-dev libxkbcommon-dev
-      # Vulkan SDK (headers + glslc) only for the Windows/Linux gpu posture; macOS gpu is Metal.
-      - name: Vulkan SDK
-        if: matrix.posture == 'gpu' && runner.os != 'macOS'
+      # Vulkan SDK (glslc + SPIRV-Headers CMake config) only for the Windows/Linux
+      # gpu posture; macOS gpu is Metal.
+      - name: Vulkan SDK (Linux)
+        if: matrix.posture == 'gpu' && runner.os == 'Linux'
         uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: 1.4.309.0
           cache: true
+      # LunarG's installer (glslc, loader); SPIRV-Headers comes from source below.
+      - name: Vulkan SDK (Windows)
+        if: matrix.posture == 'gpu' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VULKAN_VERSION: 1.4.309.0
+        run: |
+          $installer = "$env:RUNNER_TEMP\vulkansdk.exe"
+          curl.exe -fsSL -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
+          & $installer --root "C:\VulkanSDK\$env:VULKAN_VERSION" --accept-licenses --default-answer --confirm-command install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\Bin"
+          # Not even the full Windows SDK ships the SPIRV-Headers CMake config
+          # ggml-vulkan's find_package needs; install it from the matching tag.
+          git clone --quiet --depth 1 --branch "vulkan-sdk-$env:VULKAN_VERSION" https://github.com/KhronosGroup/SPIRV-Headers "$env:RUNNER_TEMP\spirv-headers"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S "$env:RUNNER_TEMP\spirv-headers" -B "$env:RUNNER_TEMP\spirv-headers\build" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install "$env:RUNNER_TEMP\spirv-headers\build" --prefix C:\spirv-headers
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=C:\spirv-headers"
       - name: Harvest prefix
         shell: bash
         run: python scripts/transcribe_prefix.py harvest --posture ${{ matrix.posture }} --out dist
