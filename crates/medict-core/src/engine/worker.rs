@@ -58,25 +58,38 @@ pub fn run() -> i32 {
         return 2;
     }
 
-    transcribe_cpp::init_logging();
-    // Registering a GPU backend runs its driver code, so this is where a
-    // broken driver crashes or hangs, before the hello is answered.
+    // A shared transcribe.cpp (gpu builds) can be a stale DLL beside the exe.
+    // Check before any other FFI call: backend init already goes through the
+    // ABI, while the binding's own gate only runs at model load.
     let cpu_only = std::env::args_os().any(|arg| arg == CPU_ONLY_FLAG);
-    inject_fault("init", !cpu_only);
-    let init = if cpu_only {
-        transcribe_cpp::init_backends_with(None::<&Path>, BackendMask::CPU)
-    } else {
-        transcribe_cpp::init_backends_default()
+    let init_error = match version_mismatch(
+        &transcribe_cpp::version(),
+        &transcribe_cpp::compiled_version(),
+    ) {
+        Some(message) => {
+            error!("{}", message);
+            Some(message)
+        }
+        None => {
+            transcribe_cpp::init_logging();
+            // Registering a GPU backend runs its driver code, so this is where a
+            // broken driver crashes or hangs, before the hello is answered.
+            inject_fault("init", !cpu_only);
+            let init = if cpu_only {
+                transcribe_cpp::init_backends_with(None::<&Path>, BackendMask::CPU)
+            } else {
+                transcribe_cpp::init_backends_default()
+            };
+            debug!(
+                "transcribe.cpp allowed backends: {:#x}",
+                transcribe_cpp::allowed_backends().bits()
+            );
+            // Init only fails when no compute device registered at all, which no
+            // other worker could fix either: the hello reports it.
+            init.err()
+                .map(|e| format!("Failed to initialize transcribe.cpp backends: {e}"))
+        }
     };
-    // Init only fails when no compute device registered at all, which no
-    // other worker could fix either: the hello reports it.
-    let init_error = init
-        .err()
-        .map(|e| format!("Failed to initialize transcribe.cpp backends: {e}"));
-    debug!(
-        "transcribe.cpp allowed backends: {:#x}",
-        transcribe_cpp::allowed_backends().bits()
-    );
 
     let mut output = protocol_out;
     let mut session: Option<(Session, LoadedInfo)> = None;
@@ -255,6 +268,24 @@ fn serve_stream(
         }
     }
     Ok(())
+}
+
+/// Compares the linked library's version with the one the bindings were
+/// built for. Pre-1.0 the release segments must match exactly; packaging
+/// suffixes on the linked string ("0.6.0.post1", "0.6.0-rc1") are ignored.
+fn version_mismatch(linked: &str, compiled: &str) -> Option<String> {
+    let release = |v: &str| {
+        let end = v
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(v.len());
+        v[..end].trim_end_matches('.').to_owned()
+    };
+    (release(linked) != release(compiled)).then(|| {
+        format!(
+            "The transcribe.cpp library next to Medict is version {linked}, \
+             but this build needs {compiled}; reinstall Medict"
+        )
+    })
 }
 
 fn not_loaded() -> Response {
@@ -514,5 +545,36 @@ fn take_stdout_for_protocol() -> io::Result<File> {
             return Err(io::Error::last_os_error());
         }
         Ok(File::from_raw_handle(handle as _))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_mismatch;
+
+    #[test]
+    fn matching_versions_pass() {
+        assert_eq!(version_mismatch("0.6.0", "0.6.0"), None);
+        assert_eq!(version_mismatch("0.6.0.post1", "0.6.0"), None);
+        assert_eq!(version_mismatch("0.6.0-rc1", "0.6.0"), None);
+    }
+
+    #[test]
+    fn stale_library_is_reported() {
+        let message = version_mismatch("0.5.2", "0.6.0").expect("mismatch");
+        assert!(message.contains("0.5.2") && message.contains("0.6.0"));
+        assert!(version_mismatch("0.6.01", "0.6.0").is_some());
+        assert!(version_mismatch("", "0.6.0").is_some());
+    }
+
+    #[test]
+    fn linked_library_matches_bindings() {
+        assert_eq!(
+            version_mismatch(
+                &transcribe_cpp::version(),
+                &transcribe_cpp::compiled_version()
+            ),
+            None
+        );
     }
 }

@@ -26,10 +26,13 @@ log = "0.4.25"
 libc = "0.2"
 once_cell = "1"
 tokio = { version = "1.43.0", features = ["process", "sync", "time", "macros", "rt", "rt-multi-thread"] }
-reqwest = { version = "0.12", features = ["json", "stream", "gzip", "brotli", "deflate"] }
+# rustls instead of native-tls: no OpenSSL on Linux. Native roots keep the OS
+# store (corporate/hospital TLS-inspecting proxies); webpki roots cover hosts
+# with an incomplete store. reqwest merges both.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "charset", "http2", "system-proxy", "json", "stream", "gzip", "brotli", "deflate"] }
 futures-util = "0.3"
 sha2 = "0.10"
-hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downloads", features = ["tokio"] }
+hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downloads", default-features = false, features = ["tokio", "rustls-tls"] }
 hound = "3.5.1"
 # Dictation store (spec §4): one SQLite index, ids and dates per record.
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -47,6 +50,10 @@ handy-keys = "0.3.5"
 arboard = { version = "3.6.1", features = ["wayland-data-control"] }
 # CPU-only baseline (what `--no-default-features` builds).
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["serde"] }
+
+[build-dependencies]
+# Reads prefix.json for the transcribe.cpp posture guard (build.rs).
+serde_json = "1"
 
 # GPU entries: same crate, optional, adding the per-target backend features.
 # Cargo unifies them with the baseline entry when `gpu` is on.

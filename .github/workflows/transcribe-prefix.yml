@@ -1,0 +1,91 @@
+# Builds prebuilt transcribe.cpp install prefixes (for TRANSCRIBE_DIR) and
+# publishes them as a GitHub Release plus a transcribe-prefix.lock to commit.
+# See docs/superpowers/plans/2026-12-10-transcribe-prebuilt.md.
+name: transcribe-prefix
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number in the release tag (bump to republish the same transcribe-cpp version)"
+        required: true
+        default: "1"
+
+permissions:
+  contents: write
+
+jobs:
+  harvest:
+    name: harvest (${{ matrix.os }}, ${{ matrix.posture }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # windows-2022: an older MSVC toolset, so its static .lib files link with any newer linker.
+          - { os: windows-2022, posture: cpu }
+          - { os: windows-2022, posture: gpu }
+          # ubuntu-22.04: the oldest glibc we support.
+          - { os: ubuntu-22.04, posture: cpu }
+          - { os: ubuntu-22.04, posture: gpu }
+          - { os: macos-14, posture: cpu }
+          - { os: macos-14, posture: gpu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libasound2-dev libwayland-dev libxkbcommon-dev
+      # Vulkan SDK (headers + glslc) only for the Windows/Linux gpu posture; macOS gpu is Metal.
+      - name: Vulkan SDK
+        if: matrix.posture == 'gpu' && runner.os != 'macOS'
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: 1.4.309.0
+          cache: true
+      - name: Harvest prefix
+        shell: bash
+        run: python scripts/transcribe_prefix.py harvest --posture ${{ matrix.posture }} --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prefix-${{ matrix.os }}-${{ matrix.posture }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: harvest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prefix-*
+          merge-multiple: true
+          path: dist
+      - name: Create release and lock
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python -c "import tomllib; print(next(p['version'] for p in tomllib.load(open('Cargo.lock','rb'))['package'] if p['name']=='transcribe-cpp-sys'))")
+          tag="transcribe-prefix-v${version}-${{ inputs.build }}"
+          base="https://github.com/${{ github.repository }}/releases/download/${tag}"
+          python scripts/transcribe_prefix.py lock --dir dist --tag "$tag" --base-url "$base"
+          cat dist/*.sha256 > dist/SHA256SUMS
+          gh release create "$tag" dist/*.tar.gz dist/SHA256SUMS transcribe-prefix.lock \
+            --repo "${{ github.repository }}" \
+            --title "transcribe.cpp prefixes ${version} (build ${{ inputs.build }})" \
+            --notes "Prebuilt transcribe-cpp-sys ${version} install prefixes for TRANSCRIBE_DIR, built by run ${{ github.run_id }} from ${{ github.sha }}. Commit the attached transcribe-prefix.lock to pin them."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transcribe-prefix.lock
+          path: transcribe-prefix.lock

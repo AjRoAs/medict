@@ -26,3 +26,6 @@ recording_*
 
 # Python bytecode (scripts/)
 __pycache__/
+
+# Prebuilt transcribe.cpp prefixes (scripts/transcribe_prefix.py fetch)
+/.transcribe/
