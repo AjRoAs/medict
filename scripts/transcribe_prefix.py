@@ -40,6 +40,21 @@ LOCK = ROOT / "transcribe-prefix.lock"
 CACHE = ROOT / ".transcribe"
 SYS_PKG = "transcribe-cpp-sys"
 POSTURES = ("cpu", "gpu")
+# The static cpu posture has a single CPU backend, and on Windows/Linux the sys
+# crate leaves GGML_NATIVE on: a harvested prefix would be tuned to the CI
+# runner (AVX-512 on some) and SIGILL elsewhere. Pin x86-64-v3 instead (every
+# x86 CPU since Haswell / Zen 1). The gpu posture picks the ISA at runtime, and
+# macOS is already pinned by the sys crate.
+X86_CPU_FLOOR = [
+    "-DTRANSCRIBE_X86_CONSERVATIVE=ON",
+    "-DGGML_NATIVE=OFF",
+    "-DGGML_SSE42=ON",
+    "-DGGML_AVX=ON",
+    "-DGGML_AVX2=ON",
+    "-DGGML_FMA=ON",
+    "-DGGML_F16C=ON",
+    "-DGGML_BMI2=ON",
+]
 # Directories of the sys crate's OUT_DIR that make up the install prefix
 # (OUT_DIR also holds the CMake build tree, which is not shipped).
 PREFIX_DIRS = ("include", "lib", "lib64", "bin", "share")
@@ -87,14 +102,23 @@ def is_sys_package(package_id: str) -> bool:
     return f"#{SYS_PKG}@" in package_id or package_id.startswith(f"{SYS_PKG} ")
 
 
-def cargo_sys_out_dir(posture: str) -> Path:
+def cpu_floor(posture: str, target: str) -> list[str]:
+    """CMake flags that make the posture portable across CPUs of the target."""
+    return X86_CPU_FLOOR if posture == "cpu" and target.startswith("x86_64-") and "apple" not in target else []
+
+
+def cargo_sys_out_dir(posture: str, cmake_args: list[str]) -> Path:
     """Builds medict-core for `posture` and returns transcribe-cpp-sys's OUT_DIR."""
-    if os.environ.get("TRANSCRIBE_DIR"):
-        die("unset TRANSCRIBE_DIR: harvest must build transcribe.cpp from source")
+    for var in ("TRANSCRIBE_DIR", "TRANSCRIBE_CMAKE_ARGS", "CMAKE_ARGS"):
+        if os.environ.get(var):
+            die(f"unset {var}: harvest decides how transcribe.cpp is built")
+    env = dict(os.environ, TRANSCRIBE_CMAKE_ARGS=" ".join(cmake_args)) if cmake_args else None
     cmd = ["cargo", "build", "--release", "--locked", "-p", "medict-core", "--message-format=json-render-diagnostics"]
     cmd += ["--features", "gpu"] if posture == "gpu" else ["--no-default-features"]
     print("+", " ".join(cmd), file=sys.stderr)
-    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    if cmake_args:
+        print("+ TRANSCRIBE_CMAKE_ARGS=" + " ".join(cmake_args), file=sys.stderr)
+    proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     out_dir = None
     assert proc.stdout is not None
     for line in proc.stdout:
@@ -128,7 +152,8 @@ def toolchain_info() -> dict:
 def cmd_harvest(args: argparse.Namespace) -> None:
     target = host_target()
     version = sys_version_from_cargo_lock()
-    out_dir = cargo_sys_out_dir(args.posture)
+    cmake_args = cpu_floor(args.posture, target)
+    out_dir = cargo_sys_out_dir(args.posture, cmake_args)
     manifest_path = next((out_dir / d / "transcribe-link.json" for d in ("lib", "lib64")
                           if (out_dir / d / "transcribe-link.json").is_file()), None)
     if manifest_path is None:
@@ -146,6 +171,7 @@ def cmd_harvest(args: argparse.Namespace) -> None:
         "shared": manifest.get("shared"),
         "backend_dl": manifest.get("backend_dl"),
         "backends": manifest.get("backends"),
+        "cmake_args": cmake_args,
         "toolchain": toolchain_info(),
         "source": {
             "repository": os.environ.get("GITHUB_REPOSITORY"),

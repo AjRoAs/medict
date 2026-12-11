@@ -135,6 +135,14 @@ In one PR:
 Until the lock is updated, the fetch script refuses the old prefix (step 3 check), so nobody links stale headers
 against new bindings.
 
+### Incident: native-tuned cpu prefix (build 1)
+
+Build 1's static cpu prefixes for Windows/Linux were compiled with `GGML_NATIVE=ON`, the sys crate's default outside
+macOS and dynamic-backends builds, so they carried the harvest runner's ISA. A PR check on a runner with a different
+CPU died with `STATUS_ILLEGAL_INSTRUCTION`. `harvest` now pins an x86-64-v3 floor for the cpu posture (AVX2/FMA/F16C/
+BMI2, no AVX-512) and records the CMake args in `prefix.json`; build 2 replaces build 1. Source builds are still native,
+so a CPU release built from source carries the build machine's ISA too: build CPU releases from the prefix.
+
 ## Tasks
 
 | # | Task | Done when |
