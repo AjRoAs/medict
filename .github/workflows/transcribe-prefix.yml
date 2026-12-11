@@ -49,8 +49,7 @@ jobs:
         with:
           version: 1.4.309.0
           cache: true
-      # The action's partial Windows install lacks SPIRV-Headers, which ggml-vulkan
-      # requires; LunarG's full installer has it.
+      # LunarG's installer (glslc, loader); SPIRV-Headers comes from source below.
       - name: Vulkan SDK (Windows)
         if: matrix.posture == 'gpu' && runner.os == 'Windows'
         shell: pwsh
@@ -63,6 +62,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\Bin"
+          # Not even the full Windows SDK ships the SPIRV-Headers CMake config
+          # ggml-vulkan's find_package needs; install it from the matching tag.
+          git clone --quiet --depth 1 --branch "vulkan-sdk-$env:VULKAN_VERSION" https://github.com/KhronosGroup/SPIRV-Headers "$env:RUNNER_TEMP\spirv-headers"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S "$env:RUNNER_TEMP\spirv-headers" -B "$env:RUNNER_TEMP\spirv-headers\build" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install "$env:RUNNER_TEMP\spirv-headers\build" --prefix C:\spirv-headers
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=C:\spirv-headers"
       - name: Harvest prefix
         shell: bash
         run: python scripts/transcribe_prefix.py harvest --posture ${{ matrix.posture }} --out dist
