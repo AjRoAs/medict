@@ -1,0 +1,46 @@
+[package]
+name = "asr-bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Spike: Parakeet TDT v3 on Burn (parakeet-rs) vs transcribe-cpp (ggml)"
+
+# Standalone: not a member of any workspace.
+[workspace]
+
+[features]
+burn = ["dep:parakeet-rs", "parakeet-rs/burn"]
+# AVX-512 matmul for Burn on the CPU (extra, not the headline number).
+x86-v4 = ["burn", "parakeet-rs/x86-v4"]
+wgpu = ["burn", "parakeet-rs/wgpu"]
+vulkan = ["wgpu", "parakeet-rs/vulkan"]
+ggml = ["dep:transcribe-cpp"]
+candle = ["dep:fluid-speech-rs"]
+
+[dependencies]
+hound = "3.5.1"
+serde_json = "1"
+parakeet-rs = { version = "=0.5.0", default-features = false, optional = true }
+transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
+fluid-speech-rs = { version = "=0.1.6", default-features = false, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+[[bin]]
+name = "bench-burn"
+path = "src/bin/bench_burn.rs"
+required-features = ["burn"]
+
+[[bin]]
+name = "bench-ggml"
+path = "src/bin/bench_ggml.rs"
+required-features = ["ggml"]
+
+[[bin]]
+name = "bench-candle"
+path = "src/bin/bench_candle.rs"
+required-features = ["candle"]
+
+[profile.release]
+debug = false
