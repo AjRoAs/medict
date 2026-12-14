@@ -822,3 +822,36 @@ msgstr "No model matches these filters."
 
 msgid "Stop dictation"
 msgstr "Stop dictation"
+
+msgid "Specialty vocabulary"
+msgstr "Specialty vocabulary"
+
+msgid "Built-in term lists in the profile's language. They help models that accept vocabulary."
+msgstr "Built-in term lists in the profile's language. They help models that accept vocabulary."
+
+msgid "General medicine"
+msgstr "General medicine"
+
+msgid "Radiology"
+msgstr "Radiology"
+
+msgid "Add to dictionary"
+msgstr "Add to dictionary"
+
+msgid "Ignore"
+msgstr "Ignore"
+
+msgid "Cut"
+msgstr "Cut"
+
+msgid "Copy"
+msgstr "Copy"
+
+msgid "Paste"
+msgstr "Paste"
+
+msgid "Select all"
+msgstr "Select all"
+
+msgid "No suggestions"
+msgstr "No suggestions"

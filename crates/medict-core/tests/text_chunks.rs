@@ -14,6 +14,7 @@ fn profile(lang: &str, mode: PunctuationMode) -> Profile {
             to: "FA".into(),
             case_sensitive: false,
         }],
+        packs: vec![],
     }
 }
 
@@ -147,4 +148,13 @@ fn stutter_with_filler_splits() {
     p.replacements.clear();
     assert_all_splits(&p, &["bien bien um bien", "bien bien ehh bien bien ya"]);
     assert_eq!(process("bien bien ehh bien", &p), "Bien");
+}
+
+#[test]
+fn word_action_waits_for_the_next_fragment() {
+    let p = profile("es", PunctuationMode::Hybrid);
+    let whole = "fractura tipo romano dos y doctor mayúscula soto";
+    let parts = ["fractura tipo romano", "dos y doctor mayúscula", "soto"];
+    assert_eq!(stream(&parts, &p), process(whole, &p));
+    assert_eq!(stream(&parts, &p), "Fractura tipo II y doctor Soto");
 }

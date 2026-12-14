@@ -1,0 +1,208 @@
+# Radiology (English). Most valuable first: the model's prompt keeps only the
+# head of the list. One term per line.
+ultrasound
+computed tomography
+magnetic resonance imaging
+CT angiography
+MR cholangiopancreatography
+mammography
+tomosynthesis
+hyperechoic
+hypoechoic
+anechoic
+isoechoic
+heterogeneous
+hypodense
+hyperdense
+isodense
+hypointense
+hyperintense
+enhancement
+contrast medium
+gadolinium
+diffusion restriction
+apparent diffusion coefficient
+FLAIR
+T1-weighted
+T2-weighted
+STIR
+gradient echo
+susceptibility-weighted imaging
+spectroscopy
+perfusion
+Hounsfield units
+attenuation
+soft tissue density
+space-occupying lesion
+mass effect
+midline shift
+hydrocephalus
+leukoaraiosis
+gliosis
+lacunar infarct
+subdural hematoma
+epidural hematoma
+subarachnoid hemorrhage
+aneurysm
+arteriovenous malformation
+meningioma
+glioblastoma
+pituitary adenoma
+sella turcica
+optic chiasm
+lateral ventricles
+corpus callosum
+basal ganglia
+thalamus
+hippocampus
+cerebellum
+brainstem
+mastoid
+ethmoid air cells
+maxillary sinus
+ostiomeatal complex
+thyroid nodule
+TI-RADS
+BI-RADS
+LI-RADS
+PI-RADS
+O-RADS
+Lung-RADS
+Bosniak
+Fleischner
+microcalcifications
+architectural distortion
+focal asymmetry
+lymphadenopathy
+lymph node
+mediastinum
+pulmonary hilum
+lung parenchyma
+ground-glass opacity
+consolidation
+air bronchogram
+atelectasis
+pleural effusion
+pneumothorax
+pleural thickening
+bronchiectasis
+centrilobular emphysema
+paraseptal emphysema
+honeycombing
+crazy paving
+tree-in-bud
+pulmonary nodule
+subsolid nodule
+part-solid nodule
+micronodules
+pulmonary embolism
+filling defect
+cardiomegaly
+cardiothoracic ratio
+pericardial effusion
+ascending aorta
+aortic arch
+abdominal aortic aneurysm
+aortic dissection
+hepatic steatosis
+hepatomegaly
+splenomegaly
+hemangioma
+simple cyst
+cholelithiasis
+choledocholithiasis
+cholecystitis
+biliary sludge
+common bile duct
+pancreatitis
+pancreatic duct
+hydronephrosis
+pelvicalyceal
+nephrolithiasis
+angiomyolipoma
+renal cortical cyst
+adrenal incidentaloma
+urinary bladder
+prostate
+endometrium
+myometrium
+fibroid
+adnexa
+ovarian cyst
+corpus luteum
+free fluid
+appendicitis
+diverticulitis
+bowel obstruction
+pneumoperitoneum
+bowel loops
+ileus
+retroperitoneum
+cervical spine
+thoracic spine
+lumbar spine
+degenerative disc disease
+disc bulge
+disc protrusion
+disc extrusion
+spinal canal stenosis
+neural foraminal narrowing
+spondylolisthesis
+spondylosis
+osteophytes
+Modic changes
+vertebral body
+pedicle
+facet joints
+sacroiliac
+rotator cuff
+supraspinatus
+infraspinatus
+subscapularis
+subacromial-subdeltoid bursitis
+tendinopathy
+partial-thickness tear
+full-thickness tear
+medial meniscus
+lateral meniscus
+anterior cruciate ligament
+posterior cruciate ligament
+collateral ligament
+chondromalacia
+bone marrow edema
+fracture
+osteopenia
+osteoporosis
+bone densitometry
+lytic
+sclerotic
+periosteal reaction
+joint effusion
+Baker cyst
+Doppler
+color Doppler
+resistive index
+peak systolic velocity
+deep vein thrombosis
+atherosclerotic plaque
+intima-media thickness
+internal carotid artery
+carotid stenosis
+vertebral artery
+portal vein
+elastography
+PET-CT
+fluorodeoxyglucose
+SUVmax
+scintigraphy
+chest radiograph
+anteroposterior view
+lateral view
+no acute findings
+unremarkable
+consistent with
+suggestive of
+cannot be excluded
+clinical correlation is recommended
+follow-up imaging
+compared with prior study

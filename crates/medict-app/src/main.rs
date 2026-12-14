@@ -12,6 +12,7 @@ mod permissions;
 mod settings_bridge;
 mod settings_ui;
 mod single_instance;
+mod spelling;
 mod tray;
 mod wiring;
 mod wizard;
@@ -308,7 +309,11 @@ fn run(
     let (monitor, device_events) = DeviceMonitor::start(profiles, Arc::clone(&diagnostic));
     let monitor = Arc::new(monitor);
     let wizard = wizard_ui::install(&wizard_window, Arc::downgrade(&core));
-    notepad::install(notepad_window, Arc::downgrade(&core));
+    notepad::install(
+        notepad_window,
+        Arc::downgrade(&core),
+        paths.data_dir.clone(),
+    );
     core.on_notepad_shortcut(notepad::toggle);
     let settings = settings_ui::install(
         &settings_window,

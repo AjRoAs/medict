@@ -42,6 +42,9 @@ pub struct Profile {
     pub vocabulary: Vec<String>,
     #[serde(default)]
     pub replacements: Vec<Replacement>,
+    /// Built-in vocabulary packs turned on (ids from [`crate::text::packs`]).
+    #[serde(default)]
+    pub packs: Vec<String>,
 }
 
 fn default_language() -> String {
@@ -60,7 +63,26 @@ impl Profile {
             numbers: true,
             vocabulary: Vec::new(),
             replacements: Vec::new(),
+            packs: Vec::new(),
         }
+    }
+
+    /// What the engine is biased with: the profile's own words first (they
+    /// win when the model's prompt budget runs out), then the terms of its
+    /// packs in its language, without repeats.
+    pub fn engine_vocabulary(&self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        let packed = self
+            .packs
+            .iter()
+            .flat_map(|id| crate::text::packs::terms(id, &self.language));
+        self.vocabulary
+            .iter()
+            .map(String::as_str)
+            .chain(packed)
+            .filter(|t| seen.insert(t.to_lowercase()))
+            .map(str::to_string)
+            .collect()
     }
 }
 
@@ -187,5 +209,25 @@ impl ProfileStore {
         drop(guard);
         self.inner.host.emit(CoreEvent::ProfilesChanged);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::packs;
+
+    #[test]
+    fn engine_vocabulary_puts_own_words_first_and_drops_repeats() {
+        let mut p = Profile::general();
+        p.vocabulary = vec!["Medict".into(), "Ecotomografía".into()];
+        assert_eq!(p.engine_vocabulary(), p.vocabulary);
+        p.packs = vec![packs::RADIOLOGY.into()];
+        let vocab = p.engine_vocabulary();
+        assert_eq!(vocab[..2], p.vocabulary[..]);
+        // The pack's "ecotomografía" is the user's word again, in other case.
+        let pack = packs::terms(packs::RADIOLOGY, "es");
+        assert_eq!(vocab.len(), 2 + pack.len() - 1);
+        assert!(!vocab.iter().any(|t| t == "ecotomografía"));
     }
 }

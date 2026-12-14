@@ -822,3 +822,36 @@ msgstr "Ningún modelo coincide con estos filtros."
 
 msgid "Stop dictation"
 msgstr "Detener dictado"
+
+msgid "Specialty vocabulary"
+msgstr "Vocabulario de especialidad"
+
+msgid "Built-in term lists in the profile's language. They help models that accept vocabulary."
+msgstr "Listas de términos incluidas, en el idioma del perfil. Ayudan a los modelos que aceptan vocabulario."
+
+msgid "General medicine"
+msgstr "Medicina general"
+
+msgid "Radiology"
+msgstr "Radiología"
+
+msgid "Add to dictionary"
+msgstr "Añadir al diccionario"
+
+msgid "Ignore"
+msgstr "Ignorar"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Select all"
+msgstr "Seleccionar todo"
+
+msgid "No suggestions"
+msgstr "Sin sugerencias"

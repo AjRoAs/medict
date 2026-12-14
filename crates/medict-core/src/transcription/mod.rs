@@ -907,7 +907,7 @@ impl TranscriptionManager {
     fn setup_for(&self, info: &LoadedInfo, settings: &Settings) -> RunSetup {
         let profile = active_profile(settings, &self.profiles);
         let choice = LanguageChoice::resolve(settings, profile.as_ref());
-        let vocabulary = profile.map(|p| p.vocabulary).unwrap_or_default();
+        let vocabulary = profile.map(|p| p.engine_vocabulary()).unwrap_or_default();
         info!("Transcription language: {:?}", choice);
         run_setup(info, &choice, &vocabulary)
     }
@@ -1644,6 +1644,7 @@ mod tests {
             numbers: false,
             vocabulary: Vec::new(),
             replacements: Vec::new(),
+            packs: Vec::new(),
         }
     }
 

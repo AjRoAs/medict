@@ -129,6 +129,267 @@ space_before = false
 space_after = true
 capitalize_next = false
 
+# Dictated symbols, capitals and Roman numerals.
+[[commands]]
+phrase = "cap"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "capitalize"
+
+[[commands]]
+phrase = "all caps"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "uppercase"
+
+[[commands]]
+phrase = "roman numeral"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "roman"
+
+[[commands]]
+phrase = "roman"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "roman"
+
+[[commands]]
+phrase = "at sign"
+output = "@"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "slash"
+output = "/"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "forward slash"
+output = "/"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "backslash"
+output = "\\"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "underscore"
+output = "_"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "asterisk"
+output = "*"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "hash sign"
+output = "#"
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "pound sign"
+output = "#"
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "plus sign"
+output = "+"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "minus sign"
+output = "-"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "equals sign"
+output = "="
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "plus or minus"
+output = "±"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "plus minus"
+output = "±"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "greater than sign"
+output = ">"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "less than sign"
+output = "<"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "greater than or equal to sign"
+output = "≥"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "less than or equal to sign"
+output = "≤"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "open bracket"
+output = "["
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "close bracket"
+output = "]"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "open brace"
+output = "{"
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "close brace"
+output = "}"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "ellipsis"
+output = "..."
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "apostrophe"
+output = "'"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "ampersand"
+output = "&"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "percent sign"
+output = "%"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "times sign"
+output = "×"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "degree sign"
+output = "°"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "tab key"
+output = "\t"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
 [numbers]
 decimal = "point"
 ratio = "over"

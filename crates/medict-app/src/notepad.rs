@@ -9,7 +9,8 @@
 //! on the UI thread (like the overlay's) and everything else reaches it with
 //! `slint::invoke_from_event_loop`.
 
-use crate::{DoubtfulWord, NotepadConfirm, NotepadDictation, NotepadWindow};
+use crate::spelling::{self, Speller};
+use crate::{DoubtfulWord, NotepadConfirm, NotepadDictation, NotepadWindow, SpellingMark};
 use log::{info, warn};
 use medict_core::audio::playback::PlaybackProgress;
 use medict_core::output::{active_window_id, window_is_own, window_title};
@@ -22,7 +23,7 @@ use medict_core::{
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -34,6 +35,12 @@ use std::time::Duration;
 const DOUBTFUL_BELOW: f32 = 0.6;
 /// At most this many doubtful words in the strip.
 const DOUBTFUL_MAX: usize = 30;
+/// Most misspelled words listed at once.
+const SPELLING_MAX: usize = 30;
+/// Pause in typing before the spelling is checked again.
+const SPELLING_DELAY: Duration = Duration::from_millis(350);
+/// The personal spelling dictionary, in the data directory.
+const PERSONAL_DICTIONARY: &str = "spelling.txt";
 /// How often the notepad looks at the foreground window and autosaves.
 const TICK: Duration = Duration::from_millis(500);
 /// Autosave every this many ticks (5 s).
@@ -341,10 +348,38 @@ struct Notepad {
     sending: bool,
     /// The dictation playing and the word of it selected as it sounds.
     playing: Option<(Uuid, Option<Range<usize>>)>,
+    /// The spell checker for the notepad's profile (rebuilt when stale).
+    speller: Option<Speller>,
+    /// The underlined words and where they are in the text.
+    misspelled: Vec<(Range<usize>, String)>,
+    /// Checks the spelling once typing pauses.
+    spelling_timer: Timer,
+    /// Dictionary suggestions per word, filled in the background.
+    suggestions: HashMap<String, Vec<String>>,
+    /// Words whose suggestions are being looked up.
+    looking_up: HashSet<String>,
+    /// Words ignored until the app quits (lowercase).
+    ignored: HashSet<String>,
+    /// Words the user added to the personal dictionary.
+    personal: Vec<String>,
+    data_dir: PathBuf,
 }
 
 thread_local! {
     static NOTEPAD: RefCell<Option<Notepad>> = const { RefCell::new(None) };
+}
+
+/// Path commands of a zigzag `width` long in a 3-unit-high viewbox.
+fn wave(width: f32) -> String {
+    let mut path = String::from("M 0 2.5");
+    let mut x = 0.0;
+    let mut up = true;
+    while x < width {
+        x = (x + 2.0).min(width);
+        path.push_str(&format!(" L {x:.1} {}", if up { 0.5 } else { 2.5 }));
+        up = !up;
+    }
+    path
 }
 
 /// Runs `f` on the notepad (UI thread only); `None` if it isn't installed.
@@ -404,7 +439,16 @@ impl TextTarget for NotepadTarget {
 }
 
 /// Creates the notepad controller (hidden) on the UI thread.
-pub fn install(window: NotepadWindow, core: Weak<Core>) {
+pub fn install(window: NotepadWindow, core: Weak<Core>, data_dir: PathBuf) {
+    spelling::warm_up();
+    let personal = match std::fs::read_to_string(data_dir.join(PERSONAL_DICTIONARY)) {
+        Ok(s) => spelling::parse_personal(&s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            warn!("Reading the personal spelling dictionary: {e}");
+            Vec::new()
+        }
+    };
     connect(&window);
     window.window().on_close_requested(|| {
         with(|n| n.request_close());
@@ -428,6 +472,14 @@ pub fn install(window: NotepadWindow, core: Weak<Core>) {
         alive: Arc::new(AtomicBool::new(false)),
         sending: false,
         playing: None,
+        speller: None,
+        misspelled: Vec::new(),
+        spelling_timer: Timer::default(),
+        suggestions: HashMap::new(),
+        looking_up: HashSet::new(),
+        ignored: HashSet::new(),
+        personal,
+        data_dir,
     };
     NOTEPAD.with(|n| *n.borrow_mut() = Some(notepad));
 }
@@ -518,6 +570,18 @@ fn connect(w: &NotepadWindow) {
     });
     w.on_save_txt(|| {
         with(Notepad::save_txt);
+    });
+    w.on_spelling_replace(|i, s| {
+        with(|n| n.replace_misspelled(i, &s));
+    });
+    w.on_spelling_add(|i| {
+        with(|n| n.add_to_dictionary(i));
+    });
+    w.on_spelling_ignore(|i| {
+        with(|n| n.ignore_word(i));
+    });
+    w.on_layout_changed(|| {
+        with(Notepad::refresh_spelling);
     });
     w.on_doubtful_clicked(|i| {
         with(|n| n.play_doubtful(i));
@@ -672,6 +736,11 @@ impl Notepad {
 
     fn tick(&mut self) {
         self.track_foreground();
+        // The dictionaries load in the background: check once they are in.
+        if self.speller.as_ref().is_some_and(|s| !s.is_ready()) {
+            self.speller = None;
+            self.refresh_spelling();
+        }
         self.ticks += 1;
         if self.ticks.is_multiple_of(SAVE_EVERY_TICKS) && self.draft_dirty {
             self.save_draft();
@@ -702,6 +771,8 @@ impl Notepad {
         let Some(core) = self.core.upgrade() else {
             return;
         };
+        // The profile, its vocabulary or its packs may have changed.
+        self.speller = None;
         let settings = core.settings();
         let profiles = core.profiles();
         let mut labels: Vec<SharedString> = vec![self.window.get_same_profile_label()];
@@ -907,6 +978,187 @@ impl Notepad {
             .into_iter()
             .map(|(_, at, t0, id)| (at, t0, id))
             .collect();
+        self.refresh_spelling();
+    }
+
+    /// The profile the notepad dictates with: its own choice, else the
+    /// active one.
+    fn profile(&self, core: &Core) -> medict_core::Profile {
+        core.settings()
+            .notepad
+            .profile
+            .and_then(|id| core.profiles().into_iter().find(|p| p.id == id))
+            .unwrap_or_else(|| core.active_profile())
+    }
+
+    fn speller(&mut self) -> Option<&Speller> {
+        if self.speller.is_none() {
+            let core = self.core.upgrade()?;
+            let profile = self.profile(&core);
+            let known = profile.engine_vocabulary();
+            let known = known.iter().chain(&self.personal).map(String::as_str);
+            self.speller = Some(Speller::new(&profile.language, known));
+        }
+        self.speller.as_ref()
+    }
+
+    /// The text or its layout changed: check again once typing pauses
+    /// (measuring moves the caret, which is too slow for every keystroke).
+    fn refresh_spelling(&mut self) {
+        self.spelling_timer
+            .start(TimerMode::SingleShot, SPELLING_DELAY, || {
+                with(Notepad::check_spelling);
+            });
+    }
+
+    /// Finds the misspelled words, places their squiggles and menus.
+    fn check_spelling(&mut self) {
+        // Typed text the window hasn't reported yet: wait for it.
+        if self.window.get_text().as_str() != self.doc.text {
+            self.refresh_spelling();
+            return;
+        }
+        let text = self.doc.text.clone();
+        let cursor = self.cursor();
+        if self.speller().is_none() {
+            return;
+        }
+        let Some(speller) = self.speller.as_ref() else {
+            return;
+        };
+        let found: Vec<(Range<usize>, String)> = speller
+            .misspelled(&text, usize::MAX)
+            .into_iter()
+            // The word being typed is not wrong yet.
+            .filter(|r| r.end != cursor)
+            .map(|r| (r.clone(), text[r].to_string()))
+            .filter(|(_, w)| !self.ignored.contains(&w.to_lowercase()))
+            .take(SPELLING_MAX)
+            .collect();
+        let known: Vec<Vec<String>> = found
+            .iter()
+            .map(|(_, w)| speller.suggest_known(w))
+            .collect();
+        let dicts = speller.dictionaries();
+        self.look_up(dicts, found.iter().map(|(_, w)| w.clone()).collect());
+
+        let w = &self.window;
+        let anchor = w.get_anchor();
+        let line = w.get_line_height();
+        w.invoke_begin_probe();
+        let marks: Vec<SpellingMark> = found
+            .iter()
+            .zip(known)
+            .enumerate()
+            .filter_map(|(i, ((range, word), mut suggestions))| {
+                let start = w.invoke_caret_at(i32::try_from(range.start).ok()?);
+                let end = w.invoke_caret_at(i32::try_from(range.end).ok()?);
+                // A word too long for its line wraps: underline its first line.
+                let width = if (end.y - start.y).abs() < line / 2.0 {
+                    end.x - start.x
+                } else {
+                    w.get_editor_width() - start.x
+                };
+                if width <= 0.0 {
+                    return None;
+                }
+                if let Some(more) = self.suggestions.get(word) {
+                    spelling::merge(&mut suggestions, more.clone());
+                }
+                let items: Vec<SharedString> =
+                    suggestions.into_iter().map(SharedString::from).collect();
+                Some(SpellingMark {
+                    index: i32::try_from(i).ok()?,
+                    x: start.x,
+                    y: start.y,
+                    width,
+                    wave: wave(width).into(),
+                    suggestions: ModelRc::from(Rc::new(VecModel::from(items))),
+                })
+            })
+            .collect();
+        w.invoke_end_probe(anchor, i32::try_from(cursor).unwrap_or(0));
+        w.set_misspelled(ModelRc::from(Rc::new(VecModel::from(marks))));
+        self.misspelled = found;
+    }
+
+    /// Looks up dictionary suggestions for `words` on another thread
+    /// (seconds for long words), then redraws the menus.
+    fn look_up(&mut self, dicts: Vec<&'static spellbook::Dictionary>, words: Vec<String>) {
+        let words: Vec<String> = words
+            .into_iter()
+            .filter(|w| !self.suggestions.contains_key(w) && !self.looking_up.contains(w))
+            .collect();
+        if words.is_empty() {
+            return;
+        }
+        self.looking_up.extend(words.iter().cloned());
+        let spawned = std::thread::Builder::new()
+            .name("spelling-suggest".into())
+            .spawn(move || {
+                for word in words {
+                    let found = spelling::suggest_in(&dicts, &word);
+                    later(move |n| {
+                        n.looking_up.remove(&word);
+                        n.suggestions.insert(word, found);
+                        n.refresh_spelling();
+                    });
+                }
+            });
+        if let Err(e) = spawned {
+            warn!("Could not look up spelling suggestions: {e}");
+        }
+    }
+
+    /// The underlined word `index`, if the text still reads so there.
+    fn misspelled_at(&self, index: i32) -> Option<(Range<usize>, String)> {
+        let (range, word) = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.misspelled.get(i))?;
+        (self.doc.text.get(range.clone()) == Some(word.as_str()))
+            .then(|| (range.clone(), word.clone()))
+    }
+
+    /// Puts `with` in place of underlined word `index` (one undo step).
+    fn replace_misspelled(&mut self, index: i32, with: &str) {
+        let Some((range, _)) = self.misspelled_at(index) else {
+            return;
+        };
+        self.snapshot();
+        self.doc.replace(range.clone(), with);
+        self.window.set_text(self.doc.text.as_str().into());
+        self.set_cursor(range.start + with.len());
+        self.changed();
+    }
+
+    /// Adds underlined word `index` to the personal dictionary file.
+    fn add_to_dictionary(&mut self, index: i32) {
+        let Some((_, word)) = self.misspelled_at(index) else {
+            return;
+        };
+        let path = self.data_dir.join(PERSONAL_DICTIONARY);
+        let appended = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .and_then(|mut f| {
+                use std::io::Write;
+                writeln!(f, "{word}")
+            });
+        if let Err(e) = appended {
+            warn!("Saving '{word}' to {}: {e}", path.display());
+        }
+        self.personal.push(word);
+        self.speller = None;
+        self.check_spelling();
+    }
+
+    /// Stops flagging underlined word `index` until the app quits.
+    fn ignore_word(&mut self, index: i32) {
+        if let Some((_, word)) = self.misspelled_at(index) {
+            self.ignored.insert(word.to_lowercase());
+        }
+        self.check_spelling();
     }
 
     fn play_at_cursor(&mut self) {

@@ -18,6 +18,7 @@ use crate::{
 };
 use log::{debug, warn};
 use medict_core::target::diagnose::{control_type_name, TargetDiagnosis, Verdict};
+use medict_core::text::packs;
 use medict_core::{ButtonAction, Core, CoreEvent, Profile, Replacement};
 use medict_devices::{DeviceEvent, DeviceMonitor, Led};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -692,6 +693,8 @@ fn load_draft(w: &SettingsWindow, ui: &Ui, p: Profile) {
     s.set_edit_language(bridge::language_index(&p.language));
     s.set_edit_punctuation(bridge::punctuation_index(p.punctuation));
     s.set_edit_numbers(p.numbers);
+    s.set_edit_pack_medical(p.packs.iter().any(|id| id == packs::MEDICAL));
+    s.set_edit_pack_radiology(p.packs.iter().any(|id| id == packs::RADIOLOGY));
     ui.vocab.set_vec(
         p.vocabulary
             .iter()
@@ -946,6 +949,14 @@ fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
                 }
                 p.punctuation = bridge::punctuation_from_index(s.get_edit_punctuation());
                 p.numbers = s.get_edit_numbers();
+                p.packs = [
+                    (packs::MEDICAL, s.get_edit_pack_medical()),
+                    (packs::RADIOLOGY, s.get_edit_pack_radiology()),
+                ]
+                .into_iter()
+                .filter(|(_, on)| *on)
+                .map(|(id, _)| id.to_string())
+                .collect();
                 p.vocabulary.retain(|v| !v.trim().is_empty());
                 p.replacements.retain(|r| !r.from.is_empty());
                 if is_new {

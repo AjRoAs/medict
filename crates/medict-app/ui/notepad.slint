@@ -15,6 +15,24 @@ export struct DoubtfulWord {
 /// Where dictation stands, for the dictate button.
 export enum NotepadDictation { idle, recording, busy }
 
+/// A misspelled word: where its squiggle goes (editor coordinates) and what
+/// its context menu offers.
+export struct SpellingMark {
+    index: int,
+    x: length,
+    y: length,
+    width: length,
+    /// Path commands of the zigzag, in a `width` x 3 viewbox.
+    wave: string,
+    suggestions: [string],
+}
+
+/// A caret position in editor coordinates.
+export struct CaretPoint {
+    x: length,
+    y: length,
+}
+
 /// What the confirmation bar asks.
 export enum NotepadConfirm { none, clear-after-send, close-unsent, clear }
 
@@ -40,6 +58,15 @@ export component NotepadWindow inherits Window {
     /// The window "Send" pastes into ("" when there is none yet).
     in property <string> target-name;
     in property <[DoubtfulWord]> doubtful;
+    /// Words the spell checker does not know.
+    in property <[SpellingMark]> misspelled;
+    /// Height of a text line, for placing squiggles.
+    out property <length> line-height: editor.font-metrics.ascent - editor.font-metrics.descent;
+    out property <length> editor-width: editor.width;
+    // Caret probing (see `begin-probe`).
+    property <bool> probing;
+    property <CaretPoint> probed;
+    property <length> probe-saved-y;
     in property <int> word-count;
     in property <string> audio-duration;
     /// "0:07 / 0:24" while playing, "" otherwise.
@@ -68,6 +95,11 @@ export component NotepadWindow inherits Window {
     callback clear();
     callback save-txt();
     callback doubtful-clicked(int);
+    callback spelling-replace(int, string);
+    callback spelling-add(int);
+    callback spelling-ignore(int);
+    /// The editor's width changed: lines rewrap and squiggles must move.
+    callback layout-changed();
     callback play();
     callback stop();
     /// Moves the playback back (`true`) or forward by the seek step.
@@ -81,6 +113,25 @@ export component NotepadWindow inherits Window {
 
     public function focus-editor() {
         editor.focus();
+    }
+
+    /// Text layout is only reachable through the caret: probing moves it to
+    /// each offset and reads where it lands. `end-probe` puts the selection
+    /// and the scroll back; all of it runs between two frames.
+    public function begin-probe() {
+        root.probe-saved-y = flick.content-y;
+        root.probing = true;
+    }
+
+    public function caret-at(offset: int) -> CaretPoint {
+        editor.set-selection-offsets(offset, offset);
+        root.probed
+    }
+
+    public function end-probe(anchor: int, focus: int) {
+        editor.set-selection-offsets(anchor, focus);
+        flick.content-y = root.probe-saved-y;
+        root.probing = false;
     }
 
     init => {
@@ -203,6 +254,38 @@ export component NotepadWindow inherits Window {
             background: Theme.surface;
             border-width: 1px;
             border-color: editor.has-focus ? Theme.accent : Theme.line;
+            // Misspelled words carry their own menu; this one is for the rest.
+            ContextMenuArea {
+                Menu {
+                    MenuItem {
+                        title: @tr("Cut");
+                        enabled: editor.has-selection;
+                        activated => {
+                            editor.cut();
+                        }
+                    }
+                    MenuItem {
+                        title: @tr("Copy");
+                        enabled: editor.has-selection;
+                        activated => {
+                            editor.copy();
+                        }
+                    }
+                    MenuItem {
+                        title: @tr("Paste");
+                        activated => {
+                            editor.paste();
+                        }
+                    }
+                    MenuSeparator { }
+                    MenuItem {
+                        title: @tr("Select all");
+                        activated => {
+                            editor.select-all();
+                        }
+                    }
+                }
+            }
             flick := Flickable {
                 x: 1px;
                 y: 1px;
@@ -241,13 +324,60 @@ export component NotepadWindow inherits Window {
                         }
                         return reject;
                     }
-                    // Keep the caret in view.
+                    changed width => {
+                        root.layout-changed();
+                    }
+                    // Keep the caret in view (unless it is only being probed).
                     cursor-position-changed(pos) => {
-                        if pos.y + self.y + flick.content-y < 0 {
+                        if root.probing {
+                            root.probed = { x: pos.x, y: pos.y };
+                        } else if pos.y + self.y + flick.content-y < 0 {
                             flick.content-y = -(pos.y + self.y);
                         } else if pos.y + self.y + flick.content-y + 28px > flick.height {
                             flick.content-y = min(0px, flick.height - pos.y - self.y - 28px);
                         }
+                    }
+                }
+                // Misspelled words: a red zigzag and, on right click, corrections.
+                for mark in root.misspelled: ContextMenuArea {
+                    x: editor.x + mark.x;
+                    y: editor.y + mark.y;
+                    width: mark.width;
+                    height: root.line-height + 2px;
+                    Menu {
+                        for s in mark.suggestions: MenuItem {
+                            title: s;
+                            activated => {
+                                root.spelling-replace(mark.index, s);
+                            }
+                        }
+                        if mark.suggestions.length == 0: MenuItem {
+                            title: @tr("No suggestions");
+                            enabled: false;
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: @tr("Add to dictionary");
+                            activated => {
+                                root.spelling-add(mark.index);
+                            }
+                        }
+                        MenuItem {
+                            title: @tr("Ignore");
+                            activated => {
+                                root.spelling-ignore(mark.index);
+                            }
+                        }
+                    }
+                    Path {
+                        y: parent.height - 3px;
+                        width: parent.width;
+                        height: 3px;
+                        viewbox-width: mark.width / 1px;
+                        viewbox-height: 3;
+                        commands: mark.wave;
+                        stroke: Theme.danger;
+                        stroke-width: 1px;
                     }
                 }
             }

@@ -174,6 +174,9 @@ export global SettingsState {
     in-out property <int> edit-language: 1;
     in-out property <int> edit-punctuation: 0;
     in-out property <bool> edit-numbers: true;
+    /// Built-in vocabulary packs of the profile being edited.
+    in-out property <bool> edit-pack-medical: false;
+    in-out property <bool> edit-pack-radiology: false;
     in property <[string]> vocabulary: [];
     in property <[ReplRow]> replacements: [];
     callback activate-profile(string);

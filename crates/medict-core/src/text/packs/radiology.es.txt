@@ -1,0 +1,227 @@
+# Radiología (español). Más valiosos primero: el prompt del modelo conserva
+# solo el comienzo de la lista. Un término por línea.
+ecotomografía
+tomografía computada
+resonancia magnética
+angiotomografía
+colangiorresonancia
+mamografía
+tomosíntesis
+hiperecogénico
+hipoecogénico
+anecogénico
+isoecogénico
+heterogéneo
+hipodenso
+hiperdenso
+isodenso
+hipointenso
+hiperintenso
+realce
+captación de contraste
+medio de contraste
+gadolinio
+difusión
+restricción a la difusión
+coeficiente de difusión aparente
+FLAIR
+secuencia T1
+secuencia T2
+STIR
+eco de gradiente
+susceptibilidad magnética
+espectroscopía
+perfusión
+unidades Hounsfield
+atenuación
+densidad de partes blandas
+reforzamiento
+lesión ocupante de espacio
+efecto de masa
+desviación de la línea media
+hidrocefalia
+leucoaraiosis
+gliosis
+lagunas
+infarto lacunar
+hematoma subdural
+hematoma epidural
+hemorragia subaracnoidea
+aneurisma
+malformación arteriovenosa
+meningioma
+glioblastoma
+adenoma hipofisario
+silla turca
+quiasma óptico
+ventrículos laterales
+cuerpo calloso
+ganglios basales
+tálamo
+hipocampo
+cerebelo
+tronco encefálico
+mastoides
+celdillas etmoidales
+seno maxilar
+complejo osteomeatal
+tiroides
+nódulo tiroideo
+TI-RADS
+BI-RADS
+LI-RADS
+PI-RADS
+O-RADS
+Lung-RADS
+Bosniak
+Fleischner
+microcalcificaciones
+distorsión arquitectural
+densidad mamaria asimétrica
+adenopatía
+adenopatías
+linfonodo
+linfonodos
+mediastino
+hilio pulmonar
+parénquima pulmonar
+vidrio esmerilado
+consolidación
+broncograma aéreo
+atelectasia
+derrame pleural
+neumotórax
+engrosamiento pleural
+bronquiectasias
+enfisema centrolobulillar
+enfisema paraseptal
+panal de abejas
+patrón en empedrado
+árbol en brote
+nódulo pulmonar
+nódulo subsólido
+nódulo en vidrio esmerilado
+micronódulos
+tromboembolismo pulmonar
+defecto de llenado
+cardiomegalia
+índice cardiotorácico
+derrame pericárdico
+aorta ascendente
+cayado aórtico
+aneurisma de aorta abdominal
+disección aórtica
+hígado graso
+esteatosis hepática
+hepatomegalia
+esplenomegalia
+hemangioma
+quiste simple
+colelitiasis
+coledocolitiasis
+colecistitis
+barro biliar
+vía biliar
+colédoco
+páncreas
+pancreatitis
+Wirsung
+riñón
+hidronefrosis
+pielocalicial
+litiasis renal
+angiomiolipoma
+quiste cortical renal
+glándula suprarrenal
+incidentaloma suprarrenal
+vejiga
+próstata
+útero
+endometrio
+miometrio
+mioma
+anexos
+ovario
+quiste folicular
+cuerpo lúteo
+líquido libre
+apéndice cecal
+apendicitis
+diverticulitis
+obstrucción intestinal
+neumoperitoneo
+asas intestinales
+íleo
+retroperitoneo
+columna cervical
+columna dorsal
+columna lumbar
+discopatía
+protrusión discal
+hernia del núcleo pulposo
+extrusión discal
+estenosis del canal
+foraminal
+espondilolistesis
+espondiloartrosis
+osteofitos
+Modic
+cuerpo vertebral
+pedículo
+facetas articulares
+sacroilíaca
+manguito rotador
+supraespinoso
+infraespinoso
+subescapular
+bursitis subacromiodeltoidea
+tendinopatía
+rotura parcial
+rotura completa
+menisco medial
+menisco lateral
+ligamento cruzado anterior
+ligamento cruzado posterior
+ligamento colateral
+condropatía
+condromalacia
+edema óseo
+fractura
+fisura
+osteopenia
+osteoporosis
+densitometría ósea
+lítico
+blástico
+esclerosis
+periostitis
+derrame articular
+quiste de Baker
+Doppler
+Doppler color
+índice de resistencia
+velocidad peak sistólica
+trombosis venosa profunda
+placa de ateroma
+íntima-media
+carótida interna
+estenosis carotídea
+arteria vertebral
+vena porta
+elastografía
+PET-CT
+fluorodesoxiglucosa
+SUV
+cintigrafía
+radiografía de tórax
+proyección anteroposterior
+proyección lateral
+sin hallazgos patológicos
+sin cambios significativos
+en relación con
+compatible con
+sugerente de
+no se descarta
+se sugiere correlación clínica
+control evolutivo
+estudio comparativo

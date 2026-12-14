@@ -5,6 +5,7 @@
 //! model punctuation and applies only commands flagged `hybrid`; `auto`
 //! leaves the text alone.
 
+use super::rules::{NumberWords, WordAction};
 use super::{Command, LangRules};
 use crate::profiles::PunctuationMode;
 
@@ -73,7 +74,71 @@ struct Tok {
     space_after: bool,
 }
 
-fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)]) -> String {
+/// `n` (1..=3999) as a Roman numeral.
+fn to_roman(mut n: u32) -> Option<String> {
+    const TABLE: [(u32, &str); 13] = [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    if !(1..=3999).contains(&n) {
+        return None;
+    }
+    let mut out = String::new();
+    for (value, numeral) in TABLE {
+        while n >= value {
+            out.push_str(numeral);
+            n -= value;
+        }
+    }
+    Some(out)
+}
+
+/// `word` changed by `action`, keeping trailing punctuation ("dos." → "II.");
+/// `None` when the action does not apply (a non-number after "romano").
+fn act_on(action: WordAction, word: &str, numbers: &NumberWords) -> Option<String> {
+    let end = word
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_alphanumeric())
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    let (core, tail) = word.split_at(end);
+    if core.is_empty() {
+        return None;
+    }
+    let changed = match action {
+        WordAction::Capitalize => {
+            let mut chars = core.chars();
+            let first = chars.next()?;
+            first.to_uppercase().chain(chars).collect()
+        }
+        WordAction::Uppercase => core.to_uppercase(),
+        WordAction::Roman => {
+            let n = core.parse::<u32>().ok().or_else(|| {
+                let key = fold(core);
+                numbers
+                    .words
+                    .iter()
+                    .find(|(w, _)| fold(w) == key)
+                    .map(|(_, v)| *v)
+            })?;
+            to_roman(n)?
+        }
+    };
+    Some(changed + tail)
+}
+
+fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)], numbers: &NumberWords) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
     let keys: Vec<String> = words.iter().map(|w| fold(w)).collect();
     let mut toks: Vec<Tok> = Vec::new();
@@ -83,6 +148,24 @@ fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)]) -> String {
             .iter()
             .find(|(p, _)| i + p.len() <= words.len() && keys[i..i + p.len()] == p[..]);
         if let Some((p, c)) = hit {
+            if let Some(action) = c.action {
+                // Changes the next word; without one that fits, the phrase
+                // stays as the words that were said.
+                let changed = words
+                    .get(i + p.len())
+                    .and_then(|next| act_on(action, next, numbers));
+                let (text, used) = match changed {
+                    Some(t) => (t, p.len() + 1),
+                    None => (words[i].to_string(), 1),
+                };
+                toks.push(Tok {
+                    text,
+                    space_before: true,
+                    space_after: true,
+                });
+                i += used;
+                continue;
+            }
             toks.push(Tok {
                 text: c.output.clone(),
                 space_before: c.space_before,
@@ -116,7 +199,7 @@ pub fn apply(text: &str, rules: &LangRules, mode: PunctuationMode) -> String {
     let cmds = applicable(rules, mode);
     prepare(text, mode)
         .split('\n')
-        .map(|l| apply_line(l, &cmds))
+        .map(|l| apply_line(l, &cmds, &rules.numbers))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -131,8 +214,15 @@ pub fn pending_tail(text: &str, rules: &LangRules, mode: PunctuationMode) -> usi
     let prepared = prepare(text, mode);
     let last = prepared.rsplit('\n').next().unwrap_or("");
     let keys: Vec<String> = last.split_whitespace().map(fold).collect();
+    // A whole action phrase at the end waits for the word it changes.
+    let action_hold = cmds
+        .iter()
+        .filter(|(p, c)| c.action.is_some() && keys.ends_with(p))
+        .map(|(p, _)| p.len())
+        .max()
+        .unwrap_or(0);
     let max = cmds.iter().map(|(p, _)| p.len()).max().unwrap_or(0);
-    for k in (1..max).rev() {
+    for k in (action_hold.max(1)..max).rev() {
         if k > keys.len() {
             continue;
         }
@@ -141,5 +231,5 @@ pub fn pending_tail(text: &str, rules: &LangRules, mode: PunctuationMode) -> usi
             return k;
         }
     }
-    0
+    action_hold
 }

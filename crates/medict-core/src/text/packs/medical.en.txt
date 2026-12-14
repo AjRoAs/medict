@@ -1,0 +1,169 @@
+# General medicine (English). Most valuable first: the model's prompt keeps
+# only the head of the list. One term per line.
+history of present illness
+past medical history
+hypertension
+type 2 diabetes mellitus
+hyperlipidemia
+hypothyroidism
+heart failure
+atrial fibrillation
+coronary artery disease
+myocardial infarction
+stroke
+chronic obstructive pulmonary disease
+asthma
+pneumonia
+chronic kidney disease
+acute kidney injury
+urinary tract infection
+pyelonephritis
+gastritis
+gastroesophageal reflux disease
+irritable bowel syndrome
+hepatitis
+cirrhosis
+iron deficiency anemia
+thrombocytopenia
+leukocytosis
+neutropenia
+sepsis
+septic shock
+hypotension
+tachycardia
+bradycardia
+tachypnea
+dyspnea
+orthopnea
+headache
+migraine
+vertigo
+syncope
+epistaxis
+hemoptysis
+hematemesis
+melena
+hematuria
+dysuria
+polyuria
+polydipsia
+nocturia
+edema
+ascites
+jaundice
+pruritus
+rash
+erythema
+urticaria
+lymphadenopathy
+splenomegaly
+hepatomegaly
+systolic murmur
+breath sounds
+crackles
+wheezing
+rhonchi
+soft nontender abdomen
+Murphy sign
+rebound tenderness
+Glasgow Coma Scale
+alert and oriented
+afebrile
+hemodynamically stable
+oxygen saturation
+blood pressure
+heart rate
+respiratory rate
+body mass index
+complete blood count
+erythrocyte sedimentation rate
+C-reactive protein
+procalcitonin
+creatinine
+blood urea nitrogen
+basic metabolic panel
+hemoglobin A1c
+lipid panel
+liver function tests
+thyroid function tests
+TSH
+free T4
+troponin
+D-dimer
+arterial blood gas
+urinalysis
+urine culture
+blood cultures
+electrocardiogram
+echocardiogram
+Holter monitor
+spirometry
+upper endoscopy
+colonoscopy
+biopsy
+acetaminophen
+ibuprofen
+ketorolac
+tramadol
+omeprazole
+pantoprazole
+metformin
+glipizide
+insulin glargine
+lisinopril
+losartan
+amlodipine
+hydrochlorothiazide
+furosemide
+spironolactone
+atorvastatin
+rosuvastatin
+aspirin
+clopidogrel
+warfarin
+rivaroxaban
+apixaban
+low molecular weight heparin
+enoxaparin
+levothyroxine
+albuterol
+budesonide
+prednisone
+hydrocortisone
+dexamethasone
+amoxicillin
+amoxicillin-clavulanate
+azithromycin
+clarithromycin
+ciprofloxacin
+levofloxacin
+nitrofurantoin
+cephalexin
+ceftriaxone
+clindamycin
+metronidazole
+trimethoprim-sulfamethoxazole
+vancomycin
+sertraline
+escitalopram
+fluoxetine
+quetiapine
+clonazepam
+alprazolam
+zolpidem
+pregabalin
+gabapentin
+differential diagnosis
+assessment and plan
+discharge summary
+follow-up
+referral
+emergency department
+intensive care unit
+postoperative
+preoperative
+cholecystectomy
+appendectomy
+laparoscopy
+hernia repair
+arthroplasty

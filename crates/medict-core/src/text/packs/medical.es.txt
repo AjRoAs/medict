@@ -1,0 +1,183 @@
+# Medicina general (español). Más valiosos primero: el prompt del modelo
+# conserva solo el comienzo de la lista. Un término por línea.
+anamnesis
+antecedentes mórbidos
+hipertensión arterial
+diabetes mellitus tipo 2
+dislipidemia
+hipotiroidismo
+insuficiencia cardíaca
+fibrilación auricular
+cardiopatía coronaria
+infarto agudo al miocardio
+accidente cerebrovascular
+enfermedad pulmonar obstructiva crónica
+asma bronquial
+neumonía
+insuficiencia renal crónica
+enfermedad renal crónica
+infección del tracto urinario
+pielonefritis
+gastritis
+reflujo gastroesofágico
+colon irritable
+hepatitis
+cirrosis hepática
+anemia ferropénica
+trombocitopenia
+leucocitosis
+neutropenia
+sepsis
+shock séptico
+hipotensión
+taquicardia
+bradicardia
+taquipnea
+disnea
+ortopnea
+cefalea
+migraña
+vértigo
+síncope
+lipotimia
+epistaxis
+hemoptisis
+hematemesis
+melena
+hematuria
+disuria
+poliuria
+polidipsia
+nicturia
+edema
+ascitis
+ictericia
+prurito
+exantema
+eritema
+urticaria
+adenopatías
+esplenomegalia
+hepatomegalia
+soplo sistólico
+murmullo pulmonar
+crépitos
+sibilancias
+roncus
+abdomen blando depresible
+indoloro a la palpación
+signo de Murphy
+signo de Blumberg
+Glasgow
+lúcido orientado
+afebril
+hemodinámicamente estable
+saturación de oxígeno
+presión arterial
+frecuencia cardíaca
+frecuencia respiratoria
+índice de masa corporal
+hemograma
+velocidad de sedimentación
+proteína C reactiva
+procalcitonina
+creatinina
+nitrógeno ureico
+electrolitos plasmáticos
+hemoglobina glicosilada
+perfil lipídico
+perfil hepático
+pruebas tiroideas
+TSH
+T4 libre
+troponina
+dímero D
+gases arteriales
+orina completa
+urocultivo
+hemocultivo
+electrocardiograma
+ecocardiograma
+holter
+espirometría
+endoscopía digestiva alta
+colonoscopía
+biopsia
+paracetamol
+ibuprofeno
+ketoprofeno
+metamizol
+tramadol
+omeprazol
+pantoprazol
+metformina
+glibenclamida
+insulina NPH
+insulina glargina
+enalapril
+losartán
+amlodipino
+hidroclorotiazida
+furosemida
+espironolactona
+atorvastatina
+rosuvastatina
+ácido acetilsalicílico
+clopidogrel
+anticoagulante oral
+acenocumarol
+warfarina
+rivaroxabán
+apixabán
+heparina de bajo peso molecular
+enoxaparina
+levotiroxina
+salbutamol
+budesonida
+prednisona
+hidrocortisona
+dexametasona
+amoxicilina
+amoxicilina con ácido clavulánico
+azitromicina
+claritromicina
+ciprofloxacino
+levofloxacino
+nitrofurantoína
+cefadroxilo
+ceftriaxona
+clindamicina
+metronidazol
+cotrimoxazol
+vancomicina
+sertralina
+escitalopram
+fluoxetina
+quetiapina
+clonazepam
+alprazolam
+zopiclona
+pregabalina
+gabapentina
+diagnóstico diferencial
+hipótesis diagnóstica
+indicaciones
+reposo relativo
+régimen liviano
+control en policlínico
+interconsulta
+licencia médica
+epicrisis
+evolución favorable
+alta médica
+derivación
+servicio de urgencia
+unidad de paciente crítico
+cuidados intensivos
+posoperatorio
+preoperatorio
+colecistectomía
+apendicectomía
+laparoscopía
+hernioplastía
+artroplastía

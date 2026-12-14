@@ -14,6 +14,21 @@ pub struct Command {
     pub space_before: bool,
     pub space_after: bool,
     pub capitalize_next: bool,
+    /// Instead of writing `output`, changes the next word.
+    #[serde(default)]
+    pub action: Option<WordAction>,
+}
+
+/// What an action command ("mayúscula", "romano") does to the next word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WordAction {
+    /// First letter upper case.
+    Capitalize,
+    /// Every letter upper case.
+    Uppercase,
+    /// A number (digits or a number word) as a Roman numeral.
+    Roman,
 }
 
 /// A measurement unit: spoken phrases (lowercase) and the written symbol.

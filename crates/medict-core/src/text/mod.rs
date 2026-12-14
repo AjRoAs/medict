@@ -7,6 +7,7 @@
 
 pub mod cleanup;
 pub mod numbers;
+pub mod packs;
 pub mod punctuation;
 pub mod rules;
 pub mod vocabulary;

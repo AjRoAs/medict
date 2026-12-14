@@ -227,6 +227,46 @@ export component TextPage inherits VerticalLayout {
                 Divider { }
 
                 EditorSection {
+                    title: @tr("Specialty vocabulary");
+                    hint: @tr("Built-in term lists in the profile's language. They help models that accept vocabulary.");
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: @tr("General medicine");
+                            font-size: 14px;
+                            color: Theme.text;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Toggle {
+                                label: @tr("General medicine");
+                                checked <=> SettingsState.edit-pack-medical;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: @tr("Radiology");
+                            font-size: 14px;
+                            color: Theme.text;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Toggle {
+                                label: @tr("Radiology");
+                                checked <=> SettingsState.edit-pack-radiology;
+                            }
+                        }
+                    }
+                }
+                Divider { }
+
+                EditorSection {
                     title: @tr("Vocabulary");
                     hint: @tr("Words and names the model should spell correctly.");
                     for word[i] in SettingsState.vocabulary: HorizontalLayout {

@@ -137,6 +137,260 @@ space_before = false
 space_after = true
 capitalize_next = false
 
+# Símbolos, mayúsculas y números romanos dictados.
+[[commands]]
+phrase = "mayúscula"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "capitalize"
+
+[[commands]]
+phrase = "todo mayúsculas"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "uppercase"
+
+[[commands]]
+phrase = "en mayúsculas"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "uppercase"
+
+[[commands]]
+phrase = "número romano"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "roman"
+
+[[commands]]
+phrase = "romano"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "roman"
+
+[[commands]]
+phrase = "arroba"
+output = "@"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "barra"
+output = "/"
+hybrid = false
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "barra oblicua"
+output = "/"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "barra invertida"
+output = "\\"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "guion bajo"
+output = "_"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "asterisco"
+output = "*"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo numeral"
+output = "#"
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "signo más"
+output = "+"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo menos"
+output = "-"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo igual"
+output = "="
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "más menos"
+output = "±"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo mayor que"
+output = ">"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo menor que"
+output = "<"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo mayor o igual"
+output = "≥"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo menor o igual"
+output = "≤"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "abrir corchete"
+output = "["
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "cerrar corchete"
+output = "]"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "abrir llave"
+output = "{"
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "cerrar llave"
+output = "}"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "puntos suspensivos"
+output = "..."
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "apóstrofo"
+output = "'"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "ampersand"
+output = "&"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo de porcentaje"
+output = "%"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo por"
+output = "×"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "signo de grado"
+output = "°"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "tabulación"
+output = "\t"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = false
+
 [numbers]
 decimal = "coma"
 ratio = "sobre"

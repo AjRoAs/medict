@@ -143,7 +143,7 @@ fn carry_bare_number_and_ratio_and_conjunction() {
 fn loads_commands_for_task_4() {
     let r = rules();
     assert_eq!(r.decimal_separator, ',');
-    assert_eq!(r.commands.len(), 17);
+    assert_eq!(r.commands.len(), 48);
     let c = r
         .commands
         .iter()
@@ -168,6 +168,7 @@ fn profile(lang: &str, mode: PunctuationMode) -> Profile {
         numbers: true,
         vocabulary: vec![],
         replacements: vec![],
+        packs: vec![],
     }
 }
 
@@ -291,5 +292,38 @@ fn trace_maps_numbers_and_replacements_back_to_raw() {
             ("tome", "tome"),
             ("cinco miligramos", "5 mg"),
         ]
+    );
+}
+
+#[test]
+fn dictated_symbols_capitals_and_roman_numerals() {
+    let p = profile("es", PunctuationMode::Hybrid);
+    assert_eq!(
+        process("fractura de Lisfranc tipo romano dos.", &p),
+        "Fractura de Lisfranc tipo II."
+    );
+    assert_eq!(process("par craneal número romano 6", &p), "Par craneal VI");
+    // Not a number: the words stay as said.
+    assert_eq!(
+        process("derecho romano clásico", &p),
+        "Derecho romano clásico"
+    );
+    assert_eq!(
+        process(
+            "control con doctor mayúscula pérez y todo mayúsculas tac",
+            &p
+        ),
+        "Control con doctor Pérez y TAC"
+    );
+    assert_eq!(
+        process("correo juan arroba medict punto cl", &p),
+        "Correo juan@medict punto cl"
+    );
+    assert_eq!(
+        process(
+            "valor de 5 más menos 2 abrir corchete nota cerrar corchete",
+            &p
+        ),
+        "Valor de 5 ± 2 [nota]"
     );
 }

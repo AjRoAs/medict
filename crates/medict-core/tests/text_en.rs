@@ -89,7 +89,7 @@ fn loads_commands_for_task_4() {
         .iter()
         .any(|c| c.phrase == "full stop" && c.output == "."));
     assert!(r.commands.iter().any(|c| c.phrase == "exclamation point"));
-    assert_eq!(r.commands.len(), 16);
+    assert_eq!(r.commands.len(), 48);
 }
 
 use medict_core::text::process;
@@ -105,6 +105,7 @@ fn dictated_punctuation_en() {
         numbers: true,
         vocabulary: vec![],
         replacements: vec![],
+        packs: vec![],
     };
     assert_eq!(
         process("patient is stable comma afebrile period", &p),
@@ -114,4 +115,27 @@ fn dictated_punctuation_en() {
         process("take five milligrams new line next", &p),
         "Take 5 mg\nNext"
     );
+}
+
+#[test]
+fn dictated_symbols_capitals_and_roman_numerals() {
+    let p = Profile {
+        id: "t".into(),
+        name: "t".into(),
+        language: "en".into(),
+        punctuation: PunctuationMode::Hybrid,
+        numbers: true,
+        vocabulary: vec![],
+        replacements: vec![],
+        packs: vec![],
+    };
+    assert_eq!(
+        process("cranial nerve roman numeral seven palsy", &p),
+        "Cranial nerve VII palsy"
+    );
+    assert_eq!(
+        process("seen by doctor cap smith", &p),
+        "Seen by doctor Smith"
+    );
+    assert_eq!(process("left slash right ratio", &p), "Left/right ratio");
 }
