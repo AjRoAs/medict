@@ -792,3 +792,33 @@ msgstr "Exported {} dictations ({} examples, {} min) to {}"
 
 msgid "Playback"
 msgstr "Playback"
+
+msgid "Any"
+msgstr "Any"
+
+msgid "Trainable"
+msgstr "Trainable"
+
+msgid "Sort by"
+msgstr "Sort by"
+
+msgid "Smallest first"
+msgstr "Smallest first"
+
+msgid "Largest first"
+msgstr "Largest first"
+
+msgid "Fastest first"
+msgstr "Fastest first"
+
+msgid "Most languages"
+msgstr "Most languages"
+
+msgid "Type"
+msgstr "Type"
+
+msgid "No model matches these filters."
+msgstr "No model matches these filters."
+
+msgid "Stop dictation"
+msgstr "Stop dictation"

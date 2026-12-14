@@ -54,6 +54,36 @@ pub const KNOWN_ARCHES: &[&str] = &[
     "sortformer",
 ];
 
+/// Architectures whose transcribe-rs loader honors custom vocabulary
+/// (`Feature::Vocabulary`): see the flag table in `transcribe-rs/README.md`.
+const VOCABULARY_ARCHES: &[&str] = &[
+    "whisper",
+    "parakeet",
+    "qwen3_asr",
+    "granite",
+    "granite_speech",
+    "funasr_nano",
+];
+
+/// Architectures transcribe-rs can fine-tune with LoRA (`train_lora` in
+/// `transcribe-models/src/lora_train.rs`). Every family can *load* adapters;
+/// only these have a trainable loss.
+const LORA_TRAINABLE_ARCHES: &[&str] = &["whisper"];
+
+/// Whether a model of `architecture` takes custom vocabulary. `id` tells the
+/// parakeet heads apart: CTC heads ignore vocabulary terms.
+pub fn supports_vocabulary(architecture: &str, id: &str) -> bool {
+    // shortcut: CTC parakeets are told by id (the catalog has no head field and the
+    // probe skips `stt.parakeet.head_kind`); read that key if custom CTC models appear.
+    VOCABULARY_ARCHES.contains(&architecture)
+        && !(architecture == "parakeet" && id.contains("parakeet-ctc-"))
+}
+
+/// Whether a model of `architecture` can be fine-tuned (LoRA) with transcribe-rs.
+pub fn supports_lora_training(architecture: &str) -> bool {
+    LORA_TRAINABLE_ARCHES.contains(&architecture)
+}
+
 // GGUF metadata keys the converters write for ASR models.
 const KEY_ARCH: &str = "general.architecture";
 const KEY_NAME: &str = "general.name";
@@ -231,6 +261,27 @@ mod tests {
             kv.insert(k.to_string(), v);
         }
         GgufMetadata { kv }
+    }
+
+    #[test]
+    fn vocabulary_and_lora_follow_loadable_arches() {
+        for arch in VOCABULARY_ARCHES.iter().chain(LORA_TRAINABLE_ARCHES) {
+            assert!(KNOWN_ARCHES.contains(arch), "{arch} is not loadable");
+        }
+        assert!(supports_vocabulary(
+            "parakeet",
+            "x/parakeet-tdt-0.6b-v3-Q8_0.gguf"
+        ));
+        assert!(supports_vocabulary(
+            "parakeet",
+            "x/parakeet-tdt_ctc-110m-Q8_0.gguf"
+        ));
+        assert!(!supports_vocabulary(
+            "parakeet",
+            "x/parakeet-ctc-0.6b-Q8_0.gguf"
+        ));
+        assert!(!supports_vocabulary("granite_speech_nar", "g"));
+        assert!(supports_lora_training("whisper") && !supports_lora_training("parakeet"));
     }
 
     #[test]

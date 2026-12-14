@@ -61,6 +61,21 @@ pub struct ModelInfo {
     pub is_custom: bool,            // Whether this is a user-provided custom model
     pub supports_streaming: bool, // Whether this model supports live streaming preview (transcribe-cpp)
     pub supports_language_detection: bool, // Whether the model can auto-detect language (gates the "Auto" option)
+    /// The model's architecture (`general.architecture`), "" when unknown.
+    #[serde(default)]
+    pub family: String,
+}
+
+impl ModelInfo {
+    /// Whether the engine applies custom vocabulary with this model.
+    pub fn supports_vocabulary(&self) -> bool {
+        super::model_capabilities::supports_vocabulary(&self.family, &self.id)
+    }
+
+    /// Whether transcribe-rs can fine-tune this model (LoRA).
+    pub fn supports_lora_training(&self) -> bool {
+        super::model_capabilities::supports_lora_training(&self.family)
+    }
 }
 
 const CHINESE_LANGUAGE_CODE: &str = "zh";
@@ -230,6 +245,7 @@ impl ModelDescriptor {
             is_custom: false,
             supports_streaming: self.caps.supports_streaming.unwrap_or(false),
             supports_language_detection: self.caps.supports_language_detect.unwrap_or(false),
+            family: self.caps.architecture.clone().unwrap_or_default(),
         }
     }
 }
@@ -512,6 +528,7 @@ struct LocalCaps {
     supports_language_selection: bool,
     supports_language_detection: bool,
     supported_languages: Vec<String>,
+    family: String,
 }
 
 fn local_caps(probe: &CapabilityProbe) -> LocalCaps {
@@ -523,6 +540,7 @@ fn local_caps(probe: &CapabilityProbe) -> LocalCaps {
         supports_language_selection: languages.len() > 1,
         supports_language_detection: probe.supports_language_detect.unwrap_or(false),
         supported_languages: languages,
+        family: probe.architecture.clone().unwrap_or_default(),
     }
 }
 
@@ -823,6 +841,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                family: "whisper".to_string(),
             },
         );
 
@@ -854,6 +873,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                family: "whisper".to_string(),
             },
         );
 
@@ -884,6 +904,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                family: "whisper".to_string(),
             },
         );
 
@@ -914,6 +935,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                family: "whisper".to_string(),
             },
         );
 
@@ -945,6 +967,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                family: "whisper".to_string(),
             },
         );
 
@@ -1491,6 +1514,7 @@ impl ModelManager {
                     is_custom: true,
                     supports_streaming: caps.supports_streaming,
                     supports_language_detection: caps.supports_language_detection,
+                    family: caps.family,
                 },
             );
         }
@@ -1632,6 +1656,7 @@ impl ModelManager {
                             is_custom: false,
                             supports_streaming: caps.supports_streaming,
                             supports_language_detection: caps.supports_language_detection,
+                            family: caps.family,
                         },
                     );
                 }
@@ -2780,6 +2805,7 @@ mod tests {
                 // Legacy entry: preserve the historical "Auto offered" behavior.
                 // (Catalog GGUFs and on-disk probes derive this from metadata.)
                 supports_language_detection: true,
+                family: "whisper".to_string(),
             },
         );
 

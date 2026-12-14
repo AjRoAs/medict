@@ -12,6 +12,12 @@ export struct ModelRow {
     size-mb: int,
     streaming: bool,
     languages: string,
+    /// Architecture ("" when unknown).
+    family: string,
+    /// Takes custom vocabulary.
+    vocabulary: bool,
+    /// Can be fine-tuned (LoRA).
+    trainable: bool,
     downloaded: bool,
     downloading: bool,
     /// The model chosen in the settings.
@@ -141,10 +147,25 @@ export global SettingsState {
 
     // Models
     in property <[ModelRow]> models: [];
+    /// `models` as the Models page lists them: filtered and sorted.
+    in property <[ModelRow]> listed-models: [];
     callback download-model(string);
     callback cancel-download(string);
     callback select-model(string);
     callback delete-model(string);
+    /// The list's sort (index into the sort combo) and filters.
+    in-out property <int> model-sort: 0;
+    /// Filter choices; entry 0 is `model-any`.
+    in property <[string]> model-languages: [];
+    in property <[string]> model-families: [];
+    in-out property <int> model-language: 0;
+    in-out property <int> model-family: 0;
+    in-out property <bool> model-downloaded: false;
+    in-out property <bool> model-streaming: false;
+    in-out property <bool> model-vocabulary: false;
+    in-out property <bool> model-trainable: false;
+    out property <string> model-any: @tr("Any");
+    callback model-query-changed();
 
     // Text and profiles
     in property <[ProfileRow]> profiles: [];

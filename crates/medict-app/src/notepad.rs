@@ -9,13 +9,16 @@
 //! on the UI thread (like the overlay's) and everything else reaches it with
 //! `slint::invoke_from_event_loop`.
 
-use crate::{DoubtfulWord, NotepadConfirm, NotepadWindow};
+use crate::{DoubtfulWord, NotepadConfirm, NotepadDictation, NotepadWindow};
 use log::{info, warn};
 use medict_core::audio::playback::PlaybackProgress;
 use medict_core::output::{active_window_id, window_is_own, window_title};
 use medict_core::store::{DictationRecord, Uuid, SAMPLE_RATE};
 use medict_core::target::{InsertReport, TargetError, TextTarget};
-use medict_core::{ClearAfterSend, Core, CoreEvent, Notice, NoticeCode};
+use medict_core::{
+    ClearAfterSend, Core, CoreEvent, DictationInput, DictationState, InputSource, Notice,
+    NoticeCode,
+};
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -452,6 +455,15 @@ pub fn play() {
 
 /// Follows the core's events the notepad shows. Any thread.
 pub fn core_event(event: &CoreEvent) {
+    if let CoreEvent::State(state) = event {
+        // Even while hidden, so the button is right when the notepad opens.
+        let dictation = match state {
+            DictationState::Idle => NotepadDictation::Idle,
+            DictationState::Recording => NotepadDictation::Recording,
+            DictationState::Transcribing | DictationState::Pasting => NotepadDictation::Busy,
+        };
+        later(move |n| n.window.set_dictation(dictation));
+    }
     if matches!(
         event,
         CoreEvent::SettingsChanged | CoreEvent::ProfilesChanged
@@ -465,6 +477,14 @@ pub fn core_event(event: &CoreEvent) {
 }
 
 fn connect(w: &NotepadWindow) {
+    w.on_toggle_dictation(|| {
+        with(|n| {
+            if let Some(core) = n.core.upgrade() {
+                core.input(DictationInput::Toggle(InputSource::Tray));
+            }
+            n.window.invoke_focus_editor();
+        });
+    });
     w.on_edited(|| {
         with(Notepad::edited);
     });

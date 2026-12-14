@@ -12,6 +12,9 @@ export struct DoubtfulWord {
     index: int,
 }
 
+/// Where dictation stands, for the dictate button.
+export enum NotepadDictation { idle, recording, busy }
+
 /// What the confirmation bar asks.
 export enum NotepadConfirm { none, clear-after-send, close-unsent, clear }
 
@@ -48,9 +51,12 @@ export component NotepadWindow inherits Window {
     in-out property <bool> on-top: true;
     in property <bool> paused;
     in-out property <NotepadConfirm> confirm: NotepadConfirm.none;
+    in property <NotepadDictation> dictation: NotepadDictation.idle;
     /// The profile entry that means "the active profile" (for Rust).
     out property <string> same-profile-label: @tr("Active profile");
 
+    /// Starts or stops dictation, like the shortcut.
+    callback toggle-dictation();
     callback edited();
     callback undo();
     callback redo();
@@ -89,6 +95,19 @@ export component NotepadWindow inherits Window {
                 padding: 10px;
                 spacing: 10px;
                 alignment: start;
+                IconBtn {
+                    y: (parent.height - self.height) / 2;
+                    primary: root.dictation == NotepadDictation.recording;
+                    enabled: root.dictation != NotepadDictation.busy;
+                    label: root.dictation == NotepadDictation.recording ? @tr("Stop dictation")
+                        : root.dictation == NotepadDictation.busy ? @tr("Transcribing...")
+                        : @tr("Start dictation");
+                    commands: root.dictation == NotepadDictation.recording ? "M7 7h10v10h-10z"
+                        : "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0v-6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3";
+                    clicked => {
+                        root.toggle-dictation();
+                    }
+                }
                 HorizontalLayout {
                     spacing: 6px;
                     Toggle {

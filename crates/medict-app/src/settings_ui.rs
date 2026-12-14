@@ -72,6 +72,13 @@ struct Ui {
     vocab: Rc<VecModel<SharedString>>,
     repl: Rc<VecModel<ReplRow>>,
     models: Rc<VecModel<ModelRow>>,
+    /// `models` filtered and sorted for the Models page.
+    listed: Rc<VecModel<ModelRow>>,
+    /// The rows behind `models`, for re-filtering without the core.
+    model_data: RefCell<Vec<bridge::ModelRowData>>,
+    /// The Models page's language and family filter choices.
+    model_languages: Rc<VecModel<SharedString>>,
+    model_families: Rc<VecModel<SharedString>>,
     profile_rows: Rc<VecModel<ProfileRow>>,
     devices: Rc<VecModel<DeviceRow>>,
     chips: Rc<VecModel<Chip>>,
@@ -127,6 +134,10 @@ pub fn install(
         vocab: Rc::new(VecModel::default()),
         repl: Rc::new(VecModel::default()),
         models: Rc::new(VecModel::default()),
+        listed: Rc::new(VecModel::default()),
+        model_data: RefCell::new(Vec::new()),
+        model_languages: Rc::new(VecModel::default()),
+        model_families: Rc::new(VecModel::default()),
         profile_rows: Rc::new(VecModel::default()),
         devices: Rc::new(VecModel::default()),
         chips: Rc::new(VecModel::from(
@@ -153,6 +164,9 @@ pub fn install(
     state.set_vocabulary(model(&ui.vocab));
     state.set_replacements(model(&ui.repl));
     state.set_models(model(&ui.models));
+    state.set_listed_models(model(&ui.listed));
+    state.set_model_languages(model(&ui.model_languages));
+    state.set_model_families(model(&ui.model_families));
     state.set_profiles(model(&ui.profile_rows));
     state.set_devices(model(&ui.devices));
     state.set_chips(model(&ui.chips));
@@ -268,12 +282,14 @@ impl Ctl {
                 let model = model.clone();
                 self.on_ui(move |_| {
                     with_ui(|ui| {
-                        for i in 0..ui.models.row_count() {
-                            if let Some(mut row) = ui.models.row_data(i) {
-                                if row.id == model.as_str() {
-                                    row.progress = fraction;
-                                    row.downloading = true;
-                                    ui.models.set_row_data(i, row);
+                        for rows in [&ui.models, &ui.listed] {
+                            for i in 0..rows.row_count() {
+                                if let Some(mut row) = rows.row_data(i) {
+                                    if row.id == model.as_str() {
+                                        row.progress = fraction;
+                                        row.downloading = true;
+                                        rows.set_row_data(i, row);
+                                    }
                                 }
                             }
                         }
@@ -468,10 +484,12 @@ impl Ctl {
             p.clone()
         };
         let rows = bridge::model_rows(&models, selected.as_deref(), loaded.as_deref(), &progress);
-        self.on_ui(move |_| {
+        self.on_ui(move |w| {
             with_ui(|ui| {
                 ui.models
-                    .set_vec(rows.into_iter().map(model_row).collect::<Vec<_>>());
+                    .set_vec(rows.iter().cloned().map(model_row).collect::<Vec<_>>());
+                *ui.model_data.borrow_mut() = rows;
+                relist(w, ui);
             });
         });
     }
@@ -516,6 +534,62 @@ impl Ctl {
     }
 }
 
+/// Refills the Models page list from the last rows, its sort and filters.
+fn relist(w: &SettingsWindow, ui: &Ui) {
+    let state = w.global::<SettingsState>();
+    let rows = ui.model_data.borrow();
+    let (languages, families) = bridge::model_filter_options(&rows);
+    let any = state.get_model_any();
+    let (index, language) = refill(
+        &ui.model_languages,
+        &any,
+        languages,
+        state.get_model_language(),
+    );
+    state.set_model_language(index);
+    let (index, family) = refill(&ui.model_families, &any, families, state.get_model_family());
+    state.set_model_family(index);
+    let query = bridge::ModelQuery {
+        sort: bridge::ModelSort::from_index(state.get_model_sort()),
+        language,
+        family,
+        downloaded: state.get_model_downloaded(),
+        streaming: state.get_model_streaming(),
+        vocabulary: state.get_model_vocabulary(),
+        trainable: state.get_model_trainable(),
+    };
+    ui.listed.set_vec(
+        bridge::query_models(&rows, &query)
+            .into_iter()
+            .map(model_row)
+            .collect::<Vec<_>>(),
+    );
+}
+
+/// Sets a filter's choices (`any` first), keeping the chosen one by value.
+/// Returns the chosen index and value ("" for any).
+fn refill(
+    choices: &VecModel<SharedString>,
+    any: &SharedString,
+    options: Vec<String>,
+    index: i32,
+) -> (i32, String) {
+    let chosen = usize::try_from(index)
+        .ok()
+        .filter(|i| *i > 0)
+        .and_then(|i| choices.row_data(i));
+    let found = chosen.and_then(|c| options.iter().position(|o| c == o.as_str()));
+    let value = found.map(|i| options[i].clone()).unwrap_or_default();
+    let next: Vec<SharedString> = std::iter::once(any.clone())
+        .chain(options.into_iter().map(SharedString::from))
+        .collect();
+    if !choices.iter().eq(next.iter().cloned()) {
+        choices.set_vec(next);
+    }
+    let index = found.map_or(0, |i| i32::try_from(i + 1).unwrap_or(0));
+    (index, value)
+}
+
 /// The view row of a model.
 pub fn model_row(r: bridge::ModelRowData) -> ModelRow {
     ModelRow {
@@ -525,6 +599,9 @@ pub fn model_row(r: bridge::ModelRowData) -> ModelRow {
         size_mb: r.size_mb,
         streaming: r.streaming,
         languages: r.languages.into(),
+        family: r.family.into(),
+        vocabulary: r.vocabulary,
+        trainable: r.trainable,
         downloaded: r.downloaded,
         downloading: r.downloading,
         selected: r.selected,
@@ -741,6 +818,14 @@ fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
 }
 
 fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
+    state.on_model_query_changed({
+        let ui = ctl.ui.clone();
+        move || {
+            if let Some(w) = ui.upgrade() {
+                with_ui(|u| relist(&w, u));
+            }
+        }
+    });
     let ui = ctl.ui.clone();
     let reset = move || {
         if let Some(w) = ui.upgrade() {

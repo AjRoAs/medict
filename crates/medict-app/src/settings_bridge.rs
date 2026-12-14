@@ -365,6 +365,14 @@ pub struct ModelRowData {
     pub size_mb: i32,
     pub streaming: bool,
     pub languages: String,
+    /// Every language code, for the language filter (`languages` is cut short).
+    pub language_codes: Vec<String>,
+    /// Architecture ("" when unknown).
+    pub family: String,
+    pub vocabulary: bool,
+    pub trainable: bool,
+    /// 0..1, higher is faster; 0 when not measured.
+    pub speed: f32,
     pub downloaded: bool,
     pub downloading: bool,
     pub selected: bool,
@@ -388,6 +396,11 @@ pub fn model_rows(
             size_mb: i32::try_from(m.size_mb).unwrap_or(i32::MAX),
             streaming: m.supports_streaming,
             languages: languages_text(&m.supported_languages),
+            language_codes: m.supported_languages.clone(),
+            family: m.family.clone(),
+            vocabulary: m.supports_vocabulary(),
+            trainable: m.supports_lora_training(),
+            speed: m.speed_score,
             downloaded: m.is_downloaded,
             downloading: m.is_downloading,
             selected: selected == Some(m.id.as_str()),
@@ -405,6 +418,92 @@ pub fn model_rows(
             },
         })
         .collect()
+}
+
+/// How the model list is ordered (the sort combo's index).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModelSort {
+    /// The catalog's editorial order.
+    #[default]
+    Recommended,
+    SmallestFirst,
+    LargestFirst,
+    FastestFirst,
+    MostLanguages,
+    Family,
+}
+
+impl ModelSort {
+    pub fn from_index(i: i32) -> Self {
+        match i {
+            1 => Self::SmallestFirst,
+            2 => Self::LargestFirst,
+            3 => Self::FastestFirst,
+            4 => Self::MostLanguages,
+            5 => Self::Family,
+            _ => Self::Recommended,
+        }
+    }
+}
+
+/// The model list's sort and filters; every filter set must match.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ModelQuery {
+    pub sort: ModelSort,
+    /// A language code the model must hear ("" for any).
+    pub language: String,
+    /// The architecture the model must have ("" for any).
+    pub family: String,
+    pub downloaded: bool,
+    pub streaming: bool,
+    pub vocabulary: bool,
+    pub trainable: bool,
+}
+
+/// The rows `query` keeps, in its order (stable: ties keep catalog order).
+pub fn query_models(rows: &[ModelRowData], query: &ModelQuery) -> Vec<ModelRowData> {
+    let mut out: Vec<ModelRowData> = rows
+        .iter()
+        .filter(|r| {
+            (query.language.is_empty() || r.language_codes.contains(&query.language))
+                && (query.family.is_empty() || r.family == query.family)
+                && (!query.downloaded || r.downloaded || r.downloading)
+                && (!query.streaming || r.streaming)
+                && (!query.vocabulary || r.vocabulary)
+                && (!query.trainable || r.trainable)
+        })
+        .cloned()
+        .collect();
+    match query.sort {
+        ModelSort::Recommended => {}
+        ModelSort::SmallestFirst => out.sort_by_key(|r| r.size_mb),
+        ModelSort::LargestFirst => out.sort_by_key(|r| std::cmp::Reverse(r.size_mb)),
+        // Unmeasured models (speed 0) go last.
+        ModelSort::FastestFirst => out.sort_by(|a, b| b.speed.total_cmp(&a.speed)),
+        ModelSort::MostLanguages => {
+            out.sort_by_key(|r| std::cmp::Reverse(r.language_codes.len()));
+        }
+        ModelSort::Family => out.sort_by(|a, b| a.family.cmp(&b.family)),
+    }
+    out
+}
+
+/// The distinct languages and families of `rows`, sorted, for the filters.
+pub fn model_filter_options(rows: &[ModelRowData]) -> (Vec<String>, Vec<String>) {
+    let mut languages: Vec<String> = rows
+        .iter()
+        .flat_map(|r| r.language_codes.iter().cloned())
+        .collect();
+    languages.sort();
+    languages.dedup();
+    let mut families: Vec<String> = rows
+        .iter()
+        .filter(|r| !r.family.is_empty())
+        .map(|r| r.family.clone())
+        .collect();
+    families.sort();
+    families.dedup();
+    (languages, families)
 }
 
 /// "es, en, fr" (first six, then "+N").
@@ -798,6 +897,7 @@ mod tests {
             is_custom: false,
             supports_streaming: true,
             supports_language_detection: false,
+            family: "whisper".into(),
         };
         let mut progress = HashMap::new();
         // Without a live event the partial size gives the fraction.
@@ -817,5 +917,62 @@ mod tests {
         assert_eq!(download_fraction(9, 4), 1.0);
         let many: Vec<String> = (0..9).map(|i| i.to_string()).collect();
         assert_eq!(languages_text(&many), "0, 1, 2, 3, 4, 5 +3");
+    }
+    #[test]
+    fn model_query_filters_together_and_sorts() {
+        let row = |id: &str, size_mb: i32, speed: f32, langs: &[&str], family: &str| ModelRowData {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            size_mb,
+            streaming: family == "parakeet",
+            languages: String::new(),
+            language_codes: langs.iter().map(|l| l.to_string()).collect(),
+            family: family.into(),
+            vocabulary: family != "moonshine",
+            trainable: family == "whisper",
+            speed,
+            downloaded: id == "b",
+            downloading: false,
+            selected: false,
+            loaded: false,
+            progress: 0.0,
+        };
+        let rows = vec![
+            row("a", 300, 0.0, &["en"], "whisper"),
+            row("b", 100, 0.9, &["en", "es"], "parakeet"),
+            row("c", 200, 0.5, &["es", "de", "en"], "moonshine"),
+        ];
+        let ids = |q: &ModelQuery| -> Vec<String> {
+            query_models(&rows, q).into_iter().map(|r| r.id).collect()
+        };
+        let mut q = ModelQuery::default();
+        assert_eq!(ids(&q), ["a", "b", "c"]);
+        q.sort = ModelSort::from_index(1);
+        assert_eq!(ids(&q), ["b", "c", "a"]);
+        q.sort = ModelSort::LargestFirst;
+        assert_eq!(ids(&q), ["a", "c", "b"]);
+        q.sort = ModelSort::FastestFirst;
+        assert_eq!(ids(&q), ["b", "c", "a"]);
+        q.sort = ModelSort::MostLanguages;
+        assert_eq!(ids(&q), ["c", "b", "a"]);
+        q.sort = ModelSort::Family;
+        assert_eq!(ids(&q), ["c", "b", "a"]);
+        q.language = "es".into();
+        q.vocabulary = true;
+        assert_eq!(ids(&q), ["b"]);
+        q.downloaded = true;
+        q.streaming = true;
+        assert_eq!(ids(&q), ["b"]);
+        q.trainable = true;
+        assert!(ids(&q).is_empty());
+        let q = ModelQuery {
+            family: "whisper".into(),
+            ..Default::default()
+        };
+        assert_eq!(ids(&q), ["a"]);
+        let (languages, families) = model_filter_options(&rows);
+        assert_eq!(languages, ["de", "en", "es"]);
+        assert_eq!(families, ["moonshine", "parakeet", "whisper"]);
     }
 }
