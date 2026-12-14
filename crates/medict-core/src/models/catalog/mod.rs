@@ -22,7 +22,7 @@ use once_cell::sync::Lazy;
 use serde::Deserialize;
 
 use crate::models::model::{default_quant_file, ModelDescriptor, ModelSource, QuantFile};
-use crate::models::model_capabilities::{CapabilityProbe, Compatibility};
+use crate::models::model_capabilities::{CapabilityProbe, Compatibility, KNOWN_ARCHES};
 
 /// Catalog schema this loader understands. The package bumps it on any
 /// breaking change; additive fields are ignored.
@@ -42,7 +42,7 @@ const MEDICT_RANKING: &[(&str, u32, bool)] = &[
     ("parakeet-unified-en-0.6b", 1, true),
     ("nemotron-3.5-asr-streaming-0.6b", 2, true),
     ("canary-180m-flash", 3, true),
-    ("cohere-transcribe-03-2026", 4, true),
+    ("cohere-transcribe-2.0", 4, true),
     ("whisper-medium", 5, true),
     ("Voxtral-Mini-4B-Realtime-2602", 6, false),
     ("parakeet-tdt-0.6b-v3", 7, false),
@@ -137,10 +137,12 @@ impl CatalogModel {
     }
 
     /// Medict uses a flat models directory for mirror downloads, so only
-    /// transcription models with root-level default files can be offered.
-    /// Must match `offered_models` in `scripts/mirror_models.py`.
+    /// transcription models with root-level default files can be offered,
+    /// and only those whose family the engine loads. The flat-file rule must
+    /// match `offered_models` in `scripts/mirror_models.py`.
     fn is_offered(&self) -> bool {
         self.role == "asr"
+            && KNOWN_ARCHES.contains(&self.family.as_str())
             && self
                 .default_file()
                 .is_some_and(|file| !file.filename.contains('/'))
@@ -436,7 +438,6 @@ pub fn rank_of(model_id: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::model_capabilities::KNOWN_ARCHES;
 
     #[test]
     fn catalog_parses_and_offers_models() {
@@ -468,9 +469,10 @@ mod tests {
 
     #[test]
     fn all_flat_asr_models_are_offered_at_the_package_default() {
-        for m in transcription_models()
-            .filter(|m| m.default_file().is_some_and(|f| !f.filename.contains('/')))
-        {
+        for m in transcription_models().filter(|m| {
+            KNOWN_ARCHES.contains(&m.family.as_str())
+                && m.default_file().is_some_and(|f| !f.filename.contains('/'))
+        }) {
             let id = format!("{}/{}", m.repository, m.default_file().unwrap().filename);
             let desc = CATALOG
                 .iter()

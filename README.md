@@ -65,7 +65,7 @@ More in [BUILD.md](BUILD.md#known-limitations).
 
 1. Check existing [issues](https://github.com/AjRoAs/medict/issues).
 2. Fork, branch, and read [CONTRIBUTING.md](CONTRIBUTING.md) (setup, style).
-3. Run `cargo fmt --all --check`, `cargo clippy --workspace --no-default-features --all-targets -- -D warnings` and `cargo test --workspace --no-default-features`.
+3. Run `cargo fmt --check` (not `--all`, which also reformats the transcribe-rs submodule), `cargo clippy --workspace --no-default-features --all-targets -- -D warnings` and `cargo test --workspace --no-default-features`.
 4. Open a pull request using the template.
 
 Translations: UI strings use Slint `@tr` and gettext `.po` files in `crates/medict-app/i18n/<lang>/LC_MESSAGES/medict.po`.

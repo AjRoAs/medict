@@ -21,10 +21,13 @@ use std::path::Path;
 
 use super::gguf_meta::{self, GgufError, GgufMetadata};
 
-/// Architecture strings transcribe-cpp can load — the `.name` of each arch under
-/// its `src/arch/`, which is exactly the value stored in `general.architecture`.
-/// Keep this in sync with transcribe-cpp; an arch absent here still parses, it's
-/// just surfaced as [`Compatibility::MaybeIncompatible`] rather than promised.
+/// Architecture strings transcribe-rs can load: the arms of `load_arch` in
+/// `transcribe-rs/crates/transcribe-models/src/lib.rs`, matched against the
+/// GGUF's `general.architecture`. Keep this in sync with that match; an arch
+/// absent here still parses, it's just surfaced as
+/// [`Compatibility::MaybeIncompatible`] and not offered from the catalog.
+/// transcribe.cpp's `cohere_asr`, `granite_speech` and `granite_speech_nar`
+/// GGUFs are missing on purpose: transcribe-rs does not load them.
 pub const KNOWN_ARCHES: &[&str] = &[
     "whisper",
     "parakeet",
@@ -32,7 +35,6 @@ pub const KNOWN_ARCHES: &[&str] = &[
     "voxtral",
     "voxtral_realtime",
     "cohere",
-    "cohere_asr",
     "cohere_v2",
     "canary",
     "canary_qwen",
@@ -41,18 +43,17 @@ pub const KNOWN_ARCHES: &[&str] = &[
     "sensevoice",
     "gigaam",
     "granite",
-    "granite_speech",
     "granite_nar",
-    "granite_speech_nar",
     "funasr_nano",
     "granite5_ctc",
     "granite_speech5_ctc",
     "medasr",
+    "wav2vec2",
     "moss",
     "sortformer",
 ];
 
-// GGUF metadata keys transcribe-cpp writes for ASR models.
+// GGUF metadata keys the converters write for ASR models.
 const KEY_ARCH: &str = "general.architecture";
 const KEY_NAME: &str = "general.name";
 const KEY_VARIANT: &str = "stt.variant";

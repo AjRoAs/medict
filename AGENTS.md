@@ -19,7 +19,7 @@ cargo run -p medict-app --no-default-features
 cargo run -p medict-app --no-default-features -- --start-hidden
 cargo test --workspace --no-default-features
 cargo clippy --workspace --no-default-features --all-targets -- -D warnings
-cargo fmt --all --check
+cargo fmt --check   # not --all: that also reformats the transcribe-rs submodule
 ```
 
 Run fmt, clippy and tests before committing. There is no CI for them: run them locally.
