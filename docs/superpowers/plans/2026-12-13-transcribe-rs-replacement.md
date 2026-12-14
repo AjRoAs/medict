@@ -25,6 +25,34 @@ is one commit; fmt, clippy and tests pass at every commit.
 4. **VAD.** Silero frame probabilities rs vs cpp on the same audio, and per-frame latency. It runs in the app process on
    the audio path: Burn must not spin up a full rayon pool there (cpp used 1 thread).
 
+### Phase 0 results (2026-12-13)
+
+Tool: `spikes/asr-engine-burn-candle/bench` `parity` bin (both engines in one process, CPU), Spanish TTS clips.
+
+1. **Coverage: 3 architectures fail to load in rs.** Real `general.architecture` read from the GGUF headers:
+   `cohere_asr` (cohere-transcribe-03-2026, -arabic-07-2026), `granite_speech` (granite-speech-4.1-2b, -2b-plus,
+   granite-4.0-1b-speech), `granite_speech_nar` (granite-speech-4.1-2b-nar). rs only matches `cohere`, `granite`,
+   `granite_nar` -> `UnknownArch` for 6 catalog models. `granite_speech5_ctc` is aliased already. Fix upstream: add the
+   aliases (and check the tensor layout really matches) before Phase 1 ships.
+2. **Streaming:** catalog streaming ASR models are cache-aware Parakeet (nemotron-3.5-asr-streaming,
+   nemotron-speech-streaming-en, multitalker-parakeet-streaming), voxtral_realtime and moonshine_streaming (3): all have
+   an rs `native_stream()` (Parakeet only when `att_context_style` is chunked-limited, which is what cache-aware means;
+   unverified on a real model, none on disk). **Lost:** `parakeet-unified-en-0.6b` and `nemotron-labs-unified-asr-0.6b`
+   use cpp's *buffered* stream mode, which rs lacks: they fall back to Medict's chunked path (no live text).
+3. **Word timings: parity.** parakeet-ultra Q8_0, 5 clips (171 words on 85 s): same words everywhere, mean |dt|
+   0.23 ms, max 80 ms (one frame, on two word edges). canary-180m-flash has no word timestamps in cpp (it rejects
+   `TimestampKind::Word`), while rs `Session::supports(Timestamps)` defaults to true: the adapter must take
+   `max_timestamp_kind` per family, not from the trait default, or Medict requests words a model cannot give.
+4. **VAD: parity, faster, no thread pool.** Silero v6.2 frame by frame (as Medict feeds it), 3349 frames: max |dp|
+   3.1e-6, 0 decision flips at 0.5; rs 101-116 us/frame vs cpp 182-204 us/frame. Process thread count unchanged (4 ->
+   4) after rs VAD init and scoring.
+
+5. **Word confidence: a feature regresses.** `WordTiming.p` feeds `store/review.rs::doubtful`, which flags corrections
+   over low-confidence words. rs returns no token probabilities, so `p` is always `None` and nothing is flagged as
+   doubtful any more. Fix upstream (per-token probabilities in rs `Transcript`) or accept the loss.
+
+Not covered: real-model check of cache-aware Parakeet streaming (needs a ~700 MB download).
+
 ## Phase 1: port (one commit each)
 
 1. **VAD.** `audio/toolkit/vad/silero.rs` on `transcribe_models::silero_vad::SileroVad::{load, score_frames, reset}`
