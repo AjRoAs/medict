@@ -58,7 +58,7 @@ cargo packager -p medict-app --release --formats nsis --out-dir target/release
 
 These were taken with the transcribe.cpp engine (branch `old-cpp`) and have not been repeated with transcribe-rs, whose CPU model loads are slower and heavier (see `spikes/asr-engine-burn-candle`).
 
-Machine: Windows 11, AMD Ryzen 9 7940HS, Radeon RX 7600 XT + 780M. Method: `scripts/measure.ps1` starts the exe, measures time to ready, waits 10 s idle, then sums `WorkingSet64` / `PrivateMemorySize64` over the whole process tree (including `msedgewebview2` children and the transcribe worker). 3 runs each, median shown. Medict is the NSIS-installed release build (CPU only, `--no-default-features`), installed at `C:\mt\inst\medict`. Handy is the installed v0.10.3 (Vulkan).
+Machine: Windows 11, AMD Ryzen 9 7940HS, Radeon RX 7600 XT + 780M. Method: `scripts/measure.ps1` starts the exe, measures time to ready, waits 10 s idle, then sums `WorkingSet64` / `PrivateMemorySize64` over the whole process tree (including `msedgewebview2` children and the transcribe worker). 3 runs each, median shown. Medict is the NSIS-installed release build (CPU only, `--no-default-features`), installed at `$I` (the install dir). Handy is the installed v0.10.3 (Vulkan).
 
 **The "ready" points are not the same event.** Medict's startup is the time to the tray (log line `Tray created`); its model loads asynchronously afterwards. Handy's is either its first top-level window ("window") or its last init log line `Shortcuts initialized successfully` ("log"). The closest like-for-like pairing is medict tray vs Handy first window: **145 vs 207 ms**. The 512 ms figure measures a later Handy init step and should not be compared with medict's 145 ms.
 
@@ -75,9 +75,9 @@ Commands (PowerShell, `$M = "$env:APPDATA\ajroas\medict\data\logs\medict_rCURREN
 
 | Row | Command |
 |---|---|
-| medict, loaded | `.\scripts\measure.ps1 -Exe C:\mt\inst\medict\medict.exe -ReadyLog $M -ReadyPattern 'Tray created' -Warmup $W` |
+| medict, loaded | `.\scripts\measure.ps1 -Exe $I\medict.exe -ReadyLog $M -ReadyPattern 'Tray created' -Warmup $W` |
 | Handy, loaded | `.\scripts\measure.ps1 -Exe $env:LOCALAPPDATA\Handy\handy.exe -Warmup $W` (window ready) |
-| medict, cold | `.\scripts\measure.ps1 -Exe C:\mt\inst\medict\medict.exe -ReadyLog $M -ReadyPattern 'Tray created'` |
+| medict, cold | `.\scripts\measure.ps1 -Exe $I\medict.exe -ReadyLog $M -ReadyPattern 'Tray created'` |
 | Handy, cold (window) | `.\scripts\measure.ps1 -Exe $env:LOCALAPPDATA\Handy\handy.exe` |
 | Handy, cold (log) | `.\scripts\measure.ps1 -Exe $env:LOCALAPPDATA\Handy\handy.exe -ReadyLog $H -ReadyPattern 'Shortcuts initialized successfully'` |
 

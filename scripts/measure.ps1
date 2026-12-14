@@ -24,7 +24,7 @@
   (working set) and idle_private_mb.
 
 .EXAMPLE
-  .\measure.ps1 -Exe C:\mt\release\medict.exe -ReadyLog $env:APPDATA\ajroas\medict\data\logs\medict_rCURRENT.log -ReadyPattern 'Tray created'
+  .\measure.ps1 -Exe ..\target\release\medict.exe -ReadyLog $env:APPDATA\ajroas\medict\data\logs\medict_rCURRENT.log -ReadyPattern 'Tray created'
 .EXAMPLE
   .\measure.ps1 -Exe $env:LOCALAPPDATA\Handy\handy.exe
 #>

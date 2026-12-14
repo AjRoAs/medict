@@ -106,7 +106,7 @@ picture.
 - `tools/fetch_mls.py`: MLS Spanish subset to 16 kHz WAV plus references (needs ffmpeg).
 - `tools/score.py`: WER, engine-vs-engine diff, RTF and peak RAM table.
 - `results/`: raw JSON lines (`r1`, `r2` idle CPU; `gpu-relaunch`; `loaded` first session).
-- `tools/run_cpu_round.sh`: one round of every CPU config (paths are the spike machine's `C:/mt/...`; adjust).
+- `tools/run_cpu_round.sh`: one round of every CPU config; data and results in `work/`, binaries in `bench/target*/` (all inside the spike, gitignored).
 
 Models (not in the repo, about 10 GB): the GGUFs above, `altunenes/parakeet-rs/parakeet-tdt-0.6b-v3/*` (ONNX), and
 `nvidia/parakeet-tdt-0.6b-v3` `model.safetensors` + JSON configs.
