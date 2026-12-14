@@ -23,6 +23,13 @@ use transcribe_cpp::{
 /// native output (e.g. a `GGML_ASSERT` message right before an abort).
 pub(super) const LOG_LINE_PREFIX: &str = "\u{1}";
 
+/// The model a worker holds: transcribe.cpp, or the transcribe-rs trial.
+enum Loaded {
+    Cpp(Session),
+    #[cfg(feature = "rust-engine")]
+    Rust(super::rs_engine::Engine),
+}
+
 /// A request as handed from the stdin reader to the main loop.
 struct Incoming {
     request: Request,
@@ -91,8 +98,14 @@ pub fn run() -> i32 {
         }
     };
 
+    #[cfg(feature = "rust-engine")]
+    let rust_backend = super::rs_engine::requested(cpu_only);
+    #[cfg(feature = "rust-engine")]
+    if let Some(backend) = rust_backend {
+        warn!("Trial engine: transcribe-rs on {:?}", backend);
+    }
     let mut output = protocol_out;
-    let mut session: Option<(Session, LoadedInfo)> = None;
+    let mut session: Option<(Loaded, LoadedInfo)> = None;
 
     while let Ok(Incoming { request, pcm }) = requests.recv() {
         let finished_run = matches!(request, Request::Run { .. });
@@ -116,7 +129,15 @@ pub fn run() -> i32 {
             } => {
                 // Free any previous model first to avoid holding two at once.
                 session = None;
-                match load(&path, backend, device) {
+                #[cfg(feature = "rust-engine")]
+                let result = match rust_backend {
+                    Some(rs) => super::rs_engine::load(&path, rs)
+                        .map(|(engine, info)| (Loaded::Rust(engine), info)),
+                    None => load(&path, backend, device),
+                };
+                #[cfg(not(feature = "rust-engine"))]
+                let result = load(&path, backend, device);
+                match result {
                     Ok(loaded) => {
                         let info = loaded.1.clone();
                         session = Some(loaded);
@@ -130,16 +151,27 @@ pub fn run() -> i32 {
                     if inject_fault("run", info.on_gpu) {
                         injected_backend_error()
                     } else {
-                        match session.run(&pcm, &options) {
-                            Ok(transcript) => Response::Transcript(transcript),
-                            Err(e) => run_error(e),
+                        match session {
+                            Loaded::Cpp(session) => match session.run(&pcm, &options) {
+                                Ok(transcript) => Response::Transcript(transcript),
+                                Err(e) => run_error(e),
+                            },
+                            #[cfg(feature = "rust-engine")]
+                            Loaded::Rust(engine) => match engine.run(&pcm, &options) {
+                                Ok(transcript) => Response::Transcript(transcript),
+                                Err(e) => Response::Error(e),
+                            },
                         }
                     }
                 }
                 None => not_loaded(),
             },
             Request::StreamBegin { run, stream } => match session.as_mut() {
-                Some((session, info)) => match session.stream(&run, &stream) {
+                #[cfg(feature = "rust-engine")]
+                Some((Loaded::Rust(_), _)) => {
+                    Response::Error("the transcribe-rs trial engine does not stream".to_string())
+                }
+                Some((Loaded::Cpp(session), info)) => match session.stream(&run, &stream) {
                     Ok(stream) => {
                         if write_message(&mut output, &Response::Ok, None).is_err() {
                             return 1;
@@ -312,7 +344,7 @@ fn load(
     path: &Path,
     backend: Backend,
     selector: DeviceSelector,
-) -> Result<(Session, LoadedInfo), String> {
+) -> Result<(Loaded, LoadedInfo), String> {
     let device = match selector {
         DeviceSelector::Auto => None,
         DeviceSelector::Key(key) => {
@@ -380,7 +412,7 @@ fn load(
         supports_long_form: model.supports(Feature::LongForm),
         supports_vocabulary: model.supports(Feature::Vocabulary),
     };
-    Ok((session, info))
+    Ok((Loaded::Cpp(session), info))
 }
 
 /// Debug-build fault injection for exercising crash/hang recovery:
