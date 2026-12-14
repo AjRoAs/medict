@@ -100,6 +100,8 @@ export component NotepadWindow inherits Window {
     callback spelling-ignore(int);
     /// The editor's width changed: lines rewrap and squiggles must move.
     callback layout-changed();
+    /// The caret moved: the word it left may now be checked.
+    callback caret-moved();
     callback play();
     callback stop();
     /// Moves the playback back (`true`) or forward by the seek step.
@@ -331,7 +333,10 @@ export component NotepadWindow inherits Window {
                     cursor-position-changed(pos) => {
                         if root.probing {
                             root.probed = { x: pos.x, y: pos.y };
-                        } else if pos.y + self.y + flick.content-y < 0 {
+                            return;
+                        }
+                        root.caret-moved();
+                        if pos.y + self.y + flick.content-y < 0 {
                             flick.content-y = -(pos.y + self.y);
                         } else if pos.y + self.y + flick.content-y + 28px > flick.height {
                             flick.content-y = min(0px, flick.height - pos.y - self.y - 28px);

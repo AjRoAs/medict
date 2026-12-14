@@ -583,6 +583,9 @@ fn connect(w: &NotepadWindow) {
     w.on_layout_changed(|| {
         with(Notepad::refresh_spelling);
     });
+    w.on_caret_moved(|| {
+        with(Notepad::refresh_spelling);
+    });
     w.on_doubtful_clicked(|i| {
         with(|n| n.play_doubtful(i));
     });
@@ -1121,6 +1124,10 @@ impl Notepad {
 
     /// Puts `with` in place of underlined word `index` (one undo step).
     fn replace_misspelled(&mut self, index: i32, with: &str) {
+        // Typed text the window hasn't reported yet is taken as an edit first.
+        if self.window.get_text().as_str() != self.doc.text {
+            self.edited();
+        }
         let Some((range, _)) = self.misspelled_at(index) else {
             return;
         };
