@@ -1,4 +1,4 @@
-//! Wire protocol between Medict and its transcribe.cpp worker process.
+//! Wire protocol between Medict and its transcription worker process.
 //!
 //! Strict request/response: every [`Request`] gets exactly one [`Response`].
 //! Each message is one frame: `[u32 json_len][json][u32 pcm_len][pcm bytes]`
@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use transcribe_cpp::{
+use transcribe_cpp_types::{
     Backend, Capabilities, DeviceType, RunOptions, StreamOptions, StreamText, StreamUpdate,
     Transcript,
 };
@@ -90,8 +90,7 @@ pub enum Response {
     BackendError(String),
 }
 
-/// Serializable mirror of `transcribe_cpp::Device` (which holds a
-/// process-local handle and so has no serde impl).
+/// A compute device the worker can run a model on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceInfo {
     pub name: String,
@@ -107,20 +106,6 @@ pub struct DeviceInfo {
 }
 
 impl DeviceInfo {
-    pub fn from_device(device: &transcribe_cpp::Device) -> Self {
-        Self {
-            name: device.name.clone(),
-            description: device.description.clone(),
-            kind: device.kind.clone(),
-            device_type: device.device_type,
-            device_id: device.device_id.clone(),
-            device_uuid: device.device_uuid.clone(),
-            memory_total: device.memory_total,
-            index: device.index,
-            key: device_key(&device.kind, device.device_id.as_deref(), &device.name),
-        }
-    }
-
     pub fn label(&self) -> &str {
         if self.description.is_empty() {
             &self.name

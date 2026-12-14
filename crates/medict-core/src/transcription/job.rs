@@ -4,7 +4,7 @@
 use anyhow::Result;
 use log::{debug, info, warn};
 use std::time::Instant;
-use transcribe_cpp::Transcript;
+use transcribe_cpp_types::Transcript;
 
 use super::{
     agreed_language, engine_error, real_time_factor, BatchContext, Transcription,

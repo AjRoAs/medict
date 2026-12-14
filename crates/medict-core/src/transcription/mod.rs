@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
-use transcribe_cpp::{Backend, RunOptions, Task, TimestampKind, Transcript, Word};
+use transcribe_cpp_types::{Backend, RunOptions, Task, TimestampKind, Transcript, Word};
 
 mod chunked;
 mod job;
@@ -1248,7 +1248,7 @@ impl StreamPerf {
         self.stream_compute_elapsed += elapsed;
     }
 
-    fn record_update(&mut self, update: &transcribe_cpp::StreamUpdate) {
+    fn record_update(&mut self, update: &transcribe_cpp_types::StreamUpdate) {
         self.latest_revision = update.revision;
         self.latest_input_received_ms = update.input_received_ms;
         self.latest_audio_committed_ms = update.audio_committed_ms;
@@ -1944,7 +1944,7 @@ mod tests {
             n_tokens: 1,
             ..Word::default()
         };
-        let token = |p| transcribe_cpp::Token {
+        let token = |p| transcribe_cpp_types::Token {
             p,
             ..Default::default()
         };

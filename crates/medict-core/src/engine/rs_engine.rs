@@ -8,7 +8,7 @@ use crate::models::model_capabilities::{CapabilityProber, GgufHeaderProber};
 use log::warn;
 use std::path::Path;
 use transcribe_core::stream::{StreamConfig, Streamer};
-use transcribe_cpp::{
+use transcribe_cpp_types::{
     Backend, Capabilities, DeviceType, RunOptions, Segment, StreamText, StreamUpdate, Task,
     TimestampKind, Timings, Transcript, Word,
 };

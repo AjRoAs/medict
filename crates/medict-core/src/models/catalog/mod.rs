@@ -55,9 +55,6 @@ const MEDICT_RANKING: &[(&str, u32, bool)] = &[
 #[serde(rename_all = "camelCase")]
 struct CatalogRoot {
     schema: u32,
-    /// The transcribe.cpp release the catalog was built from.
-    #[cfg_attr(not(test), allow(dead_code))]
-    transcribe_cpp: String,
     models: Vec<CatalogModel>,
     /// Catalog id of the spoken-language detector for transcription models
     /// without their own language detection.
@@ -92,9 +89,6 @@ struct CatalogModel {
     quant: String,
     /// `asr`, `langid`, `vad` or `diarize`; only `asr` models transcribe.
     role: String,
-    /// Oldest transcribe.cpp release that can load these files.
-    #[cfg_attr(not(test), allow(dead_code))]
-    min_engine: Option<String>,
     /// Every published file, keyed by quant.
     files: HashMap<String, CatalogFile>,
 }
@@ -527,41 +521,6 @@ mod tests {
                 assert_eq!(m.sha256.len(), 64, "{}: mirror entry lacks a sha256", d.id);
                 assert!(m.size_bytes > 0, "{}: mirror entry lacks a size", d.id);
                 assert!(m.url.starts_with("https://"), "{}: bad url {}", d.id, m.url);
-            }
-        }
-    }
-
-    #[test]
-    fn catalog_matches_the_engine_medict_ships() {
-        // Every model must be loadable by the transcribe-cpp crate we link.
-        let cargo = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
-        let engine = cargo
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("transcribe-cpp = { version = \"")
-                    .and_then(|rest| rest.split('"').next())
-            })
-            .expect("Cargo.toml pins a transcribe-cpp version");
-        let parse = |v: &str| -> Vec<u32> {
-            v.trim_start_matches('v')
-                .split(['.', '-', '+'])
-                .take(3)
-                .map(|p| p.parse().unwrap_or(0))
-                .collect()
-        };
-        assert!(
-            parse(&ROOT.transcribe_cpp) <= parse(engine),
-            "catalog built for transcribe.cpp {} but Medict links {}",
-            ROOT.transcribe_cpp,
-            engine
-        );
-        for m in transcription_models() {
-            if let Some(min) = &m.min_engine {
-                assert!(
-                    parse(min) <= parse(engine),
-                    "{} needs transcribe.cpp {min}, Medict links {engine}",
-                    m.id
-                );
             }
         }
     }

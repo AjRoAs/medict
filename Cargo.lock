@@ -1307,15 +1307,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cmake"
-version = "0.1.57"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75443c44cd6b379beb8c5b45d85d0773baf31cce901fe7bb252f4eff3008ef7d"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "codespan-reporting"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4904,7 +4895,7 @@ dependencies = [
  "tokio",
  "toml 0.8.2",
  "transcribe-core",
- "transcribe-cpp",
+ "transcribe-cpp-types",
  "transcribe-models",
  "uuid",
  "windows 0.61.3",
@@ -8515,29 +8506,6 @@ dependencies = [
  "symphonia",
  "thiserror 2.0.18",
  "wgpu 25.0.2",
-]
-
-[[package]]
-name = "transcribe-cpp"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed958c9cb5e615db6d234747d45c02d20dafd7f61a67a89fde9c4cba4523ebba"
-dependencies = [
- "log",
- "serde",
- "thiserror 2.0.18",
- "transcribe-cpp-sys",
- "transcribe-cpp-types",
-]
-
-[[package]]
-name = "transcribe-cpp-sys"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f20aca77f01e07a7080ee850286b03518e65514b7478348287d2c7a7c69473e"
-dependencies = [
- "cmake",
- "serde_json",
 ]
 
 [[package]]

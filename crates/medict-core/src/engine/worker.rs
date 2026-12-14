@@ -13,7 +13,7 @@ use std::fs::File;
 use std::io::{self, BufReader, Write};
 use std::sync::mpsc;
 use std::thread;
-use transcribe_cpp::Backend;
+use transcribe_cpp_types::Backend;
 
 /// Prefix on worker log lines so the parent can tell them apart from raw
 /// native output (e.g. a `GGML_ASSERT` message right before an abort).

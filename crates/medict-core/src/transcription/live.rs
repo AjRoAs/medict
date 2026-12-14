@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use log::{debug, error, info};
-use transcribe_cpp::StreamOptions;
+use transcribe_cpp_types::StreamOptions;
 
 use super::chunked::ChunkedDecode;
 use super::policy::LiveDecode;
