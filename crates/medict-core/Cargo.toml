@@ -50,8 +50,8 @@ arboard = { version = "3.6.1", features = ["wayland-data-control"] }
 # Plain data types of the worker protocol (serde only, no native code).
 transcribe-cpp-types = { version = "0.6.0", features = ["serde"] }
 # The speech engine: transcribe-rs, the pure-Rust port of transcribe.cpp.
-transcribe-core = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "1c87043" }
-transcribe-models = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "1c87043" }
+transcribe-core = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "81d35c9" }
+transcribe-models = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "81d35c9" }
 
 
 # System output mute while recording (the Windows endpoint-volume COM API);

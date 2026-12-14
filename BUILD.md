@@ -47,6 +47,7 @@ cargo packager -p medict-app --release --formats nsis --out-dir target/release
 
 ## Known limitations
 
+- **GPU transcription is broken for now** (transcribe-rs engine): the worker that may use the GPU crashes (access violation) or lists no GPU, so the supervisor falls back to CPU. 14 of the 19 ignored real-worker tests in `engine::supervisor` fail (GPU, device listing, cancel, and stream tests; parakeet-ultra has no native stream, so streaming falls back to chunked). CPU batch transcription works.
 - Wayland has no overlay window: notices become desktop notifications.
 - macOS is untested.
 - Button maps and LEDs for dictaphones are unverified until hardware validation (only a SpeechMike III has been connected, no buttons pressed).
