@@ -1,7 +1,9 @@
 # Spike (plan B, archived): Parakeet TDT v3 on Burn and Candle vs transcribe-cpp
 
-Date: 2026-12-10. Status: **archived as plan B.** We are not migrating the engine. Instead we build against a prebuilt
-transcribe.cpp (`docs/superpowers/plans/2026-12-10-transcribe-prebuilt.md`).
+Date: 2026-12-10. Status: **superseded (2026-12-13).** This spike measured third-party Burn/Candle ports and concluded
+"no migration". Medict has since moved to transcribe-rs, a full pure-Rust port of transcribe.cpp: see
+`docs/superpowers/plans/2026-12-13-transcribe-rs-replacement.md` and the `bench-rs` / `parity` bins below. The
+transcribe.cpp version lives on branch `old-cpp`.
 
 Standalone crate with its own `[workspace]`: it is not part of the Medict workspace, CI or release.
 
@@ -97,7 +99,8 @@ picture.
 
 ## Layout and reproduce
 
-- `bench/`: `bench-ggml` (transcribe-cpp, CPU), `bench-burn` (parakeet-rs; features `burn`, `x86-v4`, `wgpu`,
+- `bench/`: `bench-ggml` (transcribe-cpp, CPU), `bench-rs` (transcribe-rs on the same GGUFs, `cpu|gpu`), `parity`
+  (word timestamps and Silero VAD, both engines in one process), `bench-burn` (parakeet-rs; features `burn`, `x86-v4`, `wgpu`,
   `vulkan`), `bench-candle` (fluid-speech-rs; `CANDLE_DEFAULT_SPLIT=1` keeps its 40 s splitting). Each prints JSON
   lines.
 - `tools/fetch_mls.py`: MLS Spanish subset to 16 kHz WAV plus references (needs ffmpeg).

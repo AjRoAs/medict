@@ -1,4 +1,4 @@
-//! Parent side: [`EngineSupervisor`], the single owner of the transcribe.cpp
+//! Parent side: [`EngineSupervisor`], the single owner of the transcription
 //! worker process.
 //!
 //! One owner thread works through a command queue and holds the only worker
@@ -140,7 +140,7 @@ impl LoadSpec {
 pub enum EngineError {
     /// [`EngineSupervisor::cancel`] stopped the work.
     Cancelled,
-    /// No model, a transcribe.cpp error, or a worker failure that could not
+    /// No model, an engine error, or a worker failure that could not
     /// be recovered.
     Failed(String),
 }
@@ -282,7 +282,7 @@ impl Shared {
             let identity = |d: &DeviceInfo| (d.key.clone(), d.index);
             if !old.iter().map(identity).eq(new.iter().map(identity)) {
                 info!(
-                    "transcribe-cpp compute devices changed: [{}]",
+                    "transcribe compute devices changed: [{}]",
                     new.iter()
                         .map(|d| format!("{} ({})", d.name, d.kind))
                         .collect::<Vec<_>>()
@@ -326,7 +326,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Owns the one transcribe.cpp worker slot. Cheap to clone.
+/// Owns the one transcription worker slot. Cheap to clone.
 #[derive(Clone)]
 pub struct EngineSupervisor {
     commands: mpsc::Sender<Command>,
@@ -391,7 +391,7 @@ impl EngineSupervisor {
         Unloading(Some(exited))
     }
 
-    /// An explicit transcribe.cpp accelerator or GPU device change: forget
+    /// An explicit accelerator or GPU device change: forget
     /// the GPU failure, if any, so the next load may use (and list) the GPU
     /// again. A new failure sets the flag again.
     pub fn retry_gpu(&self, reason: &str) {
@@ -572,14 +572,14 @@ fn not_loaded() -> EngineError {
 enum Failure {
     /// The worker process could not be started.
     Spawn(io::Error),
-    /// transcribe.cpp returned an error; the worker is fine.
+    /// The engine returned an error; the worker is fine.
     Remote(String),
     /// The worker exited or crashed. Carries exit status and its last
     /// native output.
     Crashed(String),
     /// The worker did not answer within the deadline and was killed.
     Hung(Duration),
-    /// transcribe.cpp returned a backend error (e.g. a lost GPU device). The
+    /// The engine returned a backend error (e.g. a lost GPU device). The
     /// worker answered, but its backend may fail every later run.
     Backend(String),
     Cancelled,
@@ -1423,7 +1423,7 @@ fn record_launched_exe() {
 }
 
 /// The executable a worker runs: always this very binary, so the two agree
-/// on the protocol and on transcribe.cpp's backend libraries. Upgrading or
+/// on the protocol and the engine. Upgrading or
 /// moving Medict while it runs replaces or removes the file it started from,
 /// and a worker started from there would be the new version (macOS), or this
 /// binary loading the new version's backend libraries (Linux). Only a
