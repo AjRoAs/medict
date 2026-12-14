@@ -2,6 +2,8 @@
 # live at the root rather than in the member manifests.
 [workspace]
 members = ["crates/*"]
+# The engine submodule is its own workspace; medict-core uses it by path.
+exclude = ["transcribe-rs"]
 resolver = "2"
 
 [profile.dev]

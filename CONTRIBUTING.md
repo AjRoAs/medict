@@ -16,7 +16,7 @@ Medict is a local, offline dictation app for clinical-style workflows. We priori
 
 - [Rust](https://rustup.rs/) (latest stable)
 - A C/C++ toolchain (MSVC Build Tools on Windows)
-- Read access to `AjRoAs/transcribe-rs` (the speech engine, a private git dependency); no CMake or Vulkan SDK ([BUILD.md](BUILD.md))
+- Read access to `AjRoAs/transcribe-rs` (the speech engine, a private git submodule); no CMake or Vulkan SDK ([BUILD.md](BUILD.md))
 
 Platform details: [BUILD.md](BUILD.md).
 
@@ -26,7 +26,7 @@ Platform details: [BUILD.md](BUILD.md).
 2. **Clone your fork** and add upstream:
 
    ```bash
-   git clone git@github.com:YOUR_USERNAME/medict.git
+   git clone --recurse-submodules git@github.com:YOUR_USERNAME/medict.git
    cd medict
    git remote add upstream git@github.com:AjRoAs/medict.git
    ```

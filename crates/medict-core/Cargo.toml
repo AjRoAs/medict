@@ -49,9 +49,10 @@ handy-keys = "0.3.5"
 arboard = { version = "3.6.1", features = ["wayland-data-control"] }
 # Plain data types of the worker protocol (serde only, no native code).
 transcribe-cpp-types = { version = "0.6.0", features = ["serde"] }
-# The speech engine: transcribe-rs, the pure-Rust port of transcribe.cpp.
-transcribe-core = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "81d35c9" }
-transcribe-models = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "81d35c9" }
+# The speech engine: transcribe-rs, the pure-Rust port of transcribe.cpp, a git
+# submodule at the repository root (`git submodule update --init`).
+transcribe-core = { path = "../../transcribe-rs/crates/transcribe-core" }
+transcribe-models = { path = "../../transcribe-rs/crates/transcribe-models" }
 
 
 # System output mute while recording (the Windows endpoint-volume COM API);

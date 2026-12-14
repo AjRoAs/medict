@@ -26,7 +26,7 @@ Run fmt, clippy and tests before committing. There is no CI for them: run them l
 
 ## Environment notes
 
-- The speech engine is transcribe-rs (pure Rust, `AjRoAs/transcribe-rs`, a private git dependency pinned by rev): building needs read access to that repository. No CMake, no Vulkan SDK; MSVC on Windows (rusqlite, hidapi, ring still compile C). The transcribe.cpp version lives on branch `old-cpp`.
+- The speech engine is transcribe-rs (pure Rust, private repo `AjRoAs/transcribe-rs`), a git submodule at `transcribe-rs/` that medict-core uses by path. Clone with `--recurse-submodules` or run `git submodule update --init`; building needs read access to that repository. Engine changes are committed and pushed inside the submodule first, then the new submodule commit is committed in medict. No CMake, no Vulkan SDK; MSVC on Windows (rusqlite, hidapi, ring still compile C). The transcribe.cpp version lives on branch `old-cpp`.
 - The `gpu` feature is a no-op kept for compatibility: transcribe-rs always builds its wgpu backend.
 - Debug builds accept `MEDICT_DATA_DIR` to relocate settings/models/logs.
 - Details: [BUILD.md](BUILD.md).
