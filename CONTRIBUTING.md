@@ -16,7 +16,7 @@ Medict is a local, offline dictation app for clinical-style workflows. We priori
 
 - [Rust](https://rustup.rs/) (latest stable)
 - A C/C++ toolchain (MSVC Build Tools on Windows)
-- CMake, and the Vulkan SDK for the `gpu` feature, only when building transcribe.cpp from source; the prebuilt prefix needs neither ([BUILD.md](BUILD.md#prebuilt-transcribecpp))
+- Read access to `AjRoAs/transcribe-rs` (the speech engine, a private git dependency); no CMake or Vulkan SDK ([BUILD.md](BUILD.md))
 
 Platform details: [BUILD.md](BUILD.md).
 

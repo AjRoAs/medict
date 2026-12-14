@@ -16,6 +16,8 @@ wgpu = ["burn", "parakeet-rs/wgpu"]
 vulkan = ["wgpu", "parakeet-rs/vulkan"]
 ggml = ["dep:transcribe-cpp"]
 candle = ["dep:fluid-speech-rs"]
+# transcribe-rs (pure-Rust transcribe.cpp port) on the same GGUFs as ggml.
+rs = ["dep:transcribe-models"]
 
 [dependencies]
 hound = "3.5.1"
@@ -23,9 +25,10 @@ serde_json = "1"
 parakeet-rs = { version = "=0.5.0", default-features = false, optional = true }
 transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
 fluid-speech-rs = { version = "=0.1.6", default-features = false, optional = true }
+transcribe-models = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "1c87043", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 
 [[bin]]
 name = "bench-burn"
@@ -36,6 +39,16 @@ required-features = ["burn"]
 name = "bench-ggml"
 path = "src/bin/bench_ggml.rs"
 required-features = ["ggml"]
+
+[[bin]]
+name = "bench-rs"
+path = "src/bin/bench_rs.rs"
+required-features = ["rs"]
+
+[[bin]]
+name = "parity"
+path = "src/bin/parity.rs"
+required-features = ["ggml", "rs"]
 
 [[bin]]
 name = "bench-candle"

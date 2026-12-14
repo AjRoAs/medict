@@ -4,40 +4,20 @@ The native app (`crates/medict-app`, binary `medict`) is a Slint app with the so
 
 ## Requirements
 
-All platforms: Rust stable, and CMake unless you link a prebuilt transcribe.cpp (see [Prebuilt transcribe.cpp](#prebuilt-transcribecpp)). The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
+All platforms: Rust stable, and read access to [`AjRoAs/transcribe-rs`](https://github.com/AjRoAs/transcribe-rs), the speech engine (a pure-Rust port of transcribe.cpp on Burn: CPU, or GPU through wgpu). It is a private git dependency pinned by rev in `crates/medict-core/Cargo.toml`; Cargo fetches it with your git credentials. No CMake, no Vulkan SDK, no prebuilt prefix. The VAD model ships in the repo at `crates/medict-app/assets/models/silero-vad-v6.2-F32.gguf`; `build.rs` and the packager copy it.
 
-- **Windows:** MSVC (Visual Studio Build Tools, "Desktop development with C++"). NSIS for the installer (`makensis`; cargo-packager downloads it on first use).
+- **Windows:** MSVC (Visual Studio Build Tools, "Desktop development with C++"): rusqlite, hidapi and ring still compile C. NSIS for the installer (`makensis`; cargo-packager downloads it on first use).
 - **Linux (dependency list untested):** `pkg-config`, `libudev-dev` (hidapi), `libasound2-dev` (alsa), and the X11/GTK/xkbcommon libs winit and Slint need (`libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev`, plus `libwayland-dev` for Wayland). Install the udev rule so non-root users can open the dictation devices: copy `crates/medict-devices/udev/70-medict-dictation.rules` to `/etc/udev/rules.d/`, then `sudo udevadm control --reload && sudo udevadm trigger`.
 - **macOS:** Xcode Command Line Tools. Untested so far.
-- **Vulkan SDK:** only to build the default `gpu` feature from source. Not needed with the gpu prefix, or with `--no-default-features` (CPU only).
 
-## Prebuilt transcribe.cpp
+The `gpu` feature is a no-op kept so existing commands work: transcribe-rs always builds its wgpu backend, and the GPU is used at run time when an adapter exists. The previous transcribe.cpp engine (CMake, prebuilt prefixes, Vulkan SDK) lives on branch `old-cpp`.
 
-transcribe-cpp-sys builds transcribe.cpp + ggml from source with CMake (MSVC on Windows, the Vulkan SDK for `gpu`), which is most of a clean build. Instead, link a pinned prebuilt install prefix through `TRANSCRIBE_DIR`. CI does this for PR checks. Opt-in: with `TRANSCRIBE_DIR` unset nothing changes.
-
-```powershell
-python scripts/transcribe_prefix.py fetch --posture cpu   # or gpu; prints the TRANSCRIBE_DIR to set
-$env:TRANSCRIBE_DIR = '<printed path>'
-cargo build -p medict-app --no-default-features           # gpu prefix: --features gpu
-```
-
-- `transcribe-prefix.lock` pins the release (`transcribe-prefix-v<version>-<build>`) and a SHA-256 per target and posture (`cpu` = static, CPU backend; `gpu` = shared with dynamic backends incl. Vulkan on Windows/Linux, Metal on macOS arm64). Targets: `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu` (built on Ubuntu 22.04), `aarch64-apple-darwin`.
-- `fetch` verifies the hash, the abihash and that the lock matches the `transcribe-cpp-sys` version in `Cargo.lock`, then unpacks into the gitignored `.transcribe/`.
-- The posture must match the features: `crates/medict-core/build.rs` fails the build on a cpu prefix with `gpu`, or a gpu prefix without it.
-- Unset `TRANSCRIBE_DIR` to go back to the source build (the `source-build` CI job keeps it working on `main`).
-
-**Bumping transcribe-cpp** (one PR):
-
-1. Bump `transcribe-cpp` in `crates/medict-core/Cargo.toml` and push the branch. Its `check` job fails until step 3: `fetch` refuses a lock for another version, so stale headers never meet new bindings.
-2. Run the prefix workflow from that branch: `gh workflow run transcribe-prefix.yml --ref <branch> -f build=1`. Use the next build number to republish the same version.
-3. Download the `transcribe-prefix.lock` attached to the new release, commit it to the branch, and merge once CI is green.
-
-**Windows source builds:** the sys crate shortens its CMake path with a junction under `%LOCALAPPDATA%\tcs\`. Where `%LOCALAPPDATA%` is redirected (e.g. a sandboxed or packaged-app shell), MSBuild fails with `MSB3491` writing `VCTargetsPath.lastbuildstate`; point it elsewhere for the build command (`$env:LOCALAPPDATA = 'C:\mt\la'`), or use the prefix. Keep `CARGO_TARGET_DIR` short (e.g. `C:\mt`) either way.
+There is no CI: the runner cannot fetch the private engine. Run fmt, clippy and tests locally before pushing.
 
 ## Development
 
 ```bash
-cargo run -p medict-app --no-default-features        # CPU only, no Vulkan SDK
+cargo run -p medict-app --no-default-features
 cargo run -p medict-app --no-default-features -- --start-hidden
 cargo test -p medict-core -p medict-devices -p medict-app --no-default-features
 cargo clippy -p medict-app --no-default-features --all-targets -- -D warnings
@@ -49,23 +29,15 @@ Debug builds also accept the `MEDICT_DATA_DIR` override. Release builds always u
 
 ```bash
 cargo install cargo-packager --locked
-cargo build -p medict-app --release --no-default-features   # gpu: see below
+cargo build -p medict-app --release --no-default-features
 cargo packager -p medict-app --release --formats nsis --out-dir target/release
 ```
 
 (When using a custom `CARGO_TARGET_DIR`, point `--out-dir` at its `release` folder; cargo-packager finds `medict.exe` there.) Configuration lives in `crates/medict-app/Cargo.toml` under `[package.metadata.packager]`: product `Medict`, identifier `com.ajroas.medict`, icons from `assets/`, resources `resources/models/silero-vad-v6.2-F32.gguf` and `resources/*.wav` (same layout `build.rs` stages for dev runs; tray and window icons are embedded in the exe). Formats declared: `nsis`, `dmg`, `deb`, `appimage`; only NSIS (per-user install, no admin) has been built so far (~12 MB installer, `medict_0.1.0_x64-setup.exe`). The installer supports `/S /D=<dir>` for silent installs, and `uninstall.exe /S`.
 
-### Release GPU builds and transcribe libraries
+### Release builds
 
-- A **CPU-only** build (`--no-default-features`) links transcribe.cpp statically: `medict.exe` (~32 MB) is self-contained, no DLLs ship beside it. Verified by installing and running it.
-- A **`gpu` build** on Windows/Linux uses transcribe-cpp's dynamic backends: `transcribe.dll`, `ggml*.dll`, `ggml-cpu-<isa>.dll`, `ggml-vulkan.dll` (Linux: `libtranscribe.so`, `libggml*.so`). They must sit next to `medict.exe`. No Vulkan SDK is needed with the prebuilt prefix:
-  ```powershell
-  python scripts/transcribe_prefix.py fetch --posture gpu   # prints TRANSCRIBE_DIR; set it
-  cargo build -p medict-app --release --features gpu
-  bash scripts/ci/stage-transcribe-libs.sh "$env:TRANSCRIBE_DIR/bin" crates/medict-app/runtime
-  cargo packager -p medict-app --release --formats nsis --out-dir target/release   # with a custom CARGO_TARGET_DIR, keep it set: the packager reads the exe from it
-  ```
-  The packager ships `crates/medict-app/runtime/*` (gitignored) to the install root; leave it empty for a CPU build. On Linux stage from `<prefix>/lib` into the AppImage's `usr/lib` (or next to the exe); `build.rs` sets the `$ORIGIN:$ORIGIN/../lib` rpath. Runtime needs: the GPU driver's `vulkan-1.dll`, and the VC++ 2015-2022 runtime (`msvcp140`, `vcruntime140(_1)`), which CPU builds already need too and which the installer does not ship.
+`medict.exe` is self-contained: the engine is linked in, CPU and wgpu alike, and no engine DLLs ship beside it. Runtime needs: a GPU driver for GPU transcription (Vulkan on Linux/Windows, Metal on macOS, DX12 on Windows), and the VC++ 2015-2022 runtime, which the installer does not ship.
 
 ## Dictation devices
 
@@ -75,6 +47,7 @@ cargo packager -p medict-app --release --formats nsis --out-dir target/release
 
 ## Known limitations
 
+- **GPU transcription is broken for now** (transcribe-rs engine): the worker that may use the GPU crashes (access violation) or lists no GPU, so the supervisor falls back to CPU. 14 of the 19 ignored real-worker tests in `engine::supervisor` fail (GPU, device listing, cancel, and stream tests; parakeet-ultra has no native stream, so streaming falls back to chunked). CPU batch transcription works.
 - Wayland has no overlay window: notices become desktop notifications.
 - macOS is untested.
 - Button maps and LEDs for dictaphones are unverified until hardware validation (only a SpeechMike III has been connected, no buttons pressed).
@@ -82,6 +55,8 @@ cargo packager -p medict-app --release --formats nsis --out-dir target/release
 - Release builds hide the console, so CLI errors from a second launch print nowhere.
 
 ## Measurements (historical comparison against Handy v0.10.3, the Tauri app Medict replaced)
+
+These were taken with the transcribe.cpp engine (branch `old-cpp`) and have not been repeated with transcribe-rs, whose CPU model loads are slower and heavier (see `spikes/asr-engine-burn-candle`).
 
 Machine: Windows 11, AMD Ryzen 9 7940HS, Radeon RX 7600 XT + 780M. Method: `scripts/measure.ps1` starts the exe, measures time to ready, waits 10 s idle, then sums `WorkingSet64` / `PrivateMemorySize64` over the whole process tree (including `msedgewebview2` children and the transcribe worker). 3 runs each, median shown. Medict is the NSIS-installed release build (CPU only, `--no-default-features`), installed at `C:\mt\inst\medict`. Handy is the installed v0.10.3 (Vulkan).
 

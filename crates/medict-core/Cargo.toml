@@ -7,10 +7,9 @@ description = "Medict dictation core: audio, transcription, models, output (UI-a
 
 [features]
 default = ["gpu"]
-# GPU acceleration for transcribe-cpp. The backend features are selected per
-# target in the `[target.*.dependencies]` tables below; this feature only switches those optional entries on.
-# Without it transcribe-cpp is built with no backend features (CPU only).
-gpu = ["dep:transcribe-cpp"]
+# transcribe-rs always builds its wgpu (Vulkan/Metal/DX12) backend; kept so
+# `--no-default-features` and the app's feature forwarding keep working.
+gpu = []
 
 [dependencies]
 natural = "0.5.0"
@@ -48,23 +47,12 @@ handy-keys = "0.3.5"
 # Clipboard access (what tauri-plugin-clipboard-manager wraps). Default features
 # keep image support, so an image on the clipboard survives a paste.
 arboard = { version = "3.6.1", features = ["wayland-data-control"] }
-# CPU-only baseline (what `--no-default-features` builds).
-transcribe-cpp = { version = "0.6.0", default-features = false, features = ["serde"] }
+# Plain data types of the worker protocol (serde only, no native code).
+transcribe-cpp-types = { version = "0.6.0", features = ["serde"] }
+# The speech engine: transcribe-rs, the pure-Rust port of transcribe.cpp.
+transcribe-core = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "81d35c9" }
+transcribe-models = { git = "https://github.com/AjRoAs/transcribe-rs", rev = "81d35c9" }
 
-[build-dependencies]
-# Reads prefix.json for the transcribe.cpp posture guard (build.rs).
-serde_json = "1"
-
-# GPU entries: same crate, optional, adding the per-target backend features.
-# Cargo unifies them with the baseline entry when `gpu` is on.
-[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
-transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"], optional = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-transcribe-cpp = { version = "0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"], optional = true }
-
-[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"], optional = true }
 
 # System output mute while recording (the Windows endpoint-volume COM API);
 # IsWow64Process2 lookup for the emulated-x64-on-ARM64 GPU guard.
@@ -77,6 +65,7 @@ windows = { version = "0.61.3", features = [
   "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_Console",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",

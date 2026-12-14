@@ -1,9 +1,9 @@
-//! Process isolation for transcribe.cpp.
+//! Process isolation for the speech engine (transcribe-rs).
 //!
-//! All transcribe.cpp native code (backend init, device enumeration, model
-//! load, inference, streaming) runs in a child process: the Medict executable
-//! re-launched with [`WORKER_FLAG`]. A GPU driver fault, `GGML_ASSERT` abort,
-//! or hang then kills only the worker.
+//! All engine work (device enumeration, model load, inference, streaming)
+//! runs in a child process: the Medict executable re-launched with
+//! [`WORKER_FLAG`]. A GPU driver fault, a panic or a hang then kills only the
+//! worker.
 //!
 //! [`EngineSupervisor`] is the single owner of that worker. It loads and
 //! unloads models, runs and streams transcriptions, cancels them, and
@@ -14,9 +14,8 @@
 //! memory to the OS. Listing compute devices may briefly run a second,
 //! model-less worker.
 //!
-//! A CPU-only worker ([`CPU_ONLY_FLAG`]) restricts transcribe.cpp to its CPU
-//! backends before any are registered, so no GPU driver code runs in it at
-//! all: a driver that crashes or hangs while initializing can't take the CPU
+//! A CPU-only worker ([`CPU_ONLY_FLAG`]) never enumerates GPU adapters nor
+//! loads onto one, so no GPU driver code runs in it at all: a driver that crashes or hangs while initializing can't take the CPU
 //! fallback down with it.
 //!
 //! - `protocol`: the framed request/response protocol between the two.
@@ -24,6 +23,7 @@
 //! - `worker`: the child process.
 
 mod protocol;
+mod rs_engine;
 mod supervisor;
 mod worker;
 

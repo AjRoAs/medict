@@ -9,27 +9,25 @@ Medict is a native (Rust + Slint) offline dictation app. It is derived from Hand
 - `crates/medict-core` - UI-agnostic core: audio capture + VAD, transcription engine (worker child process), model catalog/downloads, text pipeline, output (clipboard/paste), settings, profiles, dictation coordinator.
 - `crates/medict-devices` - HID dictation devices (Philips SpeechMike / PowerMic): decode, button maps, LEDs, hotplug monitor. udev rule in `udev/`.
 - `crates/medict-app` - the `medict` binary: Slint UI (`ui/`), tray, overlay, wizard, single instance, CLI, i18n (`i18n/<lang>/LC_MESSAGES/medict.po`), assets. `build.rs` stages resources next to the exe.
-- `scripts/` - `measure.ps1` (startup/memory), `mirror_models.py` (model mirroring from the catalog), `transcribe_prefix.py` (prebuilt transcribe.cpp prefixes), `ci/stage-transcribe-libs.sh` (GPU runtime libraries for packaging).
+- `scripts/` - `measure.ps1` (startup/memory), `mirror_models.py` (model mirroring from the catalog).
 - `docs/superpowers/` - design spec and implementation plan.
 
 ## Commands
 
 ```bash
-cargo run -p medict-app --no-default-features                 # CPU only, no Vulkan SDK
+cargo run -p medict-app --no-default-features
 cargo run -p medict-app --no-default-features -- --start-hidden
 cargo test --workspace --no-default-features
 cargo clippy --workspace --no-default-features --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-Run fmt, clippy and tests before committing. CI (`.github/workflows/native.yml`) runs the same three.
+Run fmt, clippy and tests before committing. There is no CI for them: run them locally.
 
 ## Environment notes
 
-- CMake is required unless `TRANSCRIBE_DIR` points at a prebuilt prefix (`python scripts/transcribe_prefix.py fetch --posture cpu|gpu`; must match the `gpu` feature, the build fails otherwise). MSVC on Windows. Bumping transcribe-cpp needs a new prefix release and lock in the same PR (BUILD.md).
-- Vulkan SDK only for the default `gpu` feature; use `--no-default-features` otherwise.
-- On Windows use a short `CARGO_TARGET_DIR` (e.g. `C:\mt`) to avoid path-length failures in the CMake build.
-- If the Windows source build fails with `MSB3491` (`VCTargetsPath.lastbuildstate`), `%LOCALAPPDATA%` is redirected: set `LOCALAPPDATA=C:\mt\la` for the build command, or use the prefix.
+- The speech engine is transcribe-rs (pure Rust, `AjRoAs/transcribe-rs`, a private git dependency pinned by rev): building needs read access to that repository. No CMake, no Vulkan SDK; MSVC on Windows (rusqlite, hidapi, ring still compile C). The transcribe.cpp version lives on branch `old-cpp`.
+- The `gpu` feature is a no-op kept for compatibility: transcribe-rs always builds its wgpu backend.
 - Debug builds accept `MEDICT_DATA_DIR` to relocate settings/models/logs.
 - Details: [BUILD.md](BUILD.md).
 
@@ -37,7 +35,7 @@ Run fmt, clippy and tests before committing. CI (`.github/workflows/native.yml`)
 
 - **Core facade + events:** `medict_core::Core` is the only entry point for the app. It talks outward through a `Host` and a `CoreEvent` channel (dictation state, notices, model progress, device events). The core never depends on Slint.
 - **Dictation coordinator:** one state machine (`coordinator.rs`) receives `DictationInput` from shortcuts, tray, CLI and device buttons, and drives record -> transcribe -> output. Streaming/chunked and live modes live in `transcription/`.
-- **Engine:** transcription runs in a worker child process (the same exe with `--transcribe-worker`), supervised by `engine/supervisor.rs`; a crash does not take the app down.
+- **Engine:** transcription runs in a worker child process (the same exe with `--transcribe-worker`), supervised by `engine/supervisor.rs`; a crash does not take the app down. The worker runs transcribe-rs (`engine/rs_engine.rs`) and speaks a protocol built on `transcribe-cpp-types` (plain serde data, no native code).
 - **Text pipeline:** `text/` applies cleanup, number formatting, punctuation, vocabulary and replacement rules per `Profile`.
 - **Output:** `output/` pastes via clipboard or simulated input, with a paste transaction that restores the clipboard.
 - **Devices:** `medict-devices` turns HID reports into button events mapped to `ButtonAction`s.

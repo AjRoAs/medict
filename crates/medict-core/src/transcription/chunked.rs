@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use log::{info, warn};
-use transcribe_cpp::Transcript;
+use transcribe_cpp_types::Transcript;
 
 use super::{emit_stream_text, place_words, RunSetup, TranscriptionManager};
 use crate::audio::toolkit::chunking::{join_transcripts, Chunker};

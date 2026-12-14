@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
-use transcribe_cpp::{Backend, RunOptions, Task, TimestampKind, Transcript, Word};
+use transcribe_cpp_types::{Backend, RunOptions, Task, TimestampKind, Transcript, Word};
 
 mod chunked;
 mod job;
@@ -50,7 +50,7 @@ const TRANSLATE_TO_ENGLISH: bool = false;
 /// `Settings.chunking`.
 const LONG_FORM_CHUNKING: bool = true;
 
-/// The transcribe.cpp accelerator. Not a setting any more: Medict always uses
+/// The transcription accelerator. Not a setting any more: Medict always uses
 /// the original default, `Auto` with no pinned GPU device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TranscribeAccelerator {
@@ -502,7 +502,7 @@ impl TranscriptionManager {
         // The bound backend may differ from the request (e.g. CPU
         // fallback under Auto or after a GPU crash); log what loaded.
         info!(
-            "Loaded transcribe-cpp model '{}' (requested {:?}, requested device {}, \
+            "Loaded transcription model '{}' (requested {:?}, requested device {}, \
              bound backend '{}', bound device '{}' (uuid {}), supports_streaming={}, \
              supports_translate={}, supports_language_detect={})",
             model_id,
@@ -687,7 +687,7 @@ impl TranscriptionManager {
         // for run-path capabilities.
         let Some(info) = self.engine.loaded() else {
             info!(
-                "Live preview: model '{}' is not a loaded transcribe-cpp model; \
+                "Live preview: model '{}' is not a loaded transcription model; \
                  streaming is unavailable, using batch transcription",
                 model_id
             );
@@ -1056,7 +1056,7 @@ fn run_setup(info: &LoadedInfo, choice: &LanguageChoice, vocabulary: &[String]) 
     let model_supports_translate = info.capabilities.supports_translate;
     let languages = &info.capabilities.languages;
     debug!(
-        "transcribe-cpp model on '{}': initial_prompt={}, vocabulary={}, translate={}, languages={:?}",
+        "transcription model on '{}': initial_prompt={}, vocabulary={}, translate={}, languages={:?}",
         info.backend,
         info.supports_initial_prompt,
         info.supports_vocabulary,
@@ -1248,7 +1248,7 @@ impl StreamPerf {
         self.stream_compute_elapsed += elapsed;
     }
 
-    fn record_update(&mut self, update: &transcribe_cpp::StreamUpdate) {
+    fn record_update(&mut self, update: &transcribe_cpp_types::StreamUpdate) {
         self.latest_revision = update.revision;
         self.latest_input_received_ms = update.input_received_ms;
         self.latest_audio_committed_ms = update.audio_committed_ms;
@@ -1944,7 +1944,7 @@ mod tests {
             n_tokens: 1,
             ..Word::default()
         };
-        let token = |p| transcribe_cpp::Token {
+        let token = |p| transcribe_cpp_types::Token {
             p,
             ..Default::default()
         };

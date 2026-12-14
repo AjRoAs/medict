@@ -10,7 +10,7 @@ Medict is a desktop dictation app built for clinical-style dictation workflows: 
 
 1. **Press** a configurable shortcut (hold to record, or tap to toggle), or use a Philips SpeechMike / PowerMic button.
 2. **Speak.** Silence is filtered with Silero VAD.
-3. **Release.** Medict transcribes locally with transcribe.cpp (Whisper, Parakeet, and other GGUF models, GPU accelerated when built with `gpu`).
+3. **Release.** Medict transcribes locally with transcribe-rs, a pure-Rust port of transcribe.cpp (Whisper, Parakeet, and other GGUF models; CPU, or GPU through wgpu).
 4. **Get** the text pasted into the active app, after the text pipeline (cleanup, numbers, punctuation, vocabulary and replacement rules per profile).
 
 Transcription runs in a separate worker process, so an engine crash does not take the app down. The UI is Slint with the software renderer (no webview).
@@ -27,7 +27,7 @@ Download the latest release from the [releases page](https://github.com/AjRoAs/m
 cargo run -p medict-app --no-default-features
 ```
 
-Requirements (Rust; CMake, MSVC on Windows and the Vulkan SDK only when building transcribe.cpp from source instead of the prebuilt prefix), packaging, dictation device setup, known limitations and measurements are in [BUILD.md](BUILD.md).
+Requirements (Rust, MSVC on Windows, read access to the transcribe-rs repository), packaging, dictation device setup, known limitations and measurements are in [BUILD.md](BUILD.md).
 
 ## Usage
 
