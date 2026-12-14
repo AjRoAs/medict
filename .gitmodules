@@ -1,3 +1,4 @@
 [submodule "transcribe-rs"]
 	path = transcribe-rs
 	url = https://github.com/AjRoAs/transcribe-rs
+	branch = main
