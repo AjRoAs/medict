@@ -22,7 +22,7 @@ cargo clippy --workspace --no-default-features --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-Run fmt, clippy and tests before committing. CI (`.github/workflows/native.yml`) runs the same three.
+Run fmt, clippy and tests before committing. There is no CI for them: run them locally.
 
 ## Environment notes
 
