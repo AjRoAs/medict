@@ -2,16 +2,17 @@ use anyhow::Result;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use transcribe_cpp::{Backend, Model, ModelOptions, VadSession, VadSessionOptions};
+use transcribe_models::backend::Cpu;
+use transcribe_models::gguf::GgufFile;
+use transcribe_models::silero_vad::SileroVad as Silero;
 
 use super::{check_whole_frames, SpeechScorer, VadFrame, VoiceActivityDetector};
-use crate::audio::toolkit::constants;
-use crate::audio::toolkit::cpu_engine::init_cpu_backends;
 
+/// Silero VAD on transcribe-rs's CPU backend, in Medict's own process.
 pub struct SileroVad {
-    // `VadSession` is Send but not Sync; the trait requires both. Only ever
-    // reached through `get_mut`, so it is never locked and never poisoned.
-    session: Mutex<VadSession>,
+    // The trait requires Sync; the model is only Send. Only ever reached
+    // through `get_mut`, so it is never locked and never poisoned.
+    session: Mutex<Silero<Cpu>>,
     frame_samples: usize,
     threshold: f32,
 }
@@ -21,39 +22,23 @@ impl SileroVad {
         if !(0.0..=1.0).contains(&threshold) {
             anyhow::bail!("threshold must be between 0.0 and 1.0");
         }
-
-        init_cpu_backends()?;
-        let model = Model::load_with(
-            model_path.as_ref(),
-            &ModelOptions {
-                backend: Backend::Cpu,
-                device: None,
-                ..Default::default()
-            },
-        )
-        .map_err(|e| anyhow::anyhow!("Failed to load VAD model: {e}"))?;
-
-        let info = model
-            .vad_info()
+        let gguf = GgufFile::open(model_path.as_ref())
+            .map_err(|e| anyhow::anyhow!("Failed to load VAD model: {e}"))?;
+        let session = Silero::<Cpu>::load(&gguf, &Default::default())
             .map_err(|e| anyhow::anyhow!("Model does not support VAD: {e}"))?;
-        if info.sample_rate != constants::WHISPER_SAMPLE_RATE as i32 || info.frame_samples <= 0 {
-            anyhow::bail!(
-                "unsupported VAD model: {} Hz, {} samples per frame",
-                info.sample_rate,
-                info.frame_samples
-            );
-        }
-
-        // The session keeps the native model alive on its own.
-        let session = model
-            .vad_session_with(&VadSessionOptions { n_threads: 1 })
-            .map_err(|e| anyhow::anyhow!("Failed to create VAD session: {e}"))?;
-
+        // `load` rejects anything but 16 kHz and a positive frame size.
+        let frame_samples = session.frame_samples();
         Ok(Self {
             session: Mutex::new(session),
-            frame_samples: info.frame_samples as usize,
+            frame_samples,
             threshold,
         })
+    }
+
+    fn session(&mut self) -> &mut Silero<Cpu> {
+        self.session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -80,33 +65,27 @@ impl VoiceActivityDetector for SileroVad {
     fn reset(&mut self) {
         // Clear the Silero LSTM state and frame context so a new session
         // doesn't inherit recurrent context from the previous recording.
-        self.session
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .stream_reset();
+        self.session().reset();
     }
 }
 
 impl SpeechScorer for SileroVad {
     fn score(&mut self, frames: &[f32]) -> Result<Vec<f32>> {
         check_whole_frames(frames, self.frame_samples)?;
-        let result = self
-            .session
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .stream_feed(frames)
+        let expected = frames.len() / self.frame_samples;
+        let probs = self
+            .session()
+            .score_frames(frames, expected)
             .map_err(|e| anyhow::anyhow!("Silero VAD error: {e}"))?;
-
         // Whole frames in must score exactly that many frames; anything else
         // means the stream is out of step with the caller's framing.
-        let expected = frames.len() / self.frame_samples;
-        if result.probs.len() != expected {
+        if probs.len() != expected {
             anyhow::bail!(
                 "Silero VAD returned {} probabilities for {expected} frames",
-                result.probs.len()
+                probs.len()
             );
         }
-        Ok(result.probs)
+        Ok(probs)
     }
 }
 
