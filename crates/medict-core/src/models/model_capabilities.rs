@@ -26,8 +26,6 @@ use super::gguf_meta::{self, GgufError, GgufMetadata};
 /// GGUF's `general.architecture`. Keep this in sync with that match; an arch
 /// absent here still parses, it's just surfaced as
 /// [`Compatibility::MaybeIncompatible`] and not offered from the catalog.
-/// transcribe.cpp's `cohere_asr`, `granite_speech` and `granite_speech_nar`
-/// GGUFs are missing on purpose: transcribe-rs does not load them.
 pub const KNOWN_ARCHES: &[&str] = &[
     "whisper",
     "parakeet",
@@ -35,6 +33,7 @@ pub const KNOWN_ARCHES: &[&str] = &[
     "voxtral",
     "voxtral_realtime",
     "cohere",
+    "cohere_asr",
     "cohere_v2",
     "canary",
     "canary_qwen",
@@ -43,7 +42,9 @@ pub const KNOWN_ARCHES: &[&str] = &[
     "sensevoice",
     "gigaam",
     "granite",
+    "granite_speech",
     "granite_nar",
+    "granite_speech_nar",
     "funasr_nano",
     "granite5_ctc",
     "granite_speech5_ctc",

@@ -42,7 +42,7 @@ const MEDICT_RANKING: &[(&str, u32, bool)] = &[
     ("parakeet-unified-en-0.6b", 1, true),
     ("nemotron-3.5-asr-streaming-0.6b", 2, true),
     ("canary-180m-flash", 3, true),
-    ("cohere-transcribe-2.0", 4, true),
+    ("cohere-transcribe-03-2026", 4, true),
     ("whisper-medium", 5, true),
     ("Voxtral-Mini-4B-Realtime-2602", 6, false),
     ("parakeet-tdt-0.6b-v3", 7, false),
