@@ -15,8 +15,6 @@ default = ["gpu"]
 # GPU transcription (forwards to medict-core). Local dev runs use
 # `--no-default-features` (CPU only, no Vulkan SDK needed).
 gpu = ["medict-core/gpu"]
-# Trial transcribe-rs engine in the worker (MEDICT_ENGINE=rust|rust-gpu).
-rust-engine = ["medict-core/rust-engine"]
 
 [dependencies]
 medict-core = { path = "../medict-core", default-features = false }

@@ -4903,6 +4903,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 0.8.2",
+ "transcribe-core",
  "transcribe-cpp",
  "transcribe-models",
  "uuid",

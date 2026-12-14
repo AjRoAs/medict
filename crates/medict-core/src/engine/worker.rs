@@ -1,34 +1,23 @@
-//! The worker process: the only place transcribe.cpp native code runs. Owns
+//! The worker process: the only place the speech engine (transcribe-rs) runs. Owns
 //! the model, session and stream, and serves [`Request`]s until the parent
 //! closes its stdin.
 //!
 //! A dedicated thread reads stdin so the parent's writes never block, and
 //! the worker exits the moment the parent goes away, even if hung.
 
-use super::protocol::{
-    read_message, write_message, DeviceInfo, DeviceSelector, LoadedInfo, Request, Response,
-};
+use super::protocol::{read_message, write_message, LoadedInfo, Request, Response};
+use super::rs_engine::{self, Engine, Stream};
 use super::{CPU_ONLY_FLAG, LOG_LEVEL_ENV};
-use log::{debug, error, warn, LevelFilter, Log, Metadata, Record};
+use log::{error, LevelFilter, Log, Metadata, Record};
 use std::fs::File;
 use std::io::{self, BufReader, Write};
-use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
-use transcribe_cpp::{
-    Backend, BackendMask, DeviceType, ErrorKind, Feature, Model, ModelOptions, Session, Stream,
-};
+use transcribe_cpp::Backend;
 
 /// Prefix on worker log lines so the parent can tell them apart from raw
 /// native output (e.g. a `GGML_ASSERT` message right before an abort).
 pub(super) const LOG_LINE_PREFIX: &str = "\u{1}";
-
-/// The model a worker holds: transcribe.cpp, or the transcribe-rs trial.
-enum Loaded {
-    Cpp(Session),
-    #[cfg(feature = "rust-engine")]
-    Rust(super::rs_engine::Engine),
-}
 
 /// A request as handed from the stdin reader to the main loop.
 struct Incoming {
@@ -44,9 +33,8 @@ pub fn run() -> i32 {
     ignore_app_signals();
     #[cfg(target_os = "linux")]
     set_process_name();
-    // Take the real stdout for the protocol before any native code runs, and
-    // point fd 1 at stderr: ggml writes to stdout in places, and any stray
-    // byte there would corrupt the protocol stream.
+    // Take the real stdout for the protocol before the engine runs, and point
+    // stdout at stderr: any stray byte there would corrupt the protocol stream.
     let protocol_out = match take_stdout_for_protocol() {
         Ok(file) => file,
         Err(e) => {
@@ -65,62 +53,22 @@ pub fn run() -> i32 {
         return 2;
     }
 
-    // A shared transcribe.cpp (gpu builds) can be a stale DLL beside the exe.
-    // Check before any other FFI call: backend init already goes through the
-    // ABI, while the binding's own gate only runs at model load.
     let cpu_only = std::env::args_os().any(|arg| arg == CPU_ONLY_FLAG);
-    let init_error = match version_mismatch(
-        &transcribe_cpp::version(),
-        &transcribe_cpp::compiled_version(),
-    ) {
-        Some(message) => {
-            error!("{}", message);
-            Some(message)
-        }
-        None => {
-            transcribe_cpp::init_logging();
-            // Registering a GPU backend runs its driver code, so this is where a
-            // broken driver crashes or hangs, before the hello is answered.
-            inject_fault("init", !cpu_only);
-            let init = if cpu_only {
-                transcribe_cpp::init_backends_with(None::<&Path>, BackendMask::CPU)
-            } else {
-                transcribe_cpp::init_backends_default()
-            };
-            debug!(
-                "transcribe.cpp allowed backends: {:#x}",
-                transcribe_cpp::allowed_backends().bits()
-            );
-            // Init only fails when no compute device registered at all, which no
-            // other worker could fix either: the hello reports it.
-            init.err()
-                .map(|e| format!("Failed to initialize transcribe.cpp backends: {e}"))
-        }
-    };
+    // Enumerating GPU adapters runs driver code: a broken driver crashes or
+    // hangs there, before the hello is answered.
+    inject_fault("init", !cpu_only);
 
-    #[cfg(feature = "rust-engine")]
-    let rust_backend = super::rs_engine::requested(cpu_only);
-    #[cfg(feature = "rust-engine")]
-    if let Some(backend) = rust_backend {
-        warn!("Trial engine: transcribe-rs on {:?}", backend);
-    }
     let mut output = protocol_out;
-    let mut session: Option<(Loaded, LoadedInfo)> = None;
+    let mut session: Option<(Engine, LoadedInfo)> = None;
 
     while let Ok(Incoming { request, pcm }) = requests.recv() {
         let finished_run = matches!(request, Request::Run { .. });
         let response = match request {
-            Request::Hello { list_devices } => match &init_error {
-                Some(message) => Response::Error(message.clone()),
-                None => Response::Hello {
-                    devices: list_devices.then(|| {
-                        inject_fault("list", !cpu_only);
-                        transcribe_cpp::devices()
-                            .iter()
-                            .map(DeviceInfo::from_device)
-                            .collect()
-                    }),
-                },
+            Request::Hello { list_devices } => Response::Hello {
+                devices: list_devices.then(|| {
+                    inject_fault("list", !cpu_only);
+                    rs_engine::devices(cpu_only)
+                }),
             },
             Request::Load {
                 path,
@@ -129,15 +77,8 @@ pub fn run() -> i32 {
             } => {
                 // Free any previous model first to avoid holding two at once.
                 session = None;
-                #[cfg(feature = "rust-engine")]
-                let result = match rust_backend {
-                    Some(rs) => super::rs_engine::load(&path, rs)
-                        .map(|(engine, info)| (Loaded::Rust(engine), info)),
-                    None => load(&path, backend, device),
-                };
-                #[cfg(not(feature = "rust-engine"))]
-                let result = load(&path, backend, device);
-                match result {
+                inject_fault("load", backend != Backend::Cpu && !cpu_only);
+                match rs_engine::load(&path, backend, &device, cpu_only) {
                     Ok(loaded) => {
                         let info = loaded.1.clone();
                         session = Some(loaded);
@@ -147,45 +88,36 @@ pub fn run() -> i32 {
                 }
             }
             Request::Run { options } => match session.as_mut() {
-                Some((session, info)) => {
+                Some((engine, info)) => {
                     if inject_fault("run", info.on_gpu) {
                         injected_backend_error()
                     } else {
-                        match session {
-                            Loaded::Cpp(session) => match session.run(&pcm, &options) {
-                                Ok(transcript) => Response::Transcript(transcript),
-                                Err(e) => run_error(e),
-                            },
-                            #[cfg(feature = "rust-engine")]
-                            Loaded::Rust(engine) => match engine.run(&pcm, &options) {
-                                Ok(transcript) => Response::Transcript(transcript),
-                                Err(e) => Response::Error(e),
-                            },
+                        match engine.run(&pcm, &options) {
+                            Ok(transcript) => Response::Transcript(transcript),
+                            Err(e) => Response::Error(e),
                         }
                     }
                 }
                 None => not_loaded(),
             },
-            Request::StreamBegin { run, stream } => match session.as_mut() {
-                #[cfg(feature = "rust-engine")]
-                Some((Loaded::Rust(_), _)) => {
-                    Response::Error("the transcribe-rs trial engine does not stream".to_string())
-                }
-                Some((Loaded::Cpp(session), info)) => match session.stream(&run, &stream) {
-                    Ok(stream) => {
-                        if write_message(&mut output, &Response::Ok, None).is_err() {
-                            return 1;
+            Request::StreamBegin { run, stream: _ } => match session.as_mut() {
+                Some((engine, info)) => {
+                    let on_gpu = info.on_gpu;
+                    match engine.stream(&run) {
+                        Ok(stream) => {
+                            if write_message(&mut output, &Response::Ok, None).is_err() {
+                                return 1;
+                            }
+                            if let Err(e) = serve_stream(stream, &requests, &mut output, on_gpu) {
+                                error!("Protocol write failed during stream: {}", e);
+                                return 1;
+                            }
+                            crate::memory::trim_freed_memory();
+                            continue;
                         }
-                        let on_gpu = info.on_gpu;
-                        if let Err(e) = serve_stream(stream, &requests, &mut output, on_gpu) {
-                            error!("Protocol write failed during stream: {}", e);
-                            return 1;
-                        }
-                        crate::memory::trim_freed_memory();
-                        continue;
+                        Err(e) => Response::Error(e),
                     }
-                    Err(e) => run_error(e),
-                },
+                }
                 None => not_loaded(),
             },
             Request::Feed | Request::Finalize { .. } | Request::StreamReset => {
@@ -251,38 +183,27 @@ fn serve_stream(
                     continue;
                 }
                 match stream.feed(&pcm) {
-                    Ok(update) => {
-                        let text = (update.committed_changed || update.tentative_changed)
-                            .then(|| stream.text());
-                        (Response::Fed { update, text }, false)
-                    }
-                    Err(e) => (run_error(e), false),
+                    Ok((update, text)) => (Response::Fed { update, text }, false),
+                    Err(e) => (Response::Error(e), false),
                 }
             }
-            Request::Finalize { want_language } => {
+            // The streaming families report no language.
+            Request::Finalize { want_language: _ } => {
                 if inject_fault("finalize", on_gpu) {
                     write_message(output, &injected_backend_error(), None)?;
                     break;
                 }
                 match stream.finalize() {
-                    Ok(update) => {
-                        let language = if want_language {
-                            stream.snapshot().language
-                        } else {
-                            None
-                        };
-                        let text = stream.text();
-                        (
-                            Response::Finalized {
-                                update,
-                                text,
-                                language,
-                            },
-                            true,
-                        )
-                    }
+                    Ok((update, text)) => (
+                        Response::Finalized {
+                            update,
+                            text,
+                            language: None,
+                        },
+                        true,
+                    ),
                     // Finalize ends the stream even when it fails.
-                    Err(e) => (run_error(e), true),
+                    Err(e) => (Response::Error(e), true),
                 }
             }
             Request::StreamReset => {
@@ -302,117 +223,12 @@ fn serve_stream(
     Ok(())
 }
 
-/// Compares the linked library's version with the one the bindings were
-/// built for. Pre-1.0 the release segments must match exactly; packaging
-/// suffixes on the linked string ("0.6.0.post1", "0.6.0-rc1") are ignored.
-fn version_mismatch(linked: &str, compiled: &str) -> Option<String> {
-    let release = |v: &str| {
-        let end = v
-            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-            .unwrap_or(v.len());
-        v[..end].trim_end_matches('.').to_owned()
-    };
-    (release(linked) != release(compiled)).then(|| {
-        format!(
-            "The transcribe.cpp library next to Medict is version {linked}, \
-             but this build needs {compiled}; reinstall Medict"
-        )
-    })
-}
-
 fn not_loaded() -> Response {
     Response::Error("no model loaded".to_string())
 }
 
-/// A failed run, feed or finalize. A backend error (a lost GPU device, a
-/// failed graph compute) can leave this process's backend unusable for
-/// every later run, so it gets its own response and the parent replaces
-/// the worker.
-fn run_error(e: transcribe_cpp::Error) -> Response {
-    if e.kind() == ErrorKind::Backend {
-        Response::BackendError(e.to_string())
-    } else {
-        Response::Error(e.to_string())
-    }
-}
-
 fn injected_backend_error() -> Response {
     Response::BackendError("injected backend error".to_string())
-}
-
-fn load(
-    path: &Path,
-    backend: Backend,
-    selector: DeviceSelector,
-) -> Result<(Loaded, LoadedInfo), String> {
-    let device = match selector {
-        DeviceSelector::Auto => None,
-        DeviceSelector::Key(key) => {
-            let found = transcribe_cpp::devices().into_iter().find(|d| {
-                let info = DeviceInfo::from_device(d);
-                info.is_gpu() && info.key == key
-            });
-            if found.is_none() {
-                warn!(
-                    "Stored transcribe GPU device '{}' is no longer available; using automatic device selection",
-                    key
-                );
-            }
-            found
-        }
-        DeviceSelector::Index(index) => {
-            let device = transcribe_cpp::devices()
-                .into_iter()
-                .find(|d| d.index == Some(index))
-                .ok_or_else(|| {
-                    format!("No compute device with index {index} (see --list-devices)")
-                })?;
-            if matches!(device.device_type, DeviceType::Accel | DeviceType::Unknown) {
-                return Err(format!(
-                    "Device index {index} ({}) cannot host a model",
-                    device.kind
-                ));
-            }
-            Some(device)
-        }
-    };
-
-    inject_fault("load", backend != Backend::Cpu);
-    let model = Model::load_with(
-        path,
-        &ModelOptions {
-            backend,
-            device,
-            ..Default::default()
-        },
-    )
-    .map_err(|e| format!("Failed to load model: {e}"))?;
-    let session = model
-        .session()
-        .map_err(|e| format!("Failed to create session: {e}"))?;
-    let bound = model.device().ok().map(|d| DeviceInfo::from_device(&d));
-    let backend_name = model.backend();
-    let info = LoadedInfo {
-        arch: model.arch(),
-        variant: model.variant(),
-        on_gpu: match &bound {
-            Some(device) => device.is_gpu(),
-            None => !backend_name.is_empty() && !backend_name.eq_ignore_ascii_case("cpu"),
-        },
-        backend: backend_name,
-        device: bound
-            .as_ref()
-            .map(|d| d.label().to_string())
-            .unwrap_or_else(|| "unknown".to_string()),
-        device_uuid: bound.as_ref().and_then(|d| d.device_uuid.clone()),
-        capabilities: model
-            .capabilities()
-            .map_err(|e| format!("Failed to read model capabilities: {e}"))?,
-        supports_initial_prompt: model.supports(Feature::InitialPrompt),
-        supports_long_form: model.supports(Feature::LongForm),
-        supports_vocabulary: model.supports(Feature::Vocabulary),
-    };
-    Ok((Loaded::Cpp(session), info))
 }
 
 /// Debug-build fault injection for exercising crash/hang recovery:
@@ -576,37 +392,14 @@ fn take_stdout_for_protocol() -> io::Result<File> {
         if handle == -1 {
             return Err(io::Error::last_os_error());
         }
+        // Rust's own `print!` writes to the OS standard handle, not the CRT
+        // fd: point that at stderr as well, or a stray print in the engine
+        // would land in the protocol stream.
+        use windows::Win32::System::Console::{
+            GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+        };
+        let stderr = GetStdHandle(STD_ERROR_HANDLE).map_err(io::Error::other)?;
+        SetStdHandle(STD_OUTPUT_HANDLE, stderr).map_err(io::Error::other)?;
         Ok(File::from_raw_handle(handle as _))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::version_mismatch;
-
-    #[test]
-    fn matching_versions_pass() {
-        assert_eq!(version_mismatch("0.6.0", "0.6.0"), None);
-        assert_eq!(version_mismatch("0.6.0.post1", "0.6.0"), None);
-        assert_eq!(version_mismatch("0.6.0-rc1", "0.6.0"), None);
-    }
-
-    #[test]
-    fn stale_library_is_reported() {
-        let message = version_mismatch("0.5.2", "0.6.0").expect("mismatch");
-        assert!(message.contains("0.5.2") && message.contains("0.6.0"));
-        assert!(version_mismatch("0.6.01", "0.6.0").is_some());
-        assert!(version_mismatch("", "0.6.0").is_some());
-    }
-
-    #[test]
-    fn linked_library_matches_bindings() {
-        assert_eq!(
-            version_mismatch(
-                &transcribe_cpp::version(),
-                &transcribe_cpp::compiled_version()
-            ),
-            None
-        );
     }
 }

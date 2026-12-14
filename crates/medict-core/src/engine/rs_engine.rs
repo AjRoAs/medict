@@ -1,58 +1,137 @@
-//! Trial engine: transcribe-rs (the pure-Rust port of transcribe.cpp) behind
-//! the same worker protocol. Selected at run time with `MEDICT_ENGINE=rust`
-//! (CPU) or `MEDICT_ENGINE=rust-gpu` (wgpu) in a build with the `rust-engine`
-//! feature. Only batch runs: the loaded model reports no native streaming, so
-//! Medict decodes live audio in pause-cut chunks.
-//!
-//! The protocol keeps transcribe-cpp's types; this module converts at the
-//! edge so the supervisor and transcription code stay untouched.
+//! The speech engine inside the worker: transcribe-rs (the pure-Rust port of
+//! transcribe.cpp). The protocol keeps transcribe-cpp's plain data types; this
+//! module converts at the edge so the supervisor and transcription code stay
+//! untouched.
 
-use super::protocol::LoadedInfo;
+use super::protocol::{device_key, DeviceInfo, DeviceSelector, LoadedInfo};
 use crate::models::model_capabilities::{CapabilityProber, GgufHeaderProber};
+use log::warn;
 use std::path::Path;
+use transcribe_core::stream::{StreamConfig, Streamer};
 use transcribe_cpp::{
-    Capabilities, RunOptions, Segment, Task, TimestampKind, Timings, Transcript, Word,
+    Backend, Capabilities, DeviceType, RunOptions, Segment, StreamText, StreamUpdate, Task,
+    TimestampKind, Timings, Transcript, Word,
 };
 use transcribe_models::backend::BackendKind;
 use transcribe_models::session::Session as RsSession;
 use transcribe_models::{Feature, RunParams};
 
-/// Env var that selects this engine in the worker.
-pub const ENGINE_ENV: &str = "MEDICT_ENGINE";
-
-/// The backend requested through [`ENGINE_ENV`], or `None` for transcribe.cpp.
-pub fn requested(cpu_only: bool) -> Option<BackendKind> {
-    match std::env::var(ENGINE_ENV).ok()?.as_str() {
-        "rust" => Some(BackendKind::Cpu),
-        // A CPU-only worker is the GPU fallback: honour it here too.
-        "rust-gpu" if cpu_only => Some(BackendKind::Cpu),
-        "rust-gpu" => Some(BackendKind::Gpu),
-        _ => None,
+/// Compute devices: the CPU, plus every wgpu adapter unless `cpu_only`.
+/// Enumerating adapters runs GPU driver code, so a CPU-only worker never does.
+pub fn devices(cpu_only: bool) -> Vec<DeviceInfo> {
+    let cpu = |name: String| DeviceInfo {
+        key: device_key("cpu", None, "CPU"),
+        name: "CPU".to_string(),
+        description: name,
+        kind: "cpu".to_string(),
+        device_type: DeviceType::Cpu,
+        device_id: None,
+        device_uuid: None,
+        memory_total: 0,
+        index: Some(0),
+    };
+    if cpu_only {
+        return vec![cpu("CPU".to_string())];
     }
+    transcribe_models::backend::list_devices()
+        .into_iter()
+        .enumerate()
+        .map(|(index, d)| match d.kind {
+            BackendKind::Cpu => cpu(d.name),
+            BackendKind::Gpu => DeviceInfo {
+                key: device_key("wgpu", None, &d.name),
+                name: d.name.clone(),
+                description: d.name,
+                kind: "wgpu".to_string(),
+                device_type: DeviceType::Gpu,
+                device_id: None,
+                device_uuid: None,
+                memory_total: 0,
+                index: Some(index),
+            },
+        })
+        .collect()
 }
 
-/// A loaded transcribe-rs model.
+/// The backend a load runs on. transcribe-rs binds the default adapter, so a
+/// pinned GPU can only be honoured when it is that one; otherwise loading
+/// fails loudly rather than silently using another device.
+fn pick(
+    backend: Backend,
+    selector: &DeviceSelector,
+    cpu_only: bool,
+) -> Result<BackendKind, String> {
+    if cpu_only || backend == Backend::Cpu || backend == Backend::CpuAccel {
+        return Ok(BackendKind::Cpu);
+    }
+    let available = devices(false);
+    let gpu = available.iter().find(|d| d.is_gpu());
+    match selector {
+        DeviceSelector::Auto => {}
+        DeviceSelector::Key(key) => {
+            if gpu.is_none_or(|g| &g.key != key) {
+                warn!(
+                    "Stored transcribe GPU device '{}' is not the default adapter; using automatic device selection",
+                    key
+                );
+            }
+        }
+        DeviceSelector::Index(index) => {
+            let device = available
+                .iter()
+                .find(|d| d.index == Some(*index))
+                .ok_or_else(|| {
+                    format!("No compute device with index {index} (see --list-devices)")
+                })?;
+            if !device.is_gpu() {
+                return Ok(BackendKind::Cpu);
+            }
+            if gpu.is_none_or(|g| g.index != device.index) {
+                return Err(format!(
+                    "Device index {index} ({}) is not the default adapter; transcribe-rs cannot pin it",
+                    device.name
+                ));
+            }
+        }
+    }
+    Ok(if gpu.is_some() {
+        BackendKind::Gpu
+    } else {
+        BackendKind::Cpu
+    })
+}
+
+/// A loaded model.
 pub struct Engine {
     session: Box<dyn RsSession>,
 }
 
-/// Loads `path` and describes it the way the transcribe.cpp path does.
-pub fn load(path: &Path, backend: BackendKind) -> Result<(Engine, LoadedInfo), String> {
-    let session = transcribe_models::load_model(path, backend)
+/// Loads `path` and describes it for the parent.
+pub fn load(
+    path: &Path,
+    backend: Backend,
+    selector: &DeviceSelector,
+    cpu_only: bool,
+) -> Result<(Engine, LoadedInfo), String> {
+    let kind = pick(backend, selector, cpu_only)?;
+    let mut session = transcribe_models::load_model(path, kind)
         .map_err(|e| format!("Failed to load model: {e}"))?;
     let probe = GgufHeaderProber.probe_file(path);
-    let on_gpu = backend == BackendKind::Gpu;
+    let on_gpu = kind == BackendKind::Gpu;
+    let device = if on_gpu {
+        devices(false)
+            .into_iter()
+            .find(|d| d.is_gpu())
+            .map_or_else(|| "GPU".to_string(), |d| d.name)
+    } else {
+        "CPU".to_string()
+    };
     let supports_translate = probe.supports_translation.unwrap_or(false);
+    let arch = session.arch().to_string();
     let info = LoadedInfo {
-        arch: session.arch().to_string(),
         variant: probe.variant.unwrap_or_default(),
         backend: if on_gpu { "wgpu" } else { "cpu" }.to_string(),
-        device: if on_gpu {
-            "wgpu default adapter"
-        } else {
-            "CPU"
-        }
-        .to_string(),
+        device,
         device_uuid: None,
         on_gpu,
         capabilities: Capabilities {
@@ -63,6 +142,9 @@ pub fn load(path: &Path, backend: BackendKind) -> Result<(Engine, LoadedInfo), S
             } else {
                 Vec::new()
             },
+            // Word requests are sent as Auto (see `run_params`), so a family
+            // with only segment times answers instead of failing; Medict
+            // places one word per run when none come back.
             max_timestamp_kind: if session.supports(Feature::Timestamps) {
                 TimestampKind::Word
             } else {
@@ -70,16 +152,15 @@ pub fn load(path: &Path, backend: BackendKind) -> Result<(Engine, LoadedInfo), S
             },
             supports_language_detect: probe.supports_language_detect.unwrap_or(false),
             supports_translate,
-            // shortcut: no stream adapter yet, so live audio goes through
-            // Medict's chunked path; map transcribe_core::stream when needed.
-            supports_streaming: false,
+            supports_streaming: session.native_stream().is_some(),
             supports_spec_decode: false,
             max_audio_ms: 0,
         },
         supports_initial_prompt: session.supports(Feature::Prompting),
         // Whisper handles long audio in one run; other families get chunked.
-        supports_long_form: session.arch() == "whisper",
+        supports_long_form: arch == "whisper",
         supports_vocabulary: session.supports(Feature::Vocabulary),
+        arch,
     };
     Ok((Engine { session }, info))
 }
@@ -87,9 +168,132 @@ pub fn load(path: &Path, backend: BackendKind) -> Result<(Engine, LoadedInfo), S
 impl Engine {
     /// One batch run over 16 kHz mono `pcm`.
     pub fn run(&mut self, pcm: &[f32], options: &RunOptions) -> Result<Transcript, String> {
-        let params = run_params(options);
-        let result = self.session.run(pcm, &params).map_err(|e| e.to_string())?;
+        let result = self
+            .session
+            .run(pcm, &run_params(options))
+            .map_err(|e| e.to_string())?;
         Ok(transcript(result))
+    }
+
+    /// Starts a stream on the model's own streaming mode. Models without one
+    /// are never streamed: Medict decodes them in chunks instead.
+    pub fn stream(&mut self, options: &RunOptions) -> Result<Stream<'_>, String> {
+        if self.session.native_stream().is_none() {
+            return Err(format!("{} does not stream", self.session.arch()));
+        }
+        let config = StreamConfig {
+            native: true,
+            ..StreamConfig::default()
+        };
+        Ok(Stream {
+            session: self.session.as_mut(),
+            streamer: Streamer::new(config, run_params(options)),
+            revision: 0,
+            received: 0,
+            tentative: String::new(),
+        })
+    }
+}
+
+/// An active stream over a loaded model.
+pub struct Stream<'a> {
+    session: &'a mut dyn RsSession,
+    streamer: Streamer,
+    revision: i32,
+    received: usize,
+    tentative: String,
+}
+
+impl Stream<'_> {
+    /// Feeds audio; the text is present only when it changed.
+    pub fn feed(&mut self, pcm: &[f32]) -> Result<(StreamUpdate, Option<StreamText>), String> {
+        self.received += pcm.len();
+        let update = self
+            .streamer
+            .feed(self.session, pcm)
+            .map_err(|e| e.to_string())?;
+        Ok(match update {
+            Some(u) => {
+                let (update, text) = self.changed(&u.committed, u.tentative, false);
+                (update, Some(text))
+            }
+            None => (self.update(false, false, false), None),
+        })
+    }
+
+    /// Ends the stream: decodes what is left and commits everything.
+    pub fn finalize(&mut self) -> Result<(StreamUpdate, StreamText), String> {
+        let u = self
+            .streamer
+            .finish(self.session)
+            .map_err(|e| e.to_string())?;
+        Ok(self.changed(&u.committed, u.tentative, true))
+    }
+
+    /// Drops the stream without a result. Flushing is the only way to clear a
+    /// native stream's state; its text is discarded.
+    pub fn reset(&mut self) {
+        if let Some(native) = self.session.native_stream() {
+            if let Err(e) = native.flush() {
+                warn!("Stream reset: {}", e);
+            }
+        }
+    }
+
+    fn changed(
+        &mut self,
+        delta: &str,
+        tentative: String,
+        is_final: bool,
+    ) -> (StreamUpdate, StreamText) {
+        let committed_changed = !delta.is_empty();
+        let tentative_changed = tentative != self.tentative;
+        self.tentative = tentative;
+        let update = self.update(committed_changed, tentative_changed, is_final);
+        // Medict shows `committed + tentative`, so the separating space
+        // belongs to the tentative part.
+        let committed = self.streamer.committed_text().to_string();
+        let tentative = self.tentative_with_glue(&committed);
+        let text = StreamText {
+            full: format!("{committed}{tentative}"),
+            committed,
+            tentative,
+        };
+        (update, text)
+    }
+
+    fn tentative_with_glue(&self, committed: &str) -> String {
+        if committed.is_empty() || self.tentative.is_empty() {
+            self.tentative.clone()
+        } else {
+            format!(" {}", self.tentative)
+        }
+    }
+
+    fn update(
+        &mut self,
+        committed_changed: bool,
+        tentative_changed: bool,
+        is_final: bool,
+    ) -> StreamUpdate {
+        let result_changed = committed_changed || tentative_changed || is_final;
+        if result_changed {
+            self.revision += 1;
+        }
+        let received_ms = (self.received as i64) * 1000 / 16_000;
+        StreamUpdate {
+            result_changed,
+            is_final,
+            revision: self.revision,
+            input_received_ms: received_ms,
+            // The native streams don't report how much audio they still hold.
+            // Counting all of it as pending gives the supervisor's deadlines
+            // the most room: a slow stream must never read as a hang.
+            audio_committed_ms: 0,
+            buffered_ms: 0,
+            committed_changed,
+            tentative_changed,
+        }
     }
 }
 
@@ -106,10 +310,9 @@ fn run_params(options: &RunOptions) -> RunParams {
         prefix: options.prefix.clone(),
         timestamps: match options.timestamps {
             TimestampKind::None => RsTs::None,
-            TimestampKind::Auto => RsTs::Auto,
             TimestampKind::Segment => RsTs::Segment,
-            TimestampKind::Word => RsTs::Word,
-            TimestampKind::Token => RsTs::Token,
+            // Richest the family has: words where it can, never an error.
+            TimestampKind::Auto | TimestampKind::Word | TimestampKind::Token => RsTs::Auto,
         },
         phrases: options.vocabulary.clone(),
         ..RunParams::default()
@@ -199,5 +402,30 @@ mod tests {
         );
         assert_eq!((t.segments[1].first_word, t.segments[1].n_words), (2, 1));
         assert_eq!(t.raw_text, t.text);
+    }
+
+    #[test]
+    fn word_requests_never_reach_a_family_as_word() {
+        let options = |timestamps| RunOptions {
+            timestamps,
+            ..RunOptions::default()
+        };
+        use transcribe_models::TimestampKind as RsTs;
+        assert_eq!(
+            run_params(&options(TimestampKind::Word)).timestamps,
+            RsTs::Auto
+        );
+        assert_eq!(
+            run_params(&options(TimestampKind::Token)).timestamps,
+            RsTs::Auto
+        );
+        assert_eq!(
+            run_params(&options(TimestampKind::Segment)).timestamps,
+            RsTs::Segment
+        );
+        assert_eq!(
+            run_params(&options(TimestampKind::None)).timestamps,
+            RsTs::None
+        );
     }
 }

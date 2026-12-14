@@ -24,7 +24,6 @@
 //! - `worker`: the child process.
 
 mod protocol;
-#[cfg(feature = "rust-engine")]
 mod rs_engine;
 mod supervisor;
 mod worker;
