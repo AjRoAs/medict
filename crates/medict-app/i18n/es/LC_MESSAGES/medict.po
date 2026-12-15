@@ -334,6 +334,9 @@ msgstr "Añadir reemplazo"
 msgid "Delete profile"
 msgstr "Borrar perfil"
 
+msgid "Delete this profile?"
+msgstr "¿Borrar este perfil?"
+
 msgid "Save profile"
 msgstr "Guardar perfil"
 

@@ -103,6 +103,12 @@ component EditorSection inherits VerticalLayout {
 }
 
 export component TextPage inherits VerticalLayout {
+    private property <bool> confirm-delete: false;
+    private property <string> editing-id: SettingsState.editing-id;
+    // The question was about the profile shown until now.
+    changed editing-id => {
+        root.confirm-delete = false;
+    }
     spacing: 20px;
     PageHeader {
         title: @tr("Text and profiles");
@@ -395,10 +401,27 @@ export component TextPage inherits VerticalLayout {
                         padding-top: 16px;
                         padding-bottom: 16px;
                         spacing: 8px;
-                        Btn {
+                        if !root.confirm-delete: Btn {
                             text: @tr("Delete profile");
                             danger: true;
                             clicked => {
+                                root.confirm-delete = true;
+                            }
+                        }
+                        // Cancel covers the place of "Delete profile" (first and wider), so a
+                        // double click there cannot confirm.
+                        if root.confirm-delete: Btn {
+                            min-width: 150px;
+                            text: @tr("Cancel");
+                            clicked => {
+                                root.confirm-delete = false;
+                            }
+                        }
+                        if root.confirm-delete: Btn {
+                            text: @tr("Delete this profile?");
+                            danger: true;
+                            clicked => {
+                                root.confirm-delete = false;
                                 SettingsState.delete-profile();
                             }
                         }
