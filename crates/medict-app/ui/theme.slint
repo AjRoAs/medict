@@ -52,6 +52,7 @@ export component Btn inherits Rectangle {
     callback clicked();
     min-height: 36px;
     min-width: label.preferred-width + 32px;
+    preferred-width: label.preferred-width + 32px;
     horizontal-stretch: 0;
     border-radius: 8px;
     border-width: root.primary ? 0px : 1px;
@@ -68,6 +69,10 @@ export component Btn inherits Rectangle {
         }
     }
     label := Text {
+        // Elided only where a user lowers `min-width` and the row is short.
+        x: 16px;
+        width: parent.width - 32px;
+        overflow: elide;
         text: root.text;
         font-size: 14px;
         font-weight: root.primary ? 600 : 500;

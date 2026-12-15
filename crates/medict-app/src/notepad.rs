@@ -786,9 +786,8 @@ impl Notepad {
         if self.target != Some(id) {
             self.target = Some(id);
             let mut name = window_title(id).unwrap_or_default();
-            // Short enough for the header's Send button at the default width.
-            if name.chars().count() > 22 {
-                name = name.chars().take(21).collect::<String>() + "…";
+            if name.chars().count() > 30 {
+                name = name.chars().take(29).collect::<String>() + "…";
             }
             self.window.set_target_name(name.into());
         }

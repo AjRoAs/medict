@@ -121,7 +121,7 @@ component DictateButton inherits Rectangle {
 component LevelMeter inherits Rectangle {
     in property <NotepadDictation> state;
     in property <float> level;
-    width: 70px;
+    width: 58px;
     height: 20px;
     accessible-role: progress-indicator;
     accessible-label: @tr("Microphone level");
@@ -129,14 +129,14 @@ component LevelMeter inherits Rectangle {
     accessible-value-maximum: 100;
     accessible-value: round(clamp(root.level, 0, 1) * 100);
     if root.state != NotepadDictation.busy: Rectangle {
-        for i in 12: Rectangle {
+        for i in 10: Rectangle {
             x: i * 6px;
             y: parent.height - self.height;
             width: 4px;
-            height: 5px + i * 1.25px;
+            height: 5px + i * 1.5px;
             border-radius: 1px;
-            background: root.state == NotepadDictation.recording && root.level * 12 > i
-                ? (i < 8 ? Theme.ok : i < 10 ? #C98A00 : Theme.record)
+            background: root.state == NotepadDictation.recording && root.level * 10 > i
+                ? (i < 7 ? Theme.ok : i < 9 ? #C98A00 : Theme.record)
                 : Theme.line;
             animate background { duration: 60ms; }
         }
@@ -224,6 +224,56 @@ component ToolBtn inherits Rectangle {
     }
 }
 
+/// `IconBtn` with its name shown on hover.
+component TipIconBtn inherits Rectangle {
+    in property <string> commands;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 34px;
+    height: 30px;
+    IconBtn {
+        commands: root.commands;
+        label: root.label;
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+    Tooltip {
+        text: @markdown("\{root.label}");
+    }
+    @children
+}
+
+/// A row of the copy menu; `current` marks the "Copy all" mode.
+component CopyRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked();
+    height: 32px;
+    background: root.current ? Theme.accent-soft : ta.has-hover ? Theme.ground : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.current;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Text {
+        x: 12px;
+        text: root.text;
+        color: root.current ? Theme.accent : Theme.text;
+        font-weight: root.current ? 600 : 400;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 component ToolSep inherits Rectangle {
     width: 9px;
     Rectangle {
@@ -238,7 +288,7 @@ component ToolSep inherits Rectangle {
 export component NotepadWindow inherits Window {
     title: @tr("Dictation notepad");
     icon: @image-url("../assets/icon.png");
-    preferred-width: 720px;
+    preferred-width: 760px;
     preferred-height: 580px;
     min-width: 560px;
     min-height: 360px;
@@ -431,10 +481,133 @@ export component NotepadWindow inherits Window {
                 Rectangle {
                     horizontal-stretch: 1;
                 }
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: center;
+                    copy-btn := TipIconBtn {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Copy all");
+                        commands: "M9 9h11v11h-11z M5 15h-1v-11h11v1";
+                        enabled: root.text != "";
+                        clicked => {
+                            copy-menu.show();
+                        }
+                        copy-menu := PopupWindow {
+                            x: 0;
+                            y: parent.height + 4px;
+                            width: 220px;
+                            Rectangle {
+                                background: Theme.surface;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.control-border;
+                                drop-shadow-blur: 18px;
+                                drop-shadow-offset-y: 6px;
+                                drop-shadow-color: #1018282E;
+                                VerticalLayout {
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        Text {
+                                            text: @tr("Copy all as");
+                                            font-size: 12px;
+                                            color: Theme.muted;
+                                            height: 28px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    CopyRow {
+                                        text: @tr("Plain text");
+                                        current: !root.rich-copy;
+                                        clicked => {
+                                            root.rich-copy = false;
+                                            root.view-changed();
+                                            root.copy-as(NotepadCopy.plain);
+                                            copy-menu.close();
+                                        }
+                                    }
+                                    CopyRow {
+                                        text: @tr("Rich text");
+                                        current: root.rich-copy;
+                                        clicked => {
+                                            root.rich-copy = true;
+                                            root.view-changed();
+                                            root.copy-as(NotepadCopy.rich);
+                                            copy-menu.close();
+                                        }
+                                    }
+                                    CopyRow {
+                                        text: @tr("HTML");
+                                        clicked => {
+                                            root.copy-as(NotepadCopy.html);
+                                            copy-menu.close();
+                                        }
+                                    }
+                                    CopyRow {
+                                        text: @tr("Markdown");
+                                        clicked => {
+                                            root.copy-as(NotepadCopy.markdown);
+                                            copy-menu.close();
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 9px;
+                                        Rectangle {
+                                            y: 4px;
+                                            height: 1px;
+                                            background: Theme.divider;
+                                        }
+                                    }
+                                    // The mode Ctrl+Shift+C and the highlight above follow.
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        height: 34px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: @tr("Rich text");
+                                            color: Theme.text-2;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                        Toggle {
+                                            y: (parent.height - self.height) / 2;
+                                            label: @tr("Rich text");
+                                            checked <=> root.rich-copy;
+                                            toggled => {
+                                                root.view-changed();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TipIconBtn {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Save as .txt");
+                        commands: "M12 4v11 M7 10l5 5 5-5 M5 20h14";
+                        enabled: root.text != "";
+                        clicked => {
+                            root.save-txt();
+                        }
+                    }
+                    TipIconBtn {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Clear");
+                        commands: "M4 7h16 M9 7v-3h6v3 M6 7l1 13h10l1-13";
+                        enabled: root.text != "";
+                        clicked => {
+                            root.confirm = NotepadConfirm.clear;
+                        }
+                    }
+                }
                 Btn {
                     text: root.target-name == "" ? @tr("Send") : @tr("Send to {}", root.target-name);
                     primary: true;
                     enabled: root.target-name != "" && root.text != "";
+                    min-width: 110px;
                     max-width: 260px;
                     clicked => {
                         root.send();
@@ -593,20 +766,20 @@ export component NotepadWindow inherits Window {
                             }
                         }
                         ToolBtn {
+                            commands: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
+                            tip: @tr("Preview");
+                            checked: root.preview;
+                            clicked => {
+                                root.set-preview(!root.preview);
+                            }
+                        }
+                        ToolBtn {
                             commands: "M6 3v18 M18 3v18 M9 8h6 M9 12h6 M9 16h4";
                             tip: @tr("Page width");
                             checked: root.page-width;
                             clicked => {
                                 root.page-width = !root.page-width;
                                 root.view-changed();
-                            }
-                        }
-                        ToolBtn {
-                            commands: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
-                            tip: @tr("Preview");
-                            checked: root.preview;
-                            clicked => {
-                                root.set-preview(!root.preview);
                             }
                         }
                     }
@@ -721,6 +894,10 @@ export component NotepadWindow inherits Window {
                                     }
                                     if e.modifiers.control && (e.text == "y" || e.text == "Y") {
                                         root.redo();
+                                        return accept;
+                                    }
+                                    if e.modifiers.control && e.modifiers.shift && (e.text == "c" || e.text == "C") {
+                                        root.copy-all();
                                         return accept;
                                     }
                                     if e.modifiers.control && (e.text == "b" || e.text == "B") {
@@ -873,61 +1050,6 @@ export component NotepadWindow inherits Window {
                                     accessible-role: AccessibleRole.text;
                                     accessible-label: @tr("Preview");
                                 }
-                            }
-                        }
-                    }
-
-                    // Output: what "Copy all" copies, and the file actions.
-                    Rectangle {
-                        height: 1px;
-                        background: Theme.divider;
-                    }
-                    HorizontalLayout {
-                        padding: 8px;
-                        padding-left: 12px;
-                        spacing: 8px;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Toggle {
-                                y: (parent.height - self.height) / 2;
-                                label: @tr("Rich text");
-                                checked <=> root.rich-copy;
-                                toggled => {
-                                    root.view-changed();
-                                }
-                            }
-                            Text {
-                                text: @tr("Rich text");
-                                vertical-alignment: center;
-                                color: Theme.text-2;
-                            }
-                        }
-                        Rectangle {
-                            horizontal-stretch: 1;
-                        }
-                        Btn {
-                            text: @tr("Copy all");
-                            min-height: 32px;
-                            enabled: root.text != "";
-                            clicked => {
-                                root.copy-all();
-                            }
-                        }
-                        Btn {
-                            text: @tr("Save as .txt");
-                            min-height: 32px;
-                            enabled: root.text != "";
-                            clicked => {
-                                root.save-txt();
-                            }
-                        }
-                        Btn {
-                            text: @tr("Clear");
-                            min-height: 32px;
-                            danger: true;
-                            enabled: root.text != "";
-                            clicked => {
-                                root.confirm = NotepadConfirm.clear;
                             }
                         }
                     }
