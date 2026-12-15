@@ -855,3 +855,6 @@ msgstr "Seleccionar todo"
 
 msgid "No suggestions"
 msgstr "Sin sugerencias"
+
+msgid "Check spelling"
+msgstr "Revisar ortografía"

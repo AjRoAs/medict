@@ -102,6 +102,9 @@ export component NotepadWindow inherits Window {
     callback layout-changed();
     /// The caret moved: the word it left may now be checked.
     callback caret-moved();
+    /// Spell checking on or off (the notepad setting).
+    in property <bool> spellcheck: true;
+    callback spellcheck-toggled(bool);
     callback play();
     callback stop();
     /// Moves the playback back (`true`) or forward by the seek step.
@@ -286,6 +289,15 @@ export component NotepadWindow inherits Window {
                             editor.select-all();
                         }
                     }
+                    MenuSeparator { }
+                    MenuItem {
+                        title: @tr("Check spelling");
+                        checkable: true;
+                        checked: root.spellcheck;
+                        activated => {
+                            root.spellcheck-toggled(!root.spellcheck);
+                        }
+                    }
                 }
             }
             flick := Flickable {
@@ -371,6 +383,15 @@ export component NotepadWindow inherits Window {
                             title: @tr("Ignore");
                             activated => {
                                 root.spelling-ignore(mark.index);
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: @tr("Check spelling");
+                            checkable: true;
+                            checked: root.spellcheck;
+                            activated => {
+                                root.spellcheck-toggled(!root.spellcheck);
                             }
                         }
                     }

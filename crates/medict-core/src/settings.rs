@@ -171,6 +171,8 @@ pub struct NotepadSettings {
     pub clear_after_send: ClearAfterSend,
     /// Profile for dictations into the notepad; `None`: the active profile.
     pub profile: Option<String>,
+    /// Underline misspelled words in the notepad.
+    pub spellcheck: bool,
 }
 
 impl Default for NotepadSettings {
@@ -180,6 +182,7 @@ impl Default for NotepadSettings {
             always_on_top: true,
             clear_after_send: ClearAfterSend::Ask,
             profile: None,
+            spellcheck: true,
         }
     }
 }

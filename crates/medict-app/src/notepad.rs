@@ -583,6 +583,9 @@ fn connect(w: &NotepadWindow) {
     w.on_layout_changed(|| {
         with(Notepad::refresh_spelling);
     });
+    w.on_spellcheck_toggled(|on| {
+        with(|n| n.set_spellcheck(on));
+    });
     w.on_caret_moved(|| {
         with(Notepad::refresh_spelling);
     });
@@ -794,6 +797,10 @@ impl Notepad {
             .set_profiles(ModelRc::from(Rc::new(VecModel::from(labels))));
         self.window.set_profile_index(index as i32);
         self.window.set_on_top(settings.notepad.always_on_top);
+        if self.window.get_spellcheck() != settings.notepad.spellcheck {
+            self.window.set_spellcheck(settings.notepad.spellcheck);
+            self.check_spelling();
+        }
         self.window
             .set_store_enabled(settings.recording_store.enabled);
     }
@@ -1014,8 +1021,21 @@ impl Notepad {
             });
     }
 
+    /// Turns spell checking on or off and remembers it.
+    fn set_spellcheck(&mut self, on: bool) {
+        self.window.set_spellcheck(on);
+        self.update_settings(move |s| s.notepad.spellcheck = on);
+        self.check_spelling();
+    }
+
     /// Finds the misspelled words, places their squiggles and menus.
     fn check_spelling(&mut self) {
+        if !self.window.get_spellcheck() {
+            self.misspelled.clear();
+            self.window
+                .set_misspelled(ModelRc::from(Rc::new(VecModel::<SpellingMark>::default())));
+            return;
+        }
         // Typed text the window hasn't reported yet: wait for it.
         if self.window.get_text().as_str() != self.doc.text {
             self.refresh_spelling();

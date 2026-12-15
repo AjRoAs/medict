@@ -855,3 +855,6 @@ msgstr "Select all"
 
 msgid "No suggestions"
 msgstr "No suggestions"
+
+msgid "Check spelling"
+msgstr "Check spelling"
