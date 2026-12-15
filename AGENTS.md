@@ -45,6 +45,10 @@ Run fmt, clippy and tests before committing. There is no CI for them: run them l
 
 CLI flags: `--toggle-transcription`, `--cancel`, `--start-hidden`, `--debug`, `--inspect-target` (diagnose the focused text field; runs locally, never forwarded), `--help`.
 
+## UI design
+
+Read [DESIGN.md](DESIGN.md) before changing any `.slint` file: colour roles, type, spacing, component states, accessibility and text rules.
+
 ## i18n
 
 User-facing UI strings use Slint `@tr("...")`. Translations are gettext `.po` files in `crates/medict-app/i18n/<lang>/LC_MESSAGES/medict.po` (currently `en`, `es`). Add a string in `.slint` with `@tr`, then add the msgid to every `.po`.
