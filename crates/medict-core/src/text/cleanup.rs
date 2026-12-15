@@ -1,3 +1,5 @@
+use super::Unit;
+use crate::profiles::{Capitals, Profile};
 use regex::Regex;
 use std::sync::LazyLock as Lazy;
 
@@ -225,11 +227,15 @@ pub fn remove_filler_words(
 ///
 /// Kept separate from [`remove_filler_words`] so disabling filler deletion
 /// does not also disable the existing repeated-word and whitespace cleanup.
-pub fn normalize_transcription_output(text: &str) -> String {
+pub fn normalize_transcription_output(text: &str, collapse_repeats: bool) -> String {
     let lines: Vec<String> = text
         .split('\n')
         .map(|line| {
-            let collapsed = collapse_stutters(line);
+            let collapsed = if collapse_repeats {
+                collapse_stutters(line)
+            } else {
+                line.to_string()
+            };
             MULTI_SPACE_PATTERN
                 .replace_all(&collapsed, " ")
                 .trim()
@@ -292,11 +298,103 @@ pub fn capitalize_sentences(text: &str) -> String {
     out
 }
 
-/// Full cleanup stage: fillers, stutters, spacing and capitalization.
-pub fn clean(text: &str, language: &OutputLanguageEvidence) -> String {
-    let filtered = remove_filler_words(text, language, &None, true);
-    let normalized = normalize_transcription_output(&filtered);
-    capitalize_sentences(&fix_sign_spacing(&normalized))
+/// Removes the profile's own fillers (words or short phrases) in one pass.
+fn remove_own_fillers(text: &str, fillers: &[String]) -> String {
+    let mut phrases: Vec<String> = fillers
+        .iter()
+        .map(|f| {
+            let words: Vec<String> = f.split_whitespace().map(regex::escape).collect();
+            words.join(r"\s+")
+        })
+        .filter(|f| !f.is_empty())
+        .collect();
+    if phrases.is_empty() {
+        return text.to_string();
+    }
+    phrases.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    match Regex::new(&format!(r"(?i)\b(?:{})\b[,.]?", phrases.join("|"))) {
+        Ok(pattern) => remove_filler_matches(text, &pattern),
+        Err(_) => text.to_string(),
+    }
+}
+
+/// Which of `words` (lower case) the filler stage drops.
+pub(super) fn dropped(
+    words: &[String],
+    language: &OutputLanguageEvidence,
+    profile: &Profile,
+) -> Vec<bool> {
+    let mut drop = vec![false; words.len()];
+    if !profile.remove_fillers {
+        return drop;
+    }
+    for (i, word) in words.iter().enumerate() {
+        drop[i] |= is_filler_word(word, language);
+        for filler in &profile.fillers {
+            let filler = filler.to_lowercase();
+            let parts: Vec<&str> = filler.split_whitespace().collect();
+            let Some((last, rest)) = parts.split_last() else {
+                continue;
+            };
+            let end = i + parts.len();
+            if end <= words.len()
+                && words[i..end - 1].iter().eq(rest.iter())
+                && words[end - 1].trim_end_matches([',', '.']) == *last
+            {
+                drop[i..end].fill(true);
+            }
+        }
+    }
+    drop
+}
+
+/// `text` in upper case, except the unit symbols after a figure ("5 mg").
+fn uppercase(text: &str, units: &[Unit]) -> String {
+    let symbol = |word: &str| {
+        let core = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        let core = core.trim_end_matches(['.', ',', ';', ':', ')', '?', '!']);
+        !core.is_empty() && units.iter().any(|u| u.symbol == core)
+    };
+    let mut after_figure = false;
+    let mut out = String::with_capacity(text.len());
+    for piece in text.split_inclusive([' ', '\n']) {
+        let word = piece.trim_end_matches([' ', '\n']);
+        let figure = word.starts_with(|c: char| c.is_ascii_digit());
+        if (after_figure || figure) && symbol(word) {
+            out.push_str(piece);
+        } else {
+            out.push_str(&piece.to_uppercase());
+        }
+        after_figure = word.ends_with(|c: char| c.is_ascii_digit());
+    }
+    out
+}
+
+/// Full cleanup stage: fillers, stutters, spacing and capital letters, as
+/// `profile` asks for them.
+pub fn clean(
+    text: &str,
+    language: &OutputLanguageEvidence,
+    profile: &Profile,
+    units: &[Unit],
+) -> String {
+    let filtered = if profile.remove_fillers {
+        remove_filler_words(
+            &remove_own_fillers(text, &profile.fillers),
+            language,
+            &None,
+            true,
+        )
+    } else {
+        text.to_string()
+    };
+    let normalized = normalize_transcription_output(&filtered, profile.collapse_repeats);
+    let spaced = fix_sign_spacing(&normalized);
+    match profile.capitals {
+        Capitals::Sentence => capitalize_sentences(&spaced),
+        Capitals::Model => spaced,
+        Capitals::Upper => uppercase(&spaced, units),
+    }
 }
 
 #[cfg(test)]
@@ -312,7 +410,7 @@ mod tests {
     ) -> String {
         let language = OutputLanguageEvidence::UserSelected(language.to_string());
         let filtered = remove_filler_words(text, &language, custom_filler_words, true);
-        normalize_transcription_output(&filtered)
+        normalize_transcription_output(&filtered, true)
     }
 
     #[test]
@@ -483,7 +581,7 @@ mod tests {
             true,
         );
         assert_eq!(
-            normalize_transcription_output(&filtered),
+            normalize_transcription_output(&filtered, true),
             "bueno creo que um ha llegado"
         );
 
@@ -494,7 +592,7 @@ mod tests {
             true,
         );
         assert_eq!(
-            normalize_transcription_output(&cyrillic),
+            normalize_transcription_output(&cyrillic, true),
             "я думаю это работает"
         );
     }
@@ -504,7 +602,7 @@ mod tests {
         let text = "äh ich glaube ähm das passt";
 
         let unknown = remove_filler_words(text, &OutputLanguageEvidence::Unknown, &None, true);
-        assert_eq!(normalize_transcription_output(&unknown), text);
+        assert_eq!(normalize_transcription_output(&unknown, true), text);
 
         let result = filter_transcription_output(text, "de", &None);
         assert_eq!(result, "ich glaube das passt");
@@ -526,7 +624,10 @@ mod tests {
             &None,
             true,
         );
-        assert_eq!(normalize_transcription_output(&model), "I think this works");
+        assert_eq!(
+            normalize_transcription_output(&model, true),
+            "I think this works"
+        );
 
         let text = remove_filler_words(
             "euh je pense que ça marche",
@@ -535,7 +636,7 @@ mod tests {
             true,
         );
         assert_eq!(
-            normalize_transcription_output(&text),
+            normalize_transcription_output(&text, true),
             "je pense que ça marche"
         );
     }
@@ -557,7 +658,7 @@ mod tests {
         let text = "customword should be removed but um should remain";
 
         let filtered = remove_filler_words(text, &OutputLanguageEvidence::Unknown, &custom, true);
-        let result = normalize_transcription_output(&filtered);
+        let result = normalize_transcription_output(&filtered, true);
 
         assert_eq!(result, "should be removed but um should remain");
     }

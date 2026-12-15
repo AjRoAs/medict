@@ -169,6 +169,28 @@ export component IconBtn inherits Rectangle {
     }
 }
 
+/// `IconBtn` with its name shown on hover.
+export component TipIconBtn inherits Rectangle {
+    in property <string> commands;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 34px;
+    height: 30px;
+    IconBtn {
+        commands: root.commands;
+        label: root.label;
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+    Tooltip {
+        text: @markdown("\{root.label}");
+    }
+    @children
+}
+
 /// An on/off switch. `label` is read by screen readers.
 export component Toggle inherits Rectangle {
     in-out property <bool> checked;

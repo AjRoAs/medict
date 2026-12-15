@@ -1,8 +1,9 @@
 // Root of the app's UI: every top-level component the Rust side creates.
 //
 // The tray (`tray.slint`), the overlay pill (`overlay.slint`), the settings
-// window (`settings/`), the first-run wizard (`wizard.slint`) and the
-// dictation notepad (`notepad.slint`).
+// window (`settings/`), the first-run wizard (`wizard.slint`), the
+// dictation notepad (`notepad.slint`), the vocabulary window (`prompts.slint`) and
+// the text format window (`format.slint`).
 
 export { Tray, TrayState, ProfileItem } from "tray.slint";
 export { NoticeKind, NoticeText } from "notice.slint";
@@ -13,11 +14,27 @@ export { SettingsWindow, SettingsState, SettingsError } from "settings/window.sl
 export {
     ModelRow,
     ProfileRow,
-    ReplRow,
     ButtonRow,
     Chip,
     DeviceRow,
     DiagByte,
     DiagLine,
 } from "settings/state.slint";
+export {
+    PromptsWindow,
+    PromptsState,
+    PromptWord,
+    PromptPack,
+    PromptItem,
+    PromptSlot,
+    ContextFit,
+} from "prompts.slint";
+export { EditorProfile } from "editor.slint";
+export {
+    FormatWindow,
+    FormatState,
+    FormatReplacement,
+    FormatPair,
+    ModelSigns,
+} from "format.slint";
 export { NotepadWindow, NotepadConfirm, NotepadDictation, DoubtfulWord, SpellingMark, CaretPoint } from "notepad.slint";

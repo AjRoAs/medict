@@ -5,7 +5,7 @@
 // subset of `src/markdown.rs`: the toolbar writes it, the preview renders it.
 
 import { ComboBox, Palette } from "std-widgets.slint";
-import { Theme, Btn, IconBtn, Toggle, Badge, Icon } from "theme.slint";
+import { Theme, Btn, IconBtn, TipIconBtn, Toggle, Badge, Icon } from "theme.slint";
 
 /// A low-confidence word: its text and its index in Rust's list.
 export struct DoubtfulWord {
@@ -222,28 +222,6 @@ component ToolBtn inherits Rectangle {
     Tooltip {
         text: @markdown("\{root.tip}");
     }
-}
-
-/// `IconBtn` with its name shown on hover.
-component TipIconBtn inherits Rectangle {
-    in property <string> commands;
-    in property <string> label;
-    in property <bool> enabled: true;
-    callback clicked();
-    width: 34px;
-    height: 30px;
-    IconBtn {
-        commands: root.commands;
-        label: root.label;
-        enabled: root.enabled;
-        clicked => {
-            root.clicked();
-        }
-    }
-    Tooltip {
-        text: @markdown("\{root.label}");
-    }
-    @children
 }
 
 /// A row of the copy menu; `current` marks the "Copy all" mode.

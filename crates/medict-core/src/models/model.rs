@@ -72,6 +72,16 @@ impl ModelInfo {
         super::model_capabilities::supports_vocabulary(&self.family, &self.id)
     }
 
+    /// What this model uses besides the audio.
+    pub fn accepts(&self) -> crate::prompts::Accepts {
+        crate::prompts::Accepts::new(&self.family, self.supports_vocabulary())
+    }
+
+    /// How much of the text format this model can be asked for.
+    pub fn format_support(&self) -> super::model_capabilities::FormatSupport {
+        super::model_capabilities::format_support(&self.family, &self.id)
+    }
+
     /// Whether transcribe-rs can fine-tune this model (LoRA).
     pub fn supports_lora_training(&self) -> bool {
         super::model_capabilities::supports_lora_training(&self.family)

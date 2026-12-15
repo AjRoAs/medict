@@ -306,7 +306,15 @@ pub fn apply(text: &str, replacements: &[Replacement], custom_words: &[String]) 
     for r in replacements {
         t = apply_replacement(&t, &r.from, &r.to, r.case_sensitive);
     }
-    apply_custom_words(&t, custom_words, CUSTOM_WORD_THRESHOLD)
+    // `apply_custom_words` joins words with spaces: dictated line breaks and
+    // tabs must not go through it.
+    let is_break = |c: char| matches!(c, '\n' | '\t');
+    t.split_inclusive(is_break)
+        .map(|piece| {
+            let line = piece.trim_end_matches(is_break);
+            apply_custom_words(line, custom_words, CUSTOM_WORD_THRESHOLD) + &piece[line.len()..]
+        })
+        .collect()
 }
 
 /// Trailing words that a later fragment could still merge into a match.

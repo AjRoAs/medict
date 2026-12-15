@@ -1,5 +1,5 @@
 use medict_core::text::{process, StreamProcessor};
-use medict_core::{Profile, PunctuationMode, Replacement};
+use medict_core::{NumberStyle, Profile, PunctuationMode, Replacement};
 
 fn profile(lang: &str, mode: PunctuationMode) -> Profile {
     Profile {
@@ -7,14 +7,14 @@ fn profile(lang: &str, mode: PunctuationMode) -> Profile {
         name: "t".into(),
         language: lang.into(),
         punctuation: mode,
-        numbers: true,
+        numbers: NumberStyle::Digits,
         vocabulary: vec![],
         replacements: vec![Replacement {
             from: "fa".into(),
             to: "FA".into(),
             case_sensitive: false,
         }],
-        packs: vec![],
+        ..Profile::general()
     }
 }
 

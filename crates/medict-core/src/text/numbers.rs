@@ -6,6 +6,40 @@
 //! "cuarenta años" or "un paciente" is left as written.
 
 use super::{LangRules, TextChunk};
+use crate::profiles::{DigitKinds, Profile};
+
+/// What to convert, and how decimals are written.
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    pub kinds: DigitKinds,
+    pub units: bool,
+    /// `None`: the separator of the language.
+    pub separator: Option<char>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            kinds: DigitKinds::default(),
+            units: true,
+            separator: None,
+        }
+    }
+}
+
+impl Options {
+    pub fn of(profile: &Profile) -> Options {
+        Options {
+            kinds: profile.digit_kinds,
+            units: profile.units,
+            separator: profile.decimal_separator,
+        }
+    }
+
+    pub(super) fn separator(&self, rules: &LangRules) -> char {
+        self.separator.unwrap_or(rules.decimal_separator)
+    }
+}
 
 struct Tok {
     start: usize,
@@ -62,6 +96,7 @@ struct Ctx<'a> {
     s: &'a str,
     toks: Vec<Tok>,
     rules: &'a LangRules,
+    options: &'a Options,
 }
 
 enum W {
@@ -233,14 +268,27 @@ impl<'a> Ctx<'a> {
 
     /// Longest unit phrase following word `last`: (symbol, token end).
     fn match_unit(&self, last: usize) -> Option<(&'a str, usize)> {
+        self.unit_at(self.next_word(last, false)?)
+    }
+
+    /// Longest unit phrase that starts at word `first`.
+    fn unit_at(&self, first: usize) -> Option<(&'a str, usize)> {
+        if !self.options.units {
+            return None;
+        }
         let mut best: Option<(&str, usize, usize)> = None;
         for u in &self.rules.units {
             for ph in &u.phrases {
-                let mut pos = last;
+                let mut pos = first;
                 let mut n = 0;
                 let mut ok = true;
                 for pw in ph.split_whitespace() {
-                    match self.next_word(pos, false) {
+                    let at = if n == 0 {
+                        Some(first)
+                    } else {
+                        self.next_word(pos, false)
+                    };
+                    match at {
                         Some(p) if self.lower(p) == pw => {
                             pos = p;
                             n += 1;
@@ -257,6 +305,44 @@ impl<'a> Ctx<'a> {
             }
         }
         best.map(|(s, e, _)| (s, e))
+    }
+
+    /// A figure the model wrote itself ("5", "37.2", "120/80") right before
+    /// word `w`: its range in the text.
+    fn figure_before(&self, w: usize) -> Option<(usize, usize)> {
+        let gap = self.toks.get(w.checked_sub(1)?)?;
+        let text = &self.s[gap.start..gap.end];
+        let figure = text.trim_end_matches([' ', '\t']);
+        if gap.word || figure.len() == text.len() {
+            return None;
+        }
+        let from = figure
+            .rfind(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '/')))
+            .map_or(0, |i| {
+                i + figure[i..].chars().next().map_or(1, char::len_utf8)
+            });
+        let body = &figure[from..];
+        let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+        // "L5" is not a quantity.
+        let glued = from == 0 && w >= 2;
+        (digit(body.chars().next()) && digit(body.chars().last()) && !glued)
+            .then_some((gap.start + from, gap.start + figure.len()))
+    }
+
+    /// The words from `w` to the end of the chunk could still grow into a
+    /// longer unit phrase.
+    fn unit_could_grow(&self, w: usize) -> bool {
+        let mut rest = vec![self.lower(w)];
+        let mut p = w;
+        while let Some(n) = self.next_word(p, false) {
+            rest.push(self.lower(n));
+            p = n;
+        }
+        self.blank_after(p)
+            && self.rules.units.iter().flat_map(|u| &u.phrases).any(|ph| {
+                let pw: Vec<&str> = ph.split_whitespace().collect();
+                pw.len() > rest.len() && pw[..rest.len()] == rest[..]
+            })
     }
 
     /// The words after `last` up to the end of the chunk are an unfinished
@@ -289,6 +375,8 @@ impl<'a> Ctx<'a> {
 
 enum Step {
     Replace(String, usize),
+    /// Copy the text as it is up to this token.
+    Literal(usize),
     Carry,
     Keep,
 }
@@ -308,7 +396,11 @@ fn convert_at(cx: &Ctx, i: usize, is_final: bool) -> Step {
         if cx.lower(d) == rules.numbers.decimal {
             match cx.parse_fraction(d) {
                 Some((frac, fend)) => {
-                    repr = format!("{repr}{}{frac}", rules.decimal_separator);
+                    if !cx.options.kinds.decimals {
+                        return Step::Literal(fend);
+                    }
+                    let separator = cx.options.separator(rules);
+                    repr = format!("{repr}{separator}{frac}");
                     end = fend;
                     composite = true;
                 }
@@ -318,6 +410,9 @@ fn convert_at(cx: &Ctx, i: usize, is_final: bool) -> Step {
         } else if cx.lower(d) == rules.numbers.ratio && !n.lone_indef {
             match cx.next_word(d, false).and_then(|y| cx.parse_number(y)) {
                 Some(m) if !m.lone_indef => {
+                    if !cx.options.kinds.ratios {
+                        return Step::Literal(m.end);
+                    }
                     repr = format!("{repr}/{}", m.value);
                     end = m.end;
                     composite = true;
@@ -345,18 +440,87 @@ fn convert_at(cx: &Ctx, i: usize, is_final: bool) -> Step {
             return Step::Replace(s, uend);
         }
     }
-    if composite || n.words >= 2 {
+    if composite || (n.words >= 2 && cx.options.kinds.counts) {
         Step::Replace(repr, end)
+    } else if n.words >= 2 {
+        Step::Literal(end)
     } else {
         Step::Keep
     }
 }
 
-fn process(text: &str, rules: &LangRules, is_final: bool) -> (String, String) {
+/// `figure` with the separator of its decimals changed to `separator`. Three
+/// decimals are left alone: "1.500" is a thousand and a half.
+fn with_separator(figure: &str, separator: char) -> String {
+    match figure.split_once(['.', ',']) {
+        Some((whole, decimals))
+            if matches!(decimals.len(), 1 | 2)
+                && decimals.bytes().all(|b| b.is_ascii_digit())
+                && whole.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            format!("{whole}{separator}{decimals}")
+        }
+        _ => figure.to_string(),
+    }
+}
+
+/// "120 sobre 80" with the figures the model wrote, at the ratio word `i`.
+/// `None` when there is no whole figure on each side.
+fn ratio_of_figures(cx: &Ctx, i: usize, is_final: bool) -> Option<(usize, Step)> {
+    if !cx.options.kinds.ratios || cx.lower(i) != cx.rules.numbers.ratio {
+        return None;
+    }
+    let (start, end) = cx.figure_before(i)?;
+    let first = &cx.s[start..end];
+    if !first.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !is_final && cx.blank_after(i) {
+        return Some((start, Step::Carry));
+    }
+    let gap = cx.toks.get(i + 1)?;
+    let gap = &cx.s[gap.start..gap.end];
+    let second = gap.trim_start_matches([' ', '\t']);
+    let digits = second.bytes().take_while(u8::is_ascii_digit).count();
+    let mut after = second[digits..].chars();
+    let longer = matches!(after.next(), Some('.' | ',' | '/'))
+        && after.next().is_some_and(|c| c.is_ascii_digit());
+    (digits > 0 && second.len() < gap.len() && !longer)
+        .then(|| (start, Step::Replace(format!("{first}/{second}"), i + 2)))
+}
+
+/// The unit after a figure the model wrote ("5 miligramos" -> "5 mg").
+/// `None` when the word at `i` does not follow a figure.
+fn unit_after_figure(cx: &Ctx, i: usize, is_final: bool) -> Option<(usize, Step)> {
+    if !cx.options.units {
+        return None;
+    }
+    let (start, end) = cx.figure_before(i)?;
+    if !is_final && cx.unit_could_grow(i) {
+        return Some((start, Step::Carry));
+    }
+    let (symbol, unit_end) = cx.unit_at(i)?;
+    let figure = &cx.s[start..end];
+    // Degrees alone are a temperature only with decimals: "90 grados" is as
+    // likely an angle.
+    let bare = unit_end == i + 1;
+    if symbol.starts_with('°') && bare && !figure.contains(['.', ',']) {
+        return None;
+    }
+    let figure = with_separator(figure, cx.options.separator(cx.rules));
+    let glue = if symbol == "%" { "" } else { " " };
+    Some((
+        start,
+        Step::Replace(format!("{figure}{glue}{symbol}"), unit_end),
+    ))
+}
+
+fn process(text: &str, rules: &LangRules, options: &Options, is_final: bool) -> (String, String) {
     let cx = Ctx {
         s: text,
         toks: tokenize(text),
         rules,
+        options,
     };
     let mut out = String::with_capacity(text.len());
     let mut carry = String::new();
@@ -364,9 +528,30 @@ fn process(text: &str, rules: &LangRules, is_final: bool) -> (String, String) {
     while i < cx.toks.len() {
         let t = &cx.toks[i];
         if t.word {
+            let figure = ratio_of_figures(&cx, i, is_final);
+            if let Some((start, step)) = figure.or_else(|| unit_after_figure(&cx, i, is_final)) {
+                // The figure is already in `out`, copied with its gap.
+                out.truncate(out.len() - (t.start - start));
+                match step {
+                    Step::Replace(s, end) => {
+                        out.push_str(&s);
+                        i = end;
+                        continue;
+                    }
+                    _ => {
+                        carry = text[start..].to_string();
+                        break;
+                    }
+                }
+            }
             match convert_at(&cx, i, is_final) {
                 Step::Replace(s, end) => {
                     out.push_str(&s);
+                    i = end;
+                    continue;
+                }
+                Step::Literal(end) => {
+                    out.push_str(&text[t.start..cx.toks[end - 1].end]);
                     i = end;
                     continue;
                 }
@@ -379,6 +564,15 @@ fn process(text: &str, rules: &LangRules, is_final: bool) -> (String, String) {
         }
         out.push_str(&text[t.start..t.end]);
         i += 1;
+    }
+    // A decimal at the end changes its separator if a unit follows.
+    if !is_final && carry.is_empty() && options.units {
+        let kept = out.trim_end();
+        let from = kept.rfind(char::is_whitespace).map_or(0, |p| p + 1);
+        let last = &kept[from..];
+        if with_separator(last, '.') != last || with_separator(last, ',') != last {
+            carry = out.split_off(from);
+        }
     }
     (out, carry)
 }
@@ -393,12 +587,12 @@ fn join(carry: &str, text: &str) -> String {
 /// still grow, such as a chunk ending in a number word) is withheld in `carry`
 /// until the next chunk arrives or [`flush`] is called; pass the carry back as
 /// `input.carry` with the next fragment.
-pub fn apply(input: &TextChunk, rules: &LangRules) -> TextChunk {
-    let (text, carry) = process(&join(&input.carry, &input.text), rules, false);
+pub fn apply(input: &TextChunk, rules: &LangRules, options: &Options) -> TextChunk {
+    let (text, carry) = process(&join(&input.carry, &input.text), rules, options, false);
     TextChunk { text, carry }
 }
 
 /// End of stream: resolves a pending carry without waiting for more input.
-pub fn flush(carry: &str, rules: &LangRules) -> String {
-    process(carry, rules, true).0
+pub fn flush(carry: &str, rules: &LangRules, options: &Options) -> String {
+    process(carry, rules, options, true).0
 }

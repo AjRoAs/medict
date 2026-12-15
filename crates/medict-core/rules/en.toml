@@ -430,56 +430,70 @@ indefinite = ["one"]
 [[units]]
 phrases = ["milligrams", "milligram"]
 symbol = "mg"
+singular = "milligram"
 
 [[units]]
 phrases = ["grams", "gram"]
 symbol = "g"
+singular = "gram"
 
 [[units]]
 phrases = ["micrograms", "microgram"]
 symbol = "mcg"
+singular = "microgram"
 
 [[units]]
 phrases = ["milliliters", "milliliter", "millilitres", "millilitre"]
 symbol = "ml"
+singular = "milliliter"
 
 [[units]]
 phrases = ["liters", "liter", "litres", "litre"]
 symbol = "l"
+singular = "liter"
 
 [[units]]
 phrases = ["kilograms", "kilogram", "kilos", "kilo"]
 symbol = "kg"
+singular = "kilogram"
 
 [[units]]
 phrases = ["centimeters", "centimeter"]
 symbol = "cm"
+singular = "centimeter"
 
 [[units]]
 phrases = ["millimeters", "millimeter"]
 symbol = "mm"
+singular = "millimeter"
 
 [[units]]
 phrases = ["millimeters of mercury"]
 symbol = "mmHg"
+singular = "millimeter of mercury"
 
 [[units]]
 phrases = ["beats per minute", "beat per minute"]
 symbol = "bpm"
+singular = "beat per minute"
 
 [[units]]
 phrases = ["breaths per minute", "breath per minute"]
 symbol = "rpm"
+singular = "breath per minute"
 
 [[units]]
 phrases = ["international units", "international unit"]
 symbol = "IU"
+singular = "international unit"
 
 [[units]]
 phrases = ["percent"]
 symbol = "%"
+singular = "percent"
 
 [[units]]
 phrases = ["degrees", "degrees celsius", "degrees centigrade", "degree celsius"]
 symbol = "°C"
+singular = "degree"
 

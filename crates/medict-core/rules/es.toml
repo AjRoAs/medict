@@ -467,56 +467,72 @@ indefinite = ["un", "una", "uno"]
 [[units]]
 phrases = ["miligramos", "miligramo"]
 symbol = "mg"
+singular = "miligramo"
 
 [[units]]
 phrases = ["gramos", "gramo"]
 symbol = "g"
+singular = "gramo"
 
 [[units]]
 phrases = ["microgramos", "microgramo"]
 symbol = "mcg"
+singular = "microgramo"
 
 [[units]]
 phrases = ["mililitros", "mililitro"]
 symbol = "ml"
+singular = "mililitro"
 
 [[units]]
 phrases = ["litros", "litro"]
 symbol = "l"
+singular = "litro"
 
 [[units]]
 phrases = ["kilogramos", "kilogramo", "kilos", "kilo"]
 symbol = "kg"
+singular = "kilogramo"
 
 [[units]]
 phrases = ["centímetros", "centímetro", "centimetros", "centimetro"]
 symbol = "cm"
+singular = "centímetro"
 
 [[units]]
 phrases = ["milímetros", "milímetro", "milimetros", "milimetro"]
 symbol = "mm"
+singular = "milímetro"
 
 [[units]]
 phrases = ["milímetros de mercurio", "milimetros de mercurio"]
 symbol = "mmHg"
+singular = "milímetro de mercurio"
 
 [[units]]
 phrases = ["latidos por minuto", "latido por minuto"]
 symbol = "lpm"
+singular = "latido por minuto"
 
 [[units]]
 phrases = ["respiraciones por minuto", "respiración por minuto", "respiracion por minuto"]
 symbol = "rpm"
+singular = "respiración por minuto"
+feminine = true
 
 [[units]]
 phrases = ["unidades internacionales", "unidad internacional"]
 symbol = "UI"
+singular = "unidad internacional"
+feminine = true
 
 [[units]]
 phrases = ["por ciento"]
 symbol = "%"
+singular = "por ciento"
 
 [[units]]
 phrases = ["grados", "grados centígrados", "grados celsius", "grado", "grados centigrados"]
 symbol = "°C"
+singular = "grado"
 

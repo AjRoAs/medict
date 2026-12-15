@@ -13,8 +13,13 @@ fn norm(s: &str) -> String {
             carry: String::new(),
         },
         r,
+        &Default::default(),
     );
-    format!("{}{}", out.text, numbers::flush(&out.carry, r))
+    format!(
+        "{}{}",
+        out.text,
+        numbers::flush(&out.carry, r, &Default::default())
+    )
 }
 
 #[test]
@@ -76,6 +81,7 @@ fn carry_incomplete_decimal() {
             carry: String::new(),
         },
         rules(),
+        &Default::default(),
     );
     assert_eq!(out.text, "dosis de ");
     assert_eq!(out.carry, "tres coma");
@@ -90,6 +96,7 @@ fn carry_completes_in_next_chunk() {
             carry: String::new(),
         },
         r,
+        &Default::default(),
     );
     let b = numbers::apply(
         &TextChunk {
@@ -97,6 +104,7 @@ fn carry_completes_in_next_chunk() {
             carry: a.carry,
         },
         r,
+        &Default::default(),
     );
     assert_eq!(format!("{}{}", a.text, b.text), "dosis de 3,5 mg hoy");
     assert_eq!(b.carry, "");
@@ -112,6 +120,7 @@ fn carry_bare_number_and_ratio_and_conjunction() {
                 carry: String::new(),
             },
             r,
+            &Default::default(),
         )
     };
     let o = c("presion ciento veinte sobre");
@@ -157,7 +166,7 @@ fn loads_commands_for_task_4() {
 // ---- puntuación, vocabulario y limpieza (Task 4) ----
 
 use medict_core::text::process;
-use medict_core::{Profile, PunctuationMode, Replacement};
+use medict_core::{NumberStyle, Profile, PunctuationMode, Replacement};
 
 fn profile(lang: &str, mode: PunctuationMode) -> Profile {
     Profile {
@@ -165,10 +174,10 @@ fn profile(lang: &str, mode: PunctuationMode) -> Profile {
         name: "t".into(),
         language: lang.into(),
         punctuation: mode,
-        numbers: true,
+        numbers: NumberStyle::Digits,
         vocabulary: vec![],
         replacements: vec![],
-        packs: vec![],
+        ..Profile::general()
     }
 }
 

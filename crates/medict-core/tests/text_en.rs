@@ -12,8 +12,13 @@ fn norm(s: &str) -> String {
             carry: String::new(),
         },
         r,
+        &Default::default(),
     );
-    format!("{}{}", out.text, numbers::flush(&out.carry, r))
+    format!(
+        "{}{}",
+        out.text,
+        numbers::flush(&out.carry, r, &Default::default())
+    )
 }
 
 #[test]
@@ -54,6 +59,7 @@ fn carry_incomplete_decimal() {
             carry: String::new(),
         },
         rules(),
+        &Default::default(),
     );
     assert_eq!(out.text, "dose of ");
     assert_eq!(out.carry, "three point");
@@ -68,6 +74,7 @@ fn carry_completes_in_next_chunk() {
             carry: String::new(),
         },
         r,
+        &Default::default(),
     );
     assert_eq!(a.carry, "one hundred twenty over");
     let b = numbers::apply(
@@ -76,6 +83,7 @@ fn carry_completes_in_next_chunk() {
             carry: a.carry,
         },
         r,
+        &Default::default(),
     );
     assert_eq!(format!("{}{}", a.text, b.text), "pressure 120/80 today");
 }
@@ -93,7 +101,7 @@ fn loads_commands_for_task_4() {
 }
 
 use medict_core::text::process;
-use medict_core::{Profile, PunctuationMode};
+use medict_core::{NumberStyle, Profile, PunctuationMode};
 
 #[test]
 fn dictated_punctuation_en() {
@@ -102,10 +110,10 @@ fn dictated_punctuation_en() {
         name: "t".into(),
         language: "en".into(),
         punctuation: PunctuationMode::Dictated,
-        numbers: true,
+        numbers: NumberStyle::Digits,
         vocabulary: vec![],
         replacements: vec![],
-        packs: vec![],
+        ..Profile::general()
     };
     assert_eq!(
         process("patient is stable comma afebrile period", &p),
@@ -124,10 +132,10 @@ fn dictated_symbols_capitals_and_roman_numerals() {
         name: "t".into(),
         language: "en".into(),
         punctuation: PunctuationMode::Hybrid,
-        numbers: true,
+        numbers: NumberStyle::Digits,
         vocabulary: vec![],
         replacements: vec![],
-        packs: vec![],
+        ..Profile::general()
     };
     assert_eq!(
         process("cranial nerve roman numeral seven palsy", &p),

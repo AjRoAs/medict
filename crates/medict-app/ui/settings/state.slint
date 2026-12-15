@@ -34,12 +34,6 @@ export struct ProfileRow {
     active: bool,
 }
 
-export struct ReplRow {
-    from: string,
-    to: string,
-    case-sensitive: bool,
-}
-
 export struct ButtonRow {
     name: string,
     /// Index into `SettingsState.action-options`.
@@ -172,24 +166,27 @@ export global SettingsState {
     in-out property <string> editing-id;
     in-out property <string> edit-name;
     in-out property <int> edit-language: 1;
-    in-out property <int> edit-punctuation: 0;
-    in-out property <bool> edit-numbers: true;
-    /// Built-in vocabulary packs of the profile being edited.
-    in-out property <bool> edit-pack-medical: false;
-    in-out property <bool> edit-pack-radiology: false;
-    in property <[string]> vocabulary: [];
-    in property <[ReplRow]> replacements: [];
+    /// What the profile being edited has in the vocabulary window (as saved).
+    in property <int> own-words: 0;
+    in property <bool> pack-medical: false;
+    in property <bool> pack-radiology: false;
+    in property <string> context-name;
+    /// The profile being edited has never been saved.
+    in property <bool> editing-new: false;
+    /// What it has in the text format window (as saved): automatic, dictated
+    /// or hybrid; digits, words or unchanged.
+    in property <int> punctuation: 0;
+    in property <int> numbers: 0;
+    in property <int> own-replacements: 0;
     callback activate-profile(string);
     callback edit-profile(string);
     callback new-profile();
     callback save-profile();
     callback delete-profile();
-    callback add-vocabulary();
-    callback edit-vocabulary(int, string);
-    callback remove-vocabulary(int);
-    callback add-replacement();
-    callback edit-replacement(int, string, string, bool);
-    callback remove-replacement(int);
+    /// Opens the vocabulary window on the profile being edited.
+    callback open-prompts();
+    /// Opens the text format window on the profile being edited.
+    callback open-format();
 
     // Dictation devices
     in property <[DeviceRow]> devices: [];

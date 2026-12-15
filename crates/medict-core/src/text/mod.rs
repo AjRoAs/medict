@@ -3,18 +3,20 @@
 //! a number that might continue in the next fragment) is returned in `carry`
 //! and prepended to the next fragment.
 //!
-//! Fixed order: `numbers` -> `punctuation` -> `vocabulary` -> `cleanup`.
+//! Fixed order: `numbers` -> `punctuation` -> `spell` -> `vocabulary` ->
+//! `cleanup`.
 
 pub mod cleanup;
 pub mod numbers;
 pub mod packs;
 pub mod punctuation;
 pub mod rules;
+pub mod spell;
 pub mod vocabulary;
 
 pub use rules::{Command, LangRules, NumberWords, Unit};
 
-use crate::profiles::Profile;
+use crate::profiles::{DigitKinds, NumberStyle, Profile};
 use cleanup::OutputLanguageEvidence;
 use std::ops::Range;
 
@@ -47,17 +49,33 @@ fn evidence(profile: &Profile) -> OutputLanguageEvidence {
 
 /// Numbers stage over `text`; `is_final` also resolves the withheld carry.
 fn numbered(text: &str, profile: &Profile, is_final: bool) -> String {
-    match rules_for(profile) {
-        Some(r) if profile.numbers => {
+    let options = match profile.numbers {
+        NumberStyle::Keep => None,
+        NumberStyle::Digits => Some(numbers::Options::of(profile)),
+        // Dictated decimals become figures until `spell`, or the punctuation
+        // stage would take their "coma" for a command.
+        NumberStyle::Words => Some(numbers::Options {
+            kinds: DigitKinds {
+                counts: false,
+                decimals: true,
+                ratios: false,
+            },
+            units: false,
+            separator: None,
+        }),
+    };
+    match (rules_for(profile), &options) {
+        (Some(r), Some(options)) => {
             let out = numbers::apply(
                 &TextChunk {
                     text: text.to_string(),
                     carry: String::new(),
                 },
                 r,
+                options,
             );
             if is_final {
-                format!("{}{}", out.text, numbers::flush(&out.carry, r))
+                format!("{}{}", out.text, numbers::flush(&out.carry, r, options))
             } else {
                 out.text
             }
@@ -66,14 +84,23 @@ fn numbered(text: &str, profile: &Profile, is_final: bool) -> String {
     }
 }
 
-/// Punctuation, vocabulary and cleanup over text whose numbers are resolved.
+/// Punctuation, spelled numbers, vocabulary and cleanup over text whose numbers are resolved.
 fn render(text: &str, profile: &Profile) -> String {
-    let punctuated = match rules_for(profile) {
-        Some(r) => punctuation::apply(text, r, profile.punctuation),
+    let rules = rules_for(profile);
+    let punctuated = match rules {
+        Some(r) => {
+            let text = punctuation::apply(text, r, profile.punctuation);
+            if profile.numbers == NumberStyle::Words {
+                spell::apply(&text, r)
+            } else {
+                text
+            }
+        }
         None => text.to_string(),
     };
     let vocab = vocabulary::apply(&punctuated, &profile.replacements, &profile.vocabulary);
-    cleanup::clean(&vocab, &evidence(profile))
+    let units = rules.map_or(&[][..], |r| &r.units);
+    cleanup::clean(&vocab, &evidence(profile), profile, units)
 }
 
 /// Runs the whole pipeline over a complete text.
@@ -218,9 +245,8 @@ impl StreamProcessor {
         // a collapsible stutter; hold from the start of the run.
         let ev = evidence(p);
         let words: Vec<String> = text.split_whitespace().map(|w| w.to_lowercase()).collect();
-        let kept: Vec<usize> = (0..words.len())
-            .filter(|&i| !cleanup::is_filler_word(&words[i], &ev))
-            .collect();
+        let dropped = cleanup::dropped(&words, &ev, p);
+        let kept: Vec<usize> = (0..words.len()).filter(|&i| !dropped[i]).collect();
         let mut run = 0;
         if let Some(&last) = kept.last() {
             let n = kept
@@ -232,7 +258,23 @@ impl StreamProcessor {
                 run = words.len() - kept[kept.len() - n];
             }
         }
-        punct.max(vocab).max(run)
+        // The start of a filler phrase, and a figure whose wording depends on
+        // the word that follows.
+        let phrase = if p.remove_fillers {
+            let longest = p.fillers.iter().map(|f| f.split_whitespace().count());
+            longest.max().unwrap_or(0).saturating_sub(1)
+        } else {
+            0
+        };
+        let figure = p.numbers == NumberStyle::Words
+            && words
+                .last()
+                .is_some_and(|w| w.contains(|c: char| c.is_ascii_digit()));
+        punct
+            .max(vocab)
+            .max(run)
+            .max(phrase)
+            .max(usize::from(figure))
     }
 
     /// New text of `full` beyond what was already emitted.

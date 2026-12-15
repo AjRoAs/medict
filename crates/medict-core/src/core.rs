@@ -14,6 +14,7 @@ use crate::output::{
     active_window_id, clipboard, focus_window, MainThread, Output, PasteConfig, PasteOutcome,
 };
 use crate::profiles::{Profile, ProfileStore};
+use crate::prompts::PromptCounter;
 use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
 use crate::store::{
@@ -1253,6 +1254,17 @@ impl Core {
     /// Creates or replaces a profile (emits `ProfilesChanged`).
     pub fn save_profile(&self, profile: Profile) -> Result<()> {
         self.profiles.save(profile)
+    }
+
+    /// Changes part of a saved profile (emits `ProfilesChanged`).
+    pub fn update_profile(&self, id: &str, f: impl FnOnce(&mut Profile)) -> Result<()> {
+        self.profiles.update(id, f)
+    }
+
+    /// Counts prompts with the tokenizer of the downloaded model `id`. Reads
+    /// the model file: call it off the UI thread and keep the result.
+    pub fn prompt_counter(&self, id: &str) -> Result<PromptCounter> {
+        PromptCounter::open(&self.models.get_model_path(id)?)
     }
 
     /// Deletes a profile; the last one can't be deleted. Deleting the active

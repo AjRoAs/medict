@@ -11,6 +11,10 @@ use crate::profiles::PunctuationMode;
 
 const MODEL_PUNCTUATION: &[char] = &['.', ',', ';', ':', '?', '!', '¿', '¡'];
 
+/// Signs a model leaves at the end of a word in hybrid mode, around a command
+/// it did not understand ("sin fiebre, punto y aparte.").
+const TRAILING: &[char] = &['.', ',', ';', ':'];
+
 /// Lowercases and drops Spanish accents so "línea" and "linea" both match.
 fn fold(s: &str) -> String {
     s.chars()
@@ -144,9 +148,14 @@ fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)], numbers: &NumberWord
     let mut toks: Vec<Tok> = Vec::new();
     let mut i = 0;
     while i < words.len() {
-        let hit = cmds
-            .iter()
-            .find(|(p, _)| i + p.len() <= words.len() && keys[i..i + p.len()] == p[..]);
+        let hit = cmds.iter().find(|(p, c)| {
+            let Some((said, (last, start))) = keys.get(i..i + p.len()).zip(p.split_last()) else {
+                return false;
+            };
+            let end = &said[p.len() - 1];
+            said[..p.len() - 1] == *start
+                && (end == last || (c.action.is_none() && end.trim_end_matches(TRAILING) == last))
+        });
         if let Some((p, c)) = hit {
             if let Some(action) = c.action {
                 // Changes the next word; without one that fits, the phrase
@@ -165,6 +174,15 @@ fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)], numbers: &NumberWord
                 });
                 i += used;
                 continue;
+            }
+            // A dictated sign replaces the one the model put before it.
+            if c.output.starts_with(MODEL_PUNCTUATION) && !c.space_before {
+                if let Some(before) = toks.last_mut() {
+                    let kept = before.text.trim_end_matches(TRAILING).len();
+                    if kept > 0 {
+                        before.text.truncate(kept);
+                    }
+                }
             }
             toks.push(Tok {
                 text: c.output.clone(),
@@ -207,6 +225,15 @@ pub fn apply(text: &str, rules: &LangRules, mode: PunctuationMode) -> String {
 /// How many trailing words of `text` might still become part of a longer
 /// command phrase once more words arrive (so they must be held back).
 pub fn pending_tail(text: &str, rules: &LangRules, mode: PunctuationMode) -> usize {
+    let held = pending_command(text, rules, mode);
+    // The sign before a command goes away with it.
+    let mut before = text.split_whitespace().rev().skip(held);
+    let signed =
+        mode != PunctuationMode::Auto && before.next().is_some_and(|w| w.ends_with(TRAILING));
+    held + usize::from(signed)
+}
+
+fn pending_command(text: &str, rules: &LangRules, mode: PunctuationMode) -> usize {
     let cmds = applicable(rules, mode);
     if cmds.is_empty() {
         return 0;

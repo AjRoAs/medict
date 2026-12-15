@@ -18,6 +18,79 @@ pub enum PunctuationMode {
     Hybrid,
 }
 
+/// How numbers are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NumberStyle {
+    /// As the model wrote them.
+    #[default]
+    Keep,
+    Digits,
+    Words,
+}
+
+impl<'de> Deserialize<'de> for NumberStyle {
+    /// Also reads the on/off setting of older profiles.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Stored {
+            Switch(bool),
+            Style(String),
+        }
+        Ok(match Stored::deserialize(d)? {
+            Stored::Switch(true) => NumberStyle::Digits,
+            Stored::Switch(false) => NumberStyle::Keep,
+            Stored::Style(s) => match s.as_str() {
+                "digits" => NumberStyle::Digits,
+                "words" => NumberStyle::Words,
+                "keep" => NumberStyle::Keep,
+                other => {
+                    return Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["keep", "digits", "words"],
+                    ))
+                }
+            },
+        })
+    }
+}
+
+/// What is written as digits under [`NumberStyle::Digits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DigitKinds {
+    /// "cuarenta y cinco años" -> "45 años".
+    pub counts: bool,
+    /// "tres coma cinco" -> "3,5".
+    pub decimals: bool,
+    /// "ciento veinte sobre ochenta" -> "120/80".
+    pub ratios: bool,
+}
+
+impl Default for DigitKinds {
+    fn default() -> Self {
+        DigitKinds {
+            counts: true,
+            decimals: true,
+            ratios: true,
+        }
+    }
+}
+
+/// Who decides the capital letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Capitals {
+    /// Every sentence starts with one; the others stay as they are.
+    #[default]
+    Sentence,
+    /// As the model wrote them.
+    Model,
+    /// The whole text in upper case.
+    Upper,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Replacement {
     pub from: String,
@@ -37,7 +110,25 @@ pub struct Profile {
     #[serde(default)]
     pub punctuation: PunctuationMode,
     #[serde(default)]
-    pub numbers: bool,
+    pub capitals: Capitals,
+    #[serde(default)]
+    pub numbers: NumberStyle,
+    #[serde(default)]
+    pub digit_kinds: DigitKinds,
+    /// `None`: the one of the profile's language.
+    #[serde(default)]
+    pub decimal_separator: Option<char>,
+    /// Units after a number as symbols ("miligramos" -> "mg").
+    #[serde(default = "on")]
+    pub units: bool,
+    /// Drop "ehh", "uhm" and the like, plus the profile's own `fillers`.
+    #[serde(default = "on")]
+    pub remove_fillers: bool,
+    #[serde(default)]
+    pub fillers: Vec<String>,
+    /// Three or more of the same word in a row become one.
+    #[serde(default = "on")]
+    pub collapse_repeats: bool,
     #[serde(default)]
     pub vocabulary: Vec<String>,
     #[serde(default)]
@@ -45,10 +136,20 @@ pub struct Profile {
     /// Built-in vocabulary packs turned on (ids from [`crate::text::packs`]).
     #[serde(default)]
     pub packs: Vec<String>,
+    /// The context text in use (an id in [`crate::PromptLibrary`]).
+    #[serde(default)]
+    pub context: Option<String>,
+    /// The instruction in use per model id; a model without one transcribes.
+    #[serde(default)]
+    pub instructions: BTreeMap<String, String>,
 }
 
 fn default_language() -> String {
     "es".to_string()
+}
+
+fn on() -> bool {
+    true
 }
 
 impl Profile {
@@ -60,10 +161,19 @@ impl Profile {
             name: "General".into(),
             language: "es".into(),
             punctuation: PunctuationMode::Auto,
-            numbers: true,
+            capitals: Capitals::default(),
+            numbers: NumberStyle::Digits,
+            digit_kinds: DigitKinds::default(),
+            decimal_separator: None,
+            units: true,
+            remove_fillers: true,
+            fillers: Vec::new(),
+            collapse_repeats: true,
             vocabulary: Vec::new(),
             replacements: Vec::new(),
             packs: Vec::new(),
+            context: None,
+            instructions: BTreeMap::new(),
         }
     }
 
@@ -195,6 +305,22 @@ impl ProfileStore {
         Ok(())
     }
 
+    /// Changes part of a saved profile, keeping what `f` doesn't touch as it
+    /// is now (two windows edit different parts of the same profile).
+    pub fn update(&self, id: &str, f: impl FnOnce(&mut Profile)) -> Result<()> {
+        let mut guard = self.inner.profiles.lock().unwrap();
+        let current = guard
+            .get_mut(id)
+            .with_context(|| format!("profile {id:?} does not exist"))?;
+        let mut next = current.clone();
+        f(&mut next);
+        self.write(&next)?;
+        *current = next;
+        drop(guard);
+        self.inner.host.emit(CoreEvent::ProfilesChanged);
+        Ok(())
+    }
+
     pub fn delete(&self, id: &str) -> Result<()> {
         let mut guard = self.inner.profiles.lock().unwrap();
         if !guard.contains_key(id) {
@@ -229,5 +355,34 @@ mod tests {
         let pack = packs::terms(packs::RADIOLOGY, "es");
         assert_eq!(vocab.len(), 2 + pack.len() - 1);
         assert!(!vocab.iter().any(|t| t == "ecotomografía"));
+    }
+
+    #[test]
+    fn update_keeps_the_other_fields_and_survives_a_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _events) = Host::new(crate::Paths::in_dir(dir.path()));
+        let store = ProfileStore::load(&host);
+        let mut p = Profile::general();
+        p.replacements = vec![Replacement {
+            from: "eco".into(),
+            to: "ecotomografía".into(),
+            case_sensitive: false,
+        }];
+        store.save(p.clone()).unwrap();
+        // One window saves the prompts, the other one the name.
+        store
+            .update("general", |p| {
+                p.context = Some("c1".into());
+                p.instructions
+                    .insert("granite-4.1.gguf".into(), "i1".into());
+            })
+            .unwrap();
+        store.update("general", |p| p.name = "Otro".into()).unwrap();
+        let saved = ProfileStore::load(&host).get("general").unwrap();
+        assert_eq!(saved.name, "Otro");
+        assert_eq!(saved.replacements, p.replacements);
+        assert_eq!(saved.context.as_deref(), Some("c1"));
+        assert_eq!(saved.instructions["granite-4.1.gguf"], "i1");
+        assert!(store.update("gone", |_| {}).is_err());
     }
 }

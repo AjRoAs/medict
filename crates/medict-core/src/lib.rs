@@ -12,6 +12,7 @@ pub mod memory;
 pub mod models;
 pub mod output;
 pub mod profiles;
+pub mod prompts;
 pub mod settings;
 pub mod shortcuts;
 pub mod store;
@@ -24,7 +25,10 @@ pub use coordinator::{DictationInput, InputSource};
 pub use events::{CoreEvent, DictationState, Notice, NoticeCode, NoticeLevel};
 pub use host::{Host, Paths};
 pub use output::{InlineMainThread, MainThread};
-pub use profiles::{Profile, ProfileStore, PunctuationMode, Replacement};
+pub use profiles::{
+    Capitals, DigitKinds, NumberStyle, Profile, ProfileStore, PunctuationMode, Replacement,
+};
+pub use prompts::{PromptLibrary, PromptText};
 pub use settings::{
     Activation, AnchorSettings, ButtonAction, ChunkingSettings, ClearAfterSend, NotepadFont,
     NotepadSettings, PasteMethod, PlaybackSettings, RecordingStoreSettings, Settings,

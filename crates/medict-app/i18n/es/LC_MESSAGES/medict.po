@@ -280,9 +280,6 @@ msgstr "Activar"
 msgid "Text and profiles"
 msgstr "Texto y perfiles"
 
-msgid "A profile sets the language, punctuation, vocabulary and replacements applied to each dictation."
-msgstr "Un perfil define el idioma, la puntuación, el vocabulario y los reemplazos que se aplican a cada dictado."
-
 msgid "Edit profile"
 msgstr "Editar perfil"
 
@@ -301,29 +298,11 @@ msgstr "Dictada"
 msgid "Hybrid"
 msgstr "Híbrida"
 
-msgid "Numbers as digits"
-msgstr "Números en cifras"
-
 msgid "Vocabulary"
 msgstr "Vocabulario"
 
-msgid "Words and names the model should spell correctly."
-msgstr "Palabras y nombres que el modelo debe escribir bien."
-
-msgid "Add word"
-msgstr "Añadir palabra"
-
 msgid "Replacements"
 msgstr "Reemplazos"
-
-msgid "Text that is swapped after transcription."
-msgstr "Texto que se sustituye después de transcribir."
-
-msgid "From"
-msgstr "Desde"
-
-msgid "To"
-msgstr "Hacia"
 
 msgid "Match case"
 msgstr "Mayúsculas"
@@ -484,17 +463,11 @@ msgstr "Dictado sin conexión"
 msgid "One press starts recording and another ends it. Handy for long dictations."
 msgstr "Una pulsación empieza a grabar y otra termina. Útil para dictados largos."
 
-msgid "Only the marks you dictate are written: \"comma\", \"new paragraph\"."
-msgstr "Solo se escriben los signos que dictas: «coma», «punto y aparte»."
-
 msgid "Pastes through the clipboard and restores it afterwards."
 msgstr "Pega con el portapapeles y lo restaura después."
 
 msgid "Records while you hold the shortcut; letting go transcribes."
 msgstr "Graba mientras mantienes el atajo; al soltarlo se transcribe."
-
-msgid "Remove word"
-msgstr "Quitar palabra"
 
 msgid "Shortcut and activation"
 msgstr "Atajo y activación"
@@ -507,12 +480,6 @@ msgstr "Sistema"
 
 msgid "Text output"
 msgstr "Salida de texto"
-
-msgid "The model adds punctuation on its own."
-msgstr "El modelo pone los signos de puntuación por su cuenta."
-
-msgid "The model punctuates and also keeps the marks you dictate."
-msgstr "El modelo puntúa y además respeta los signos que dictas."
 
 msgid "The text is typed into the application while you talk."
 msgstr "El texto se escribe en la aplicación mientras hablas."
@@ -829,9 +796,6 @@ msgstr "Detener dictado"
 msgid "Specialty vocabulary"
 msgstr "Vocabulario de especialidad"
 
-msgid "Built-in term lists in the profile's language. They help models that accept vocabulary."
-msgstr "Listas de términos incluidas, en el idioma del perfil. Ayudan a los modelos que aceptan vocabulario."
-
 msgid "General medicine"
 msgstr "Medicina general"
 
@@ -923,3 +887,649 @@ msgstr "Markdown"
 
 msgid "Microphone level"
 msgstr "Nivel del micrófono"
+
+msgid "New context"
+msgstr "Contexto nuevo"
+
+msgid "New instruction"
+msgstr "Instrucción nueva"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "My words"
+msgstr "Mis palabras"
+
+msgid "Names and terms the model should spell correctly. If they don't all fit, the ones at the top go first."
+msgstr "Nombres y términos que el modelo debe escribir bien. Si no caben todos, entran primero los de arriba."
+
+msgid "Add words"
+msgstr "Añadir palabras"
+
+msgid "Add a word, or several separated by commas"
+msgstr "Añadir palabra, o varias separadas por comas"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Doesn't fit"
+msgstr "No entra"
+
+msgid "Move {} up"
+msgstr "Subir {}"
+
+msgid "Move {} down"
+msgstr "Bajar {}"
+
+msgid "Remove {}"
+msgstr "Quitar {}"
+
+msgid "This profile has no words of its own."
+msgstr "Este perfil no tiene palabras propias."
+
+msgid "Built-in lists, in the profile's language. They go after your words."
+msgstr "Listas incluidas, en el idioma del perfil. Van después de tus palabras."
+
+msgid "{n} term"
+msgid_plural "{n} terms"
+msgstr[0] "{n} término"
+msgstr[1] "{n} términos"
+
+msgid "no effect with this model"
+msgstr "sin efecto con este modelo"
+
+msgid "none fit"
+msgstr "no entra ninguno"
+
+msgid "{n} fits"
+msgid_plural "{n} fit"
+msgstr[0] "entra {n}"
+msgstr[1] "entran {n}"
+
+msgid "Hide terms"
+msgstr "Ocultar términos"
+
+msgid "Show terms"
+msgstr "Ver términos"
+
+msgid "… and {} more"
+msgstr "… y {} más"
+
+msgid "What the model receives"
+msgstr "Lo que recibe el modelo"
+
+msgid "No model downloaded"
+msgstr "Ningún modelo descargado"
+
+msgid "Your instruction"
+msgstr "Tu instrucción"
+
+msgid "Text before the audio"
+msgstr "Texto previo al audio"
+
+msgid "System message"
+msgstr "Mensaje de sistema"
+
+msgid "The model's transcription request, with your terms"
+msgstr "Petición de transcripción del modelo, con tus términos"
+
+msgid "Phrases favoured while transcribing"
+msgstr "Frases con prioridad al transcribir"
+
+msgid "Only the audio"
+msgstr "Solo el audio"
+
+msgid "Space used"
+msgstr "Espacio usado"
+
+msgid "{} of {} tokens"
+msgstr "{} de {} tokens"
+
+msgid "Specialty"
+msgstr "Especialidad"
+
+msgid "Context"
+msgstr "Contexto"
+
+msgid "The space used could not be counted for this model. The end of a long list may not fit."
+msgstr "No se pudo contar el espacio usado con este modelo. Puede que el final de una lista larga no entre."
+
+msgid "Nothing besides the audio"
+msgstr "Nada además del audio"
+
+msgid "Left out"
+msgstr "Se queda fuera"
+
+msgid "{n} vocabulary term"
+msgid_plural "{n} vocabulary terms"
+msgstr[0] "{n} término de vocabulario"
+msgstr[1] "{n} términos de vocabulario"
+
+msgid "{n} term, from the end of the list"
+msgid_plural "{n} terms, from the end of the list"
+msgstr[0] "{n} término, desde el final de la lista"
+msgstr[1] "{n} términos, desde el final de la lista"
+
+msgid "The context “{}”"
+msgstr "El contexto «{}»"
+
+msgid "The beginning of the context “{}”"
+msgstr "El comienzo del contexto «{}»"
+
+msgid "After transcribing"
+msgstr "Después de transcribir"
+
+msgid "Your own words also correct the text, with any model. The specialty lists don't."
+msgstr "Tus palabras propias también corrigen el texto, con cualquier modelo. Las listas de especialidad no."
+
+msgid "Without words of your own there are no vocabulary corrections."
+msgstr "Sin palabras propias no hay correcciones de vocabulario."
+
+msgid "Not used by this model"
+msgstr "No lo usa este modelo"
+
+msgid "There are no downloaded models. What you write here is kept for when there is one."
+msgstr "No hay modelos descargados. Lo que escribas aquí se guarda para cuando haya uno."
+
+msgid "{} doesn't use vocabulary. Your words only correct the text after transcribing; the specialty lists do nothing."
+msgstr "{} no usa vocabulario. Tus palabras solo corrigen el texto después de transcribir; las listas de especialidad no hacen nada."
+
+msgid "The instruction “{}” turns the vocabulary off in {}."
+msgstr "La instrucción «{}» anula el vocabulario en {}."
+
+msgid "{} doesn't use context. What you save here works with Whisper and Qwen3-ASR."
+msgstr "{} no usa contexto. Lo que guardes aquí servirá con Whisper y Qwen3-ASR."
+
+msgid "The vocabulary fills the space {} has, and the context doesn't fit."
+msgstr "El vocabulario llena el espacio de {} y el contexto no entra."
+
+msgid "The context doesn't fit whole: only its end is kept."
+msgstr "El contexto no cabe entero: se conserva solo el final."
+
+msgid "{} doesn't follow instructions."
+msgstr "{} no sigue instrucciones."
+
+msgid "With an instruction of your own the model can summarize, omit or add text. Check the result before you sign it. The vocabulary stops being used."
+msgstr "Con una instrucción propia el modelo puede resumir, omitir o añadir texto. Revisa el resultado antes de firmarlo. El vocabulario deja de aplicarse."
+
+msgid "Back to transcribing"
+msgstr "Volver a transcribir"
+
+msgid "Turn the lists off"
+msgstr "Apagar las listas"
+
+msgid "Vocabulary and prompts"
+msgstr "Vocabulario y prompts"
+
+msgid "What each profile sends to the model besides the audio."
+msgstr "Lo que cada perfil envía al modelo además del audio."
+
+msgid "Takes vocabulary and context. They share a small space."
+msgstr "Acepta vocabulario y contexto. Los dos comparten un espacio pequeño."
+
+msgid "Takes vocabulary and context."
+msgstr "Acepta vocabulario y contexto."
+
+msgid "Takes vocabulary or an instruction of your own, not both."
+msgstr "Acepta vocabulario o una instrucción propia, no las dos cosas."
+
+msgid "Takes vocabulary. It doesn't use context or instructions."
+msgstr "Acepta vocabulario. No usa contexto ni instrucciones."
+
+msgid "Takes only the audio. It doesn't use vocabulary, context or instructions."
+msgstr "Solo recibe el audio. No usa vocabulario, contexto ni instrucciones."
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "In use"
+msgstr "En uso"
+
+msgid "Not in use"
+msgstr "No está en uso"
+
+msgid "Off because of the instruction"
+msgstr "Anulado por la instrucción"
+
+msgid "{} of {} fit"
+msgstr "Entran {} de {}"
+
+msgid "No context"
+msgstr "Sin contexto"
+
+msgid "Fits in part"
+msgstr "Entra en parte"
+
+msgid "Instruction"
+msgstr "Instrucción"
+
+msgid "Transcribe"
+msgstr "Transcribir"
+
+msgid "A sample text in the style of your reports. The model reads it as if it came just before the dictation."
+msgstr "Un texto de ejemplo con el estilo de tus informes. El modelo lo lee como si viniera justo antes del dictado."
+
+msgid "The model starts with no previous text."
+msgstr "El modelo empieza sin texto previo."
+
+msgid "Add context"
+msgstr "Añadir contexto"
+
+msgid "Write sentences like the ones you dictate. It can't give orders. Changes reach every profile that uses it."
+msgstr "Escribe frases como las que dictas. No sirve para dar órdenes. Los cambios se aplican a todos los perfiles que lo usen."
+
+msgid "Delete context"
+msgstr "Borrar contexto"
+
+msgid "Delete this context?"
+msgstr "¿Borrar este contexto?"
+
+msgid "Instruction for {}"
+msgstr "Instrucción para {}"
+
+msgid "What the model is asked to do. The choice is saved for this profile and this model."
+msgstr "Lo que se le pide al modelo. La elección se guarda para este perfil y este modelo."
+
+msgid "The model's own transcription task, with no text added."
+msgstr "La tarea de transcripción del modelo, sin texto añadido."
+
+msgid "Add instruction"
+msgstr "Añadir instrucción"
+
+msgid "Changes reach every profile that uses it."
+msgstr "Los cambios se aplican a todos los perfiles que la usen."
+
+msgid "Delete instruction"
+msgstr "Borrar instrucción"
+
+msgid "Delete this instruction?"
+msgstr "¿Borrar esta instrucción?"
+
+msgid "Downloaded models that follow instructions"
+msgstr "Modelos descargados que siguen instrucciones"
+
+msgid "Choose one to edit its instruction. It doesn't change the model you dictate with."
+msgstr "Elige uno para editar su instrucción. No cambia el modelo con el que dictas."
+
+msgid "None. Granite Speech and Voxtral follow instructions; download one in Settings, under Models."
+msgstr "Ninguno. Granite Speech y Voxtral siguen instrucciones; descarga uno en Ajustes, en Modelos."
+
+msgid "The changes could not be saved"
+msgstr "No se pudieron guardar los cambios"
+
+msgid "Unsaved changes"
+msgstr "Cambios sin guardar"
+
+msgid "No pending changes"
+msgstr "Sin cambios pendientes"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Save the profile to add its vocabulary."
+msgstr "Guarda el perfil para añadir su vocabulario."
+
+msgid "{n} word of your own"
+msgid_plural "{n} words of your own"
+msgstr[0] "{n} palabra propia"
+msgstr[1] "{n} palabras propias"
+
+msgid "context “{}”"
+msgstr "contexto «{}»"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "new line"
+msgstr "línea nueva"
+
+msgid "paragraph"
+msgstr "párrafo"
+
+msgid "tab"
+msgstr "tabulador"
+
+msgid "Text format"
+msgstr "Formato del texto"
+
+msgid "The signs stay as the model gives them."
+msgstr "Los signos quedan como los da el modelo."
+
+msgid "Only the signs you dictate are written: “comma”, “new paragraph”."
+msgstr "Solo se escriben los signos que dictas: «coma», «punto y aparte»."
+
+msgid "The model punctuates, and the commands you dictate are followed too."
+msgstr "El modelo puntúa y además se cumplen las órdenes que dictas."
+
+msgid "With {} nobody puts the signs."
+msgstr "Con {} no hay quien ponga los signos."
+
+msgid "{} is asked for text with signs and capitals."
+msgstr "A {} se le pide el texto con signos y mayúsculas."
+
+msgid "{} punctuates on its own."
+msgstr "{} puntúa por su cuenta."
+
+msgid "{} gives the text without signs, and medict puts yours."
+msgstr "{} entrega el texto sin signos y medict pone los tuyos."
+
+msgid "{} is asked for text without signs, and medict puts yours."
+msgstr "A {} se le pide el texto sin signos y medict pone los tuyos."
+
+msgid "The punctuation of {} can't be turned off, so medict removes it and puts yours."
+msgstr "La puntuación de {} no se puede apagar, así que medict la borra y pone la tuya."
+
+msgid "{} puts no signs: there will only be the ones you dictate."
+msgstr "{} no pone signos: solo habrá los que dictes."
+
+msgid "{} is asked for punctuated text, and medict follows your commands."
+msgstr "A {} se le pide el texto puntuado y medict cumple tus órdenes."
+
+msgid "{} punctuates on its own, and medict follows your commands."
+msgstr "{} puntúa por su cuenta y medict cumple tus órdenes."
+
+msgid "Capitals"
+msgstr "Mayúsculas"
+
+msgid "medict starts every sentence with a capital and leaves the others as they are."
+msgstr "medict pone mayúscula al empezar cada frase y respeta las demás."
+
+msgid "For reports that are delivered in capitals."
+msgstr "Para informes que se entregan en mayúsculas."
+
+msgid "{} gives everything in lower case."
+msgstr "{} lo entrega todo en minúsculas."
+
+msgid "medict doesn't touch the capitals."
+msgstr "medict no toca las mayúsculas."
+
+msgid "Start of sentence"
+msgstr "Inicio de frase"
+
+msgid "As the model gives them"
+msgstr "Como las da el modelo"
+
+msgid "All capitals"
+msgstr "Todo en mayúsculas"
+
+msgid "Dictated commands"
+msgstr "Órdenes dictadas"
+
+msgid "{} commands. They work with “Dictated” or “Hybrid”."
+msgstr "{} órdenes. Se usan con «Dictada» o «Híbrida»."
+
+msgid "{} commands in use."
+msgstr "{} órdenes activas."
+
+msgid "{} of {} in use. The ambiguous ones, like “comma”, only with “Dictated”."
+msgstr "{} de {} activas. Las ambiguas, como «coma», solo con «Dictada»."
+
+msgid "Hide commands"
+msgstr "Ocultar órdenes"
+
+msgid "Show commands"
+msgstr "Ver órdenes"
+
+msgid "Numbers"
+msgstr "Números"
+
+msgid "“one hundred twenty over eighty” is written “120/80”."
+msgstr "«ciento veinte sobre ochenta» se escribe «120/80»."
+
+msgid "“120/80” is written “one hundred twenty over eighty”."
+msgstr "«120/80» se escribe «ciento veinte sobre ochenta»."
+
+msgid "Numbers stay as the model gives them."
+msgstr "Los números quedan como los entrega el modelo."
+
+msgid "As digits"
+msgstr "En cifras"
+
+msgid "In words"
+msgstr "En letras"
+
+msgid "Unchanged"
+msgstr "Sin cambios"
+
+msgid "{} usually writes digits."
+msgstr "{} suele escribir cifras."
+
+msgid "{} decides."
+msgstr "Decide {}."
+
+msgid "{} is asked for digits, and medict adds the units."
+msgstr "A {} se le piden en cifras y medict completa las unidades."
+
+msgid "{} is asked for words, and medict goes over the rest."
+msgstr "A {} se le piden en letras y medict repasa el resto."
+
+msgid "{} usually writes digits. medict converts the rest and adds the units."
+msgstr "{} suele escribir cifras. medict pasa el resto y pone las unidades."
+
+msgid "{} usually writes digits. medict turns them into words."
+msgstr "{} suele escribir cifras. medict las pasa a letras."
+
+msgid "{} isn't asked for anything: medict makes the change."
+msgstr "A {} no se le pide nada: el cambio lo hace medict."
+
+msgid "medict turns the digits {} writes into words."
+msgstr "medict pasa a letras las cifras que escriba {}."
+
+msgid "What is written as digits"
+msgstr "Qué se pasa a cifras"
+
+msgid "A number of one word stays in words, unless a unit follows: “two children”."
+msgstr "Un número de una sola palabra se queda en letras, salvo si le sigue una unidad: «dos hijos»."
+
+msgid "Quantities"
+msgstr "Cantidades"
+
+msgid "“forty five years” → “45 years”"
+msgstr "«cuarenta y cinco años» → «45 años»"
+
+msgid "Decimals"
+msgstr "Decimales"
+
+msgid "“thirty seven point two” → “{}”"
+msgstr "«treinta y siete coma dos» → «{}»"
+
+msgid "Ratios"
+msgstr "Razones"
+
+msgid "“one hundred twenty over eighty” → “120/80”"
+msgstr "«ciento veinte sobre ochenta» → «120/80»"
+
+msgid "Decimal separator"
+msgstr "Separador decimal"
+
+msgid "Comma in Spanish, point in English."
+msgstr "En español, coma; en inglés, punto."
+
+msgid "Comma"
+msgstr "Coma"
+
+msgid "Point"
+msgstr "Punto"
+
+msgid "My replacements"
+msgstr "Mis reemplazos"
+
+msgid "They change a whole word or phrase, never part of a word. They work with any model."
+msgstr "Cambian una palabra o frase completa: «fa» no toca «fármaco». Funcionan con cualquier modelo."
+
+msgid "Heard"
+msgstr "Se oye"
+
+msgid "Written"
+msgstr "Se escribe"
+
+msgid "This profile has no replacements."
+msgstr "Este perfil no tiene reemplazos."
+
+msgid "Built-in substitutions"
+msgstr "Sustituciones incluidas"
+
+msgid "medict's lists, in the profile's language. Your replacements go after them and win."
+msgstr "Listas de medict, en el idioma del perfil. Tus reemplazos van después y mandan."
+
+msgid "Clinical units"
+msgstr "Unidades clínicas"
+
+msgid "{} units, after a number"
+msgstr "{} unidades, detrás de un número"
+
+msgid "Only with the numbers as digits"
+msgstr "Solo con los números en cifras"
+
+msgid "Hide units"
+msgstr "Ocultar unidades"
+
+msgid "Show units"
+msgstr "Ver unidades"
+
+msgid "My fillers"
+msgstr "Mis muletillas"
+
+msgid "Always removed, also where they are a normal word. Avoid words like “well”."
+msgstr "Se quitan siempre, también cuando son una palabra normal. Evita «este» o «bueno»."
+
+msgid "Add fillers"
+msgstr "Añadir muletillas"
+
+msgid "Fillers"
+msgstr "Muletillas"
+
+msgid "Sounds like “uhm” or “mmm”."
+msgstr "Sonidos como «ehh», «uhm» o «mmm»."
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "{} is asked for a clean text, which can also drop repetitions and false starts. medict goes over the result."
+msgstr "A {} se le pide un texto limpio, que también puede omitir repeticiones y frases a medias. medict repasa el resultado."
+
+msgid "{} is asked for a literal text."
+msgstr "A {} se le pide un texto literal."
+
+msgid "medict removes the ones {} transcribes."
+msgstr "medict quita las que {} transcriba."
+
+msgid "The ones {} transcribes are written."
+msgstr "Se escriben las que {} transcriba."
+
+msgid "Repeated words"
+msgstr "Palabras repetidas"
+
+msgid "Three or more in a row become one: “the the the liver” → “the liver”"
+msgstr "Tres veces seguidas o más se quedan en una: «el el el hígado» → «el hígado»"
+
+msgid "Model and medict"
+msgstr "Modelo y medict"
+
+msgid "Nobody"
+msgstr "Nadie"
+
+msgid "Kept"
+msgstr "Se conservan"
+
+msgid "Test"
+msgstr "Prueba"
+
+msgid "{} doesn't transcribe this language. The test only shows medict's rules."
+msgstr "{} no transcribe este idioma. La prueba solo enseña las reglas de medict."
+
+msgid "Sample text. Write your own to try the rules."
+msgstr "Texto de ejemplo. Escribe el tuyo para probar las reglas."
+
+msgid "What the model gives"
+msgstr "Lo que entrega el modelo"
+
+msgid "What is written"
+msgstr "Lo que se escribe"
+
+msgid "In bold, what medict has changed."
+msgstr "En negrita, lo que ha cambiado medict."
+
+msgid "Who does each thing"
+msgstr "Quién hace cada cosa"
+
+msgid "There are no downloaded models. What you choose here is kept for when there is one."
+msgstr "No hay modelos descargados. Lo que elijas aquí se guarda para cuando haya uno."
+
+msgid "Always punctuates. It can drop the fillers while transcribing."
+msgstr "Puntúa siempre. Puede quitar las muletillas al transcribir."
+
+msgid "Always punctuates. It can write the numbers as digits."
+msgstr "Puntúa siempre. Puede escribir los números en cifras."
+
+msgid "Punctuates if asked to."
+msgstr "Puntúa si se le pide."
+
+msgid "Gives the text without signs."
+msgstr "Entrega el texto sin signos."
+
+msgid "Punctuates and writes digits its own way. It takes no settings."
+msgstr "Puntúa y escribe cifras a su manera. No acepta ajustes."
+
+msgid "Punctuates on its own. It takes no settings."
+msgstr "Puntúa por su cuenta. No acepta ajustes."
+
+msgid "The model puts none"
+msgstr "El modelo no puntúa"
+
+msgid "None of your own"
+msgstr "Ninguno propio"
+
+msgid "{} of your own"
+msgstr "Propios: {}"
+
+msgid "Cleanup"
+msgstr "Limpieza"
+
+msgid "Without fillers"
+msgstr "Sin muletillas"
+
+msgid "Literal"
+msgstr "Literal"
+
+msgid "{} puts no signs. With “Automatic” the text comes out without punctuation."
+msgstr "{} no pone signos. Con «Automática» el texto sale sin puntuar."
+
+msgid "Use “Dictated”"
+msgstr "Usar «Dictada»"
+
+msgid "Save the profile to set its format."
+msgstr "Guarda el perfil para elegir su formato."
+
+msgid "Automatic punctuation"
+msgstr "Puntuación automática"
+
+msgid "Dictated punctuation"
+msgstr "Puntuación dictada"
+
+msgid "Hybrid punctuation"
+msgstr "Puntuación híbrida"
+
+msgid "numbers as digits"
+msgstr "números en cifras"
+
+msgid "numbers in words"
+msgstr "números en letras"
+
+msgid "numbers unchanged"
+msgstr "números sin cambios"
+
+msgid "{n} replacement"
+msgid_plural "{n} replacements"
+msgstr[0] "{n} reemplazo"
+msgstr[1] "{n} reemplazos"
+
+msgid "A profile sets the language, vocabulary and text format applied to each dictation."
+msgstr "Un perfil define el idioma, el vocabulario y el formato del texto que se aplican a cada dictado."
+
+msgctxt "punctuation"
+msgid "Automatic"
+msgstr "Automática"

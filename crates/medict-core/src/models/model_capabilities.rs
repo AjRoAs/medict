@@ -55,20 +55,61 @@ pub const KNOWN_ARCHES: &[&str] = &[
 ];
 
 /// Architectures whose transcribe-rs loader honors custom vocabulary
-/// (`Feature::Vocabulary`): see the flag table in `transcribe-rs/README.md`.
+/// (`Feature::Vocabulary`): see `transcribe-rs/docs/ASR-FAMILIES.md`. Left out:
+/// moss, where it depends on the GGUF (the loaded model tells).
 const VOCABULARY_ARCHES: &[&str] = &[
     "whisper",
     "parakeet",
     "qwen3_asr",
     "granite",
     "granite_speech",
+    "granite5_ctc",
+    "granite_speech5_ctc",
     "funasr_nano",
+    "canary_qwen",
+    "voxtral",
+    "gigaam",
+    "medasr",
+    "wav2vec2",
 ];
+
+/// Architectures with a slot for free context text. Narrower than
+/// `Feature::Prompting`: parakeet's prompt is a language id, and moss ignores
+/// the text.
+const CONTEXT_ARCHES: &[&str] = &["whisper", "qwen3_asr"];
+
+/// Architectures that follow an instruction (`Feature::Instruct`).
+const INSTRUCTION_ARCHES: &[&str] = &["granite", "granite_speech", "voxtral"];
 
 /// Architectures transcribe-rs can fine-tune with LoRA (`train_lora` in
 /// `transcribe-models/src/lora_train.rs`). Every family can *load* adapters;
 /// only these have a trainable loss.
-const LORA_TRAINABLE_ARCHES: &[&str] = &["whisper"];
+const LORA_TRAINABLE_ARCHES: &[&str] = &[
+    "whisper",
+    "parakeet",
+    "qwen3_asr",
+    "voxtral",
+    "voxtral_realtime",
+    "cohere",
+    "cohere_asr",
+    "cohere_v2",
+    "canary",
+    "canary_qwen",
+    "moonshine",
+    "moonshine_streaming",
+    "sensevoice",
+    "gigaam",
+    "granite",
+    "granite_speech",
+    "granite_nar",
+    "granite_speech_nar",
+    "funasr_nano",
+    "granite5_ctc",
+    "granite_speech5_ctc",
+    "medasr",
+    "wav2vec2",
+    "moss",
+];
 
 /// Whether a model of `architecture` takes custom vocabulary. `id` tells the
 /// parakeet heads apart: CTC heads ignore vocabulary terms.
@@ -77,6 +118,73 @@ pub fn supports_vocabulary(architecture: &str, id: &str) -> bool {
     // probe skips `stt.parakeet.head_kind`); read that key if custom CTC models appear.
     VOCABULARY_ARCHES.contains(&architecture)
         && !(architecture == "parakeet" && id.contains("parakeet-ctc-"))
+}
+
+/// Whether a model of `architecture` reads a context text.
+pub fn supports_context(architecture: &str) -> bool {
+    CONTEXT_ARCHES.contains(&architecture)
+}
+
+/// Whether a model of `architecture` follows an instruction.
+pub fn supports_instruction(architecture: &str) -> bool {
+    INSTRUCTION_ARCHES.contains(&architecture)
+}
+
+/// Who puts the punctuation and capitals in a model's text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ModelPunctuation {
+    /// Whatever the model was trained to write; it can't be switched.
+    #[default]
+    Fixed,
+    /// The model writes with or without them, as asked.
+    OnRequest,
+    /// The model writes lower case without signs.
+    Never,
+}
+
+/// How much of the text format a model can be asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FormatSupport {
+    pub punctuation: ModelPunctuation,
+    /// Numbers as digits or as words, as asked.
+    pub digits: bool,
+    /// The model usually writes digits by itself.
+    pub figures: bool,
+    /// A transcript without fillers, repetitions and false starts, as asked.
+    pub clean: bool,
+}
+
+/// What transcribe-rs can ask the model `id` of `architecture` for
+/// (`RunParams::{pnc, itn, transcript_style}`).
+pub fn format_support(architecture: &str, id: &str) -> FormatSupport {
+    let id = id.to_ascii_lowercase();
+    // The first Parakeets and the non-e2e GigaAMs (their model cards), and
+    // Breeze (the catalog).
+    let bare = id.contains("parakeet-ctc-")
+        || id.contains("parakeet-rnnt-")
+        || id.contains("parakeet-tdt-1.1b")
+        || id.contains("gigaam-v3-ctc")
+        || id.contains("gigaam-v3-rnnt")
+        || id.contains("breeze-asr");
+    let punctuation = match architecture {
+        "canary" => ModelPunctuation::OnRequest,
+        // Only this one is asked for punctuated text; the others answer their
+        // request without any.
+        "granite" | "granite_speech" if id.contains("4.1-2b") && !id.contains("plus") => {
+            ModelPunctuation::Fixed
+        }
+        "granite" | "granite_speech" => ModelPunctuation::Never,
+        _ if bare => ModelPunctuation::Never,
+        _ => ModelPunctuation::Fixed,
+    };
+    FormatSupport {
+        punctuation,
+        // The smaller Fun-ASR answers a request for digits in capitals.
+        digits: architecture == "sensevoice"
+            || (architecture == "funasr_nano" && id.contains("mlt")),
+        figures: matches!(architecture, "whisper" | "cohere_v2"),
+        clean: architecture == "cohere_v2",
+    }
 }
 
 /// Whether a model of `architecture` can be fine-tuned (LoRA) with transcribe-rs.
@@ -264,6 +372,29 @@ mod tests {
     }
 
     #[test]
+    fn format_support_by_model() {
+        use ModelPunctuation::{Fixed, Never, OnRequest};
+        for (arch, id, punctuation) in [
+            ("canary", "canary-1b", OnRequest),
+            ("cohere_asr", "cohere-transcribe-03-2026", Fixed),
+            ("cohere_v2", "cohere-transcribe-2.0", Fixed),
+            ("granite_speech", "granite-speech-4.1-2b", Fixed),
+            ("granite_speech", "granite-speech-4.1-2b-plus", Never),
+            ("granite_speech", "granite-4.0-1b-speech", Never),
+            ("parakeet", "parakeet-tdt-0.6b-v3", Fixed),
+            ("parakeet", "parakeet-ctc-1.1b", Never),
+            ("whisper", "Breeze-ASR-25", Never),
+        ] {
+            assert_eq!(format_support(arch, id).punctuation, punctuation, "{id}");
+        }
+        // Asked for digits, canary answers with no text at all.
+        assert!(!format_support("canary", "canary-1b-v2").digits);
+        assert!(format_support("funasr_nano", "Fun-ASR-MLT-Nano-2512").digits);
+        assert!(!format_support("funasr_nano", "Fun-ASR-Nano-2512").digits);
+        assert!(format_support("cohere_v2", "cohere-transcribe-2.0").clean);
+    }
+
+    #[test]
     fn vocabulary_and_lora_follow_loadable_arches() {
         for arch in VOCABULARY_ARCHES.iter().chain(LORA_TRAINABLE_ARCHES) {
             assert!(KNOWN_ARCHES.contains(arch), "{arch} is not loadable");
@@ -281,7 +412,7 @@ mod tests {
             "x/parakeet-ctc-0.6b-Q8_0.gguf"
         ));
         assert!(!supports_vocabulary("granite_speech_nar", "g"));
-        assert!(supports_lora_training("whisper") && !supports_lora_training("parakeet"));
+        assert!(supports_lora_training("parakeet") && !supports_lora_training("sortformer"));
     }
 
     #[test]

@@ -1,0 +1,309 @@
+// Parts shared by the windows that edit what a profile holds
+// (`prompts.slint`, `format.slint`).
+
+import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Theme, Btn, Badge } from "theme.slint";
+import { Hint } from "settings/widgets.slint";
+
+export struct EditorProfile {
+    name: string,
+    /// Index into the profile languages: automatic, Spanish, English.
+    language: int,
+    active: bool,
+}
+
+/// A button without a frame, for secondary actions.
+export component PlainButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    min-height: 32px;
+    min-width: t.preferred-width + 20px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    background: ta.pressed ? #E4E8EC : ta.has-hover ? Theme.ground : transparent;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    t := Text {
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+component ProfileButton inherits Rectangle {
+    in property <EditorProfile> profile;
+    in property <bool> checked;
+    callback clicked();
+    private property <string> language: root.profile.language == 1 ? "Español" : root.profile.language == 2 ? "English" : @tr("Automatic");
+    min-height: 50px;
+    border-radius: 10px;
+    background: root.checked ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+    border-width: fs.has-focus ? 2px : root.checked ? 1.5px : 0px;
+    border-color: Theme.accent;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.profile.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.profile.name;
+            font-weight: 600;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            text: root.profile.active ? root.language + "  ·  " + @tr("Active") : root.language;
+            font-size: 12px;
+            color: Theme.muted;
+            overflow: elide;
+        }
+    }
+}
+
+/// A tab with a status line under its name.
+export component EditorTab inherits Rectangle {
+    in property <string> title;
+    in property <string> status;
+    in property <bool> warn;
+    in property <bool> checked;
+    in property <bool> focused;
+    callback clicked();
+    horizontal-stretch: 1;
+    preferred-width: 100px;
+    min-height: 50px;
+    border-radius: 7px;
+    background: root.checked ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+    drop-shadow-blur: root.checked ? 2px : 0px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: #1018281A;
+    accessible-role: tab;
+    accessible-label: root.title;
+    accessible-description: root.status;
+    accessible-item-selected: root.checked;
+    accessible-action-default => {
+        root.clicked();
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-weight: root.checked ? 600 : 500;
+            color: root.checked ? Theme.text : Theme.text-2;
+            overflow: elide;
+        }
+        Text {
+            text: root.status;
+            font-size: 12px;
+            color: root.warn ? Theme.warn-text : Theme.muted;
+            overflow: elide;
+        }
+    }
+}
+
+export component BlockTitle inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    spacing: 2px;
+    Text {
+        text: root.title;
+        font-weight: 600;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    Hint {
+        text: root.hint;
+    }
+}
+
+/// The model whose behaviour the window shows.
+export component ModelPicker inherits VerticalLayout {
+    in property <[string]> models;
+    in-out property <int> current-index;
+    in property <bool> in-use;
+    callback selected(int);
+    horizontal-stretch: 0;
+    alignment: center;
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        Text {
+            text: @tr("Model");
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        ComboBox {
+            width: 260px;
+            accessible-label: @tr("Model");
+            model: root.models;
+            current-index <=> root.current-index;
+            selected => {
+                root.selected(self.current-index);
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Badge {
+                text: root.in-use ? @tr("In use") : @tr("Not in use");
+                tint: root.in-use ? Theme.ok-soft : Theme.rail;
+                ink: root.in-use ? Theme.ok-text : Theme.text-2;
+            }
+        }
+    }
+}
+
+export component ProfileRail inherits Rectangle {
+    in property <[EditorProfile]> profiles;
+    in property <int> current-index;
+    callback selected(int);
+    width: 190px;
+    background: Theme.rail;
+    ScrollView {
+        content-width: self.width;
+        content-height: max(self.height, rail.preferred-height);
+        rail := VerticalLayout {
+            width: 190px;
+            padding: 14px;
+            padding-top: 20px;
+            spacing: 6px;
+            alignment: start;
+            HorizontalLayout {
+                padding-left: 6px;
+                Text {
+                    text: @tr("Profile");
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.muted;
+                }
+            }
+            for p[i] in root.profiles: ProfileButton {
+                profile: p;
+                checked: i == root.current-index;
+                clicked => {
+                    root.selected(i);
+                }
+            }
+        }
+    }
+}
+
+/// The bottom of the window: why saving failed, and the draft's buttons.
+export component SaveBar inherits VerticalLayout {
+    in property <bool> dirty;
+    in-out property <string> error;
+    callback save();
+    callback discard();
+    vertical-stretch: 0;
+    if root.error != "": Rectangle {
+        background: Theme.danger-soft;
+        vertical-stretch: 0;
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: @tr("The changes could not be saved") + ": " + root.error;
+                font-size: 13px;
+                color: Theme.danger-text;
+                wrap: word-wrap;
+            }
+            Btn {
+                text: @tr("Dismiss");
+                clicked => {
+                    root.error = "";
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+    Rectangle {
+        background: Theme.rail;
+        vertical-stretch: 0;
+        HorizontalLayout {
+            padding: 14px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 8px;
+            Hint {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.dirty ? @tr("Unsaved changes") : @tr("No pending changes");
+            }
+            Btn {
+                text: @tr("Discard");
+                enabled: root.dirty;
+                clicked => {
+                    root.discard();
+                }
+            }
+            Btn {
+                text: @tr("Save");
+                primary: true;
+                enabled: root.dirty;
+                clicked => {
+                    root.save();
+                }
+            }
+        }
+    }
+}

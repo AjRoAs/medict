@@ -9,8 +9,10 @@
 //! Both hold only weak references, so `main` keeps the sole strong
 //! `Arc<Core>` and can call `Core::shutdown` at exit.
 
+use crate::format_ui;
 use crate::notepad;
 use crate::overlay::OverlayHandle;
+use crate::prompts_ui;
 use crate::settings_ui;
 use crate::tray::{self, TrayModel};
 use crate::wizard_ui;
@@ -189,6 +191,8 @@ fn core_event_loop(
         settings.core_event(&event);
         wizard.core_event(&event);
         notepad::core_event(&event);
+        prompts_ui::core_event(&event);
+        format_ui::core_event(&event);
         match &event {
             CoreEvent::State(state) => {
                 info!("Dictation state: {state:?}");

@@ -1,6 +1,6 @@
 use medict_core::{
-    ChunkingSettings, CoreEvent, Host, NoticeCode, Paths, Profile, ProfileStore, Settings,
-    SettingsStore,
+    ChunkingSettings, CoreEvent, Host, NoticeCode, NumberStyle, Paths, Profile, ProfileStore,
+    Settings, SettingsStore,
 };
 
 fn host() -> (
@@ -103,7 +103,7 @@ fn first_run_creates_general_profile() {
     assert_eq!(list[0].id, "general");
     assert_eq!(list[0].name, "General");
     assert_eq!(list[0].language, "es");
-    assert!(list[0].numbers);
+    assert_eq!(list[0].numbers, NumberStyle::Digits);
     assert!(host.paths().profiles_dir.join("general.toml").exists());
 }
 
@@ -149,6 +149,22 @@ to = "FA"
     assert_eq!(ProfileStore::load(&host).get("cardiologia"), Some(p));
     store.delete("cardiologia").unwrap();
     assert!(store.get("cardiologia").is_none());
+}
+
+/// A profile saved before the text format options reads as it behaved.
+#[test]
+fn older_profiles_keep_their_numbers_setting() {
+    let read = |numbers: &str| {
+        toml::from_str::<Profile>(&format!("name = \"a\"\nlanguage = \"es\"\n{numbers}"))
+    };
+    assert_eq!(read("numbers = true").unwrap().numbers, NumberStyle::Digits);
+    assert_eq!(read("numbers = false").unwrap().numbers, NumberStyle::Keep);
+    assert_eq!(read("").unwrap().numbers, NumberStyle::Keep);
+    let p = read("numbers = \"words\"").unwrap();
+    assert_eq!(p.numbers, NumberStyle::Words);
+    assert!(p.units && p.remove_fillers && p.collapse_repeats);
+    assert_eq!(p.digit_kinds, Profile::general().digit_kinds);
+    assert!(read("numbers = \"x\"").is_err());
 }
 
 #[test]

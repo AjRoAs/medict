@@ -4,12 +4,14 @@
 //! `medict`: the desktop app. Starts the core and the dictation-device
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
+mod format_ui;
 mod jobs;
 mod markdown;
 mod notepad;
 mod overlay;
 mod overlay_native;
 mod permissions;
+mod prompts_ui;
 mod settings_bridge;
 mod settings_ui;
 mod single_instance;
@@ -281,6 +283,8 @@ fn run(
     let settings_window = SettingsWindow::new().context("creating the settings window")?;
     let wizard_window = WizardWindow::new().context("creating the wizard window")?;
     let notepad_window = NotepadWindow::new().context("creating the notepad window")?;
+    let prompts_window = PromptsWindow::new().context("creating the vocabulary window")?;
+    let format_window = FormatWindow::new().context("creating the text format window")?;
     let overlay =
         overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
     let overlay = overlay::install(overlay);
@@ -316,6 +320,8 @@ fn run(
         paths.data_dir.clone(),
     );
     core.on_notepad_shortcut(notepad::toggle);
+    prompts_ui::install(prompts_window, Arc::downgrade(&core));
+    format_ui::install(format_window, Arc::downgrade(&core));
     let settings = settings_ui::install(
         &settings_window,
         Arc::downgrade(&core),

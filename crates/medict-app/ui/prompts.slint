@@ -1,0 +1,992 @@
+// The "Vocabulary and prompts" window: what each profile sends to the speech
+// model besides the audio, shown for one downloaded model at a time.
+//
+// Rust (`src/prompts_ui.rs`) owns the draft and the numbers; the sentences are
+// composed here so they can be translated.
+
+import { LineEdit, TextEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, Btn, TipIconBtn, Toggle, Badge, Card, Divider } from "theme.slint";
+import { Hint } from "settings/widgets.slint";
+import { EditorProfile, PlainButton, EditorTab, BlockTitle, ModelPicker, ProfileRail, SaveBar } from "editor.slint";
+
+export struct PromptWord {
+    text: string,
+    /// Doesn't fit in the space the model has.
+    out: bool,
+}
+
+export struct PromptPack {
+    on: bool,
+    total: int,
+    /// Terms that fit (only meaningful while the list is cut).
+    kept: int,
+    terms: string,
+}
+
+export struct PromptItem {
+    name: string,
+    text: string,
+}
+
+/// Where the model reads what it is given.
+export enum PromptSlot {
+    /// Nowhere: only the audio.
+    none,
+    /// Text before the audio (whisper).
+    previous,
+    /// System message (qwen3-asr).
+    system,
+    /// The request itself, with the terms as keywords (granite, voxtral, canary-qwen).
+    request,
+    /// Phrases favoured while decoding (parakeet, gigaam, fun-asr).
+    phrases,
+}
+
+/// How much of the chosen context the model gets.
+export enum ContextFit {
+    whole,
+    partly,
+    out,
+}
+
+export global PromptsState {
+    // Texts Rust needs in the user's language.
+    out property <string> new-context-name: @tr("New context");
+    out property <string> new-instruction-name: @tr("New instruction");
+
+    // Model
+    in property <[string]> models: [];
+    in-out property <int> model-index: -1;
+    in property <bool> has-model: false;
+    in property <string> model-name;
+    in property <bool> in-use: false;
+    in property <PromptSlot> slot;
+    in property <bool> takes-vocabulary: false;
+    in property <bool> takes-context: false;
+    in property <bool> takes-instruction: false;
+    /// Downloaded models that follow instructions.
+    in property <[string]> instruction-models: [];
+    callback select-model(int);
+    callback select-instruction-model(int);
+
+    // Profile
+    in property <[EditorProfile]> profiles: [];
+    in property <int> profile-index: 0;
+    callback select-profile(int);
+
+    // Vocabulary
+    in property <[PromptWord]> words: [];
+    /// General medicine, radiology.
+    in property <[PromptPack]> packs: [];
+    in property <int> terms-total: 0;
+    in property <int> terms-kept: 0;
+    in property <bool> terms-cut: false;
+    callback add-words(string);
+    callback move-word(int, int);
+    callback remove-word(int);
+    callback toggle-pack(int, bool);
+    callback packs-off();
+
+    // Contexts and instructions; index -1 is "none".
+    in property <[PromptItem]> contexts: [];
+    in property <[PromptItem]> instructions: [];
+    in property <int> context-index: -1;
+    in property <int> instruction-index: -1;
+    in property <string> context-name;
+    in property <string> instruction-name;
+    in property <ContextFit> context-fit;
+    callback choose-context(int);
+    callback choose-instruction(int);
+    callback add-context();
+    callback add-instruction();
+    callback remove-context();
+    callback remove-instruction();
+    in-out property <string> context-edit-name;
+    in-out property <string> context-edit-text;
+    in-out property <string> instruction-edit-name;
+    in-out property <string> instruction-edit-text;
+    callback context-edited();
+    callback instruction-edited();
+
+    // What the model receives
+    /// The space was counted with the model's tokenizer.
+    in property <bool> counted: false;
+    /// The model shares a space, but it could not be counted.
+    in property <bool> count-failed: false;
+    in property <int> tokens-used: 0;
+    in property <int> tokens-max: 0;
+    in property <float> share-own: 0;
+    in property <float> share-packs: 0;
+    in property <float> share-context: 0;
+    /// The first terms sent, joined the way the model reads them.
+    in property <string> sent-terms;
+    in property <int> sent-more: 0;
+    in property <string> sent-text;
+
+    in property <bool> dirty: false;
+    in-out property <string> error;
+    callback save();
+    callback discard();
+}
+
+/// One choice of a saved text.
+component ChoiceRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> checked;
+    callback clicked();
+    min-height: 54px;
+    background: root.checked ? Theme.accent-soft : ta.has-hover ? Theme.ground : transparent;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.title;
+    accessible-description: root.description;
+    accessible-action-default => {
+        root.clicked();
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    Divider {
+        y: 0;
+    }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: Theme.surface;
+                border-width: root.checked ? 5px : 1.5px;
+                border-color: root.checked ? Theme.accent : Theme.muted;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.description;
+                font-size: 13px;
+                color: root.checked ? Theme.text-2 : Theme.muted;
+                overflow: elide;
+            }
+        }
+    }
+    Rectangle {
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
+/// A saved-texts list ("none" first) and the editor of the chosen one.
+component Library inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    in property <string> none-title;
+    in property <string> none-text;
+    in property <[PromptItem]> items;
+    in property <int> index;
+    in property <string> add-label;
+    in property <string> text-hint;
+    in property <string> remove-label;
+    in property <string> confirm-label;
+    in-out property <string> edit-name;
+    in-out property <string> edit-text;
+    callback choose(int);
+    callback add();
+    callback edited();
+    callback remove();
+    private property <bool> confirming: false;
+    // The question was about the text shown until now.
+    changed index => {
+        root.confirming = false;
+    }
+    spacing: 16px;
+    Card {
+        VerticalLayout {
+            BlockTitle {
+                padding: 18px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 14px;
+                title: root.title;
+                hint: root.hint;
+            }
+            ChoiceRow {
+                title: root.none-title;
+                description: root.none-text;
+                checked: root.index < 0;
+                clicked => {
+                    root.choose(-1);
+                }
+            }
+            for item[i] in root.items: ChoiceRow {
+                title: item.name;
+                description: item.text;
+                checked: i == root.index;
+                clicked => {
+                    root.choose(i);
+                }
+            }
+            Divider { }
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: 24px;
+                padding-right: 24px;
+                alignment: start;
+                Btn {
+                    text: root.add-label;
+                    clicked => {
+                        root.add();
+                    }
+                }
+            }
+        }
+    }
+    if root.index >= 0: Card {
+        VerticalLayout {
+            padding: 18px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: @tr("Name");
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                LineEdit {
+                    accessible-label: @tr("Name");
+                    text <=> root.edit-name;
+                    edited => {
+                        root.edited();
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: @tr("Text");
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                TextEdit {
+                    height: 120px;
+                    wrap: word-wrap;
+                    accessible-label: @tr("Text");
+                    text <=> root.edit-text;
+                    edited => {
+                        root.edited();
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Hint {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.text-hint;
+                }
+                if !root.confirming: Btn {
+                    text: root.remove-label;
+                    danger: true;
+                    clicked => {
+                        root.confirming = true;
+                    }
+                }
+                if root.confirming: Btn {
+                    text: root.confirm-label;
+                    danger: true;
+                    clicked => {
+                        root.confirming = false;
+                        root.remove();
+                    }
+                }
+                // Last, where the first click was: a double click there
+                // cannot confirm.
+                if root.confirming: Btn {
+                    min-width: 150px;
+                    text: @tr("Cancel");
+                    clicked => {
+                        root.confirming = false;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component VocabularyTab inherits VerticalLayout {
+    private property <int> open-pack: -1;
+    spacing: 16px;
+    function add() {
+        PromptsState.add-words(input.text);
+        input.text = "";
+    }
+    Card {
+        VerticalLayout {
+            VerticalLayout {
+                padding: 18px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 14px;
+                spacing: 12px;
+                BlockTitle {
+                    title: @tr("My words");
+                    hint: @tr("Names and terms the model should spell correctly. If they don't all fit, the ones at the top go first.");
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    input := LineEdit {
+                        horizontal-stretch: 1;
+                        accessible-label: @tr("Add words");
+                        placeholder-text: @tr("Add a word, or several separated by commas");
+                        accepted => {
+                            root.add();
+                        }
+                    }
+                    Btn {
+                        text: @tr("Add");
+                        enabled: input.text != "";
+                        clicked => {
+                            root.add();
+                        }
+                    }
+                }
+            }
+            for word[i] in PromptsState.words: Rectangle {
+                min-height: 42px;
+                Divider {
+                    y: 0;
+                }
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 16px;
+                    spacing: 4px;
+                    Text {
+                        width: 28px;
+                        vertical-alignment: center;
+                        text: i + 1;
+                        font-size: 12px;
+                        color: Theme.muted;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: word.text;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    if word.out: VerticalLayout {
+                        alignment: center;
+                        padding-right: 6px;
+                        Badge {
+                            text: @tr("Doesn't fit");
+                            tint: Theme.warn-soft;
+                            ink: Theme.warn-text;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            TipIconBtn {
+                                label: @tr("Move {} up", word.text);
+                                commands: "M12 19v-14 M6 11l6-6l6 6";
+                                enabled: i > 0;
+                                clicked => {
+                                    PromptsState.move-word(i, i - 1);
+                                }
+                            }
+                            TipIconBtn {
+                                label: @tr("Move {} down", word.text);
+                                commands: "M12 5v14 M6 13l6 6l6-6";
+                                enabled: i < PromptsState.words.length - 1;
+                                clicked => {
+                                    PromptsState.move-word(i, i + 1);
+                                }
+                            }
+                            TipIconBtn {
+                                label: @tr("Remove {}", word.text);
+                                commands: "M6 6l12 12 M18 6l-12 12";
+                                clicked => {
+                                    PromptsState.remove-word(i);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if PromptsState.words.length == 0: VerticalLayout {
+                Divider { }
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    Hint {
+                        text: @tr("This profile has no words of its own.");
+                    }
+                }
+            }
+        }
+    }
+    Card {
+        VerticalLayout {
+            BlockTitle {
+                padding: 18px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 14px;
+                title: @tr("Specialty vocabulary");
+                hint: @tr("Built-in lists, in the profile's language. They go after your words.");
+            }
+            for pack[i] in PromptsState.packs: VerticalLayout {
+                private property <string> name: i == 0 ? @tr("General medicine") : @tr("Radiology");
+                private property <string> count: @tr("{n} term" | "{n} terms" % pack.total);
+                private property <bool> idle: pack.on && PromptsState.has-model && (!PromptsState.takes-vocabulary || PromptsState.instruction-name != "");
+                private property <bool> cut: pack.on && !self.idle && PromptsState.terms-cut && pack.kept < pack.total;
+                Divider { }
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: name;
+                            font-weight: 500;
+                            color: Theme.text;
+                        }
+                        Text {
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            color: idle || cut ? Theme.warn-text : Theme.muted;
+                            text: idle ? count + "  ·  " + @tr("no effect with this model")
+                                : cut && pack.kept == 0 ? count + "  ·  " + @tr("none fit")
+                                : cut ? count + "  ·  " + @tr("{n} fits" | "{n} fit" % pack.kept)
+                                : count;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        PlainButton {
+                            text: root.open-pack == i ? @tr("Hide terms") : @tr("Show terms");
+                            clicked => {
+                                root.open-pack = root.open-pack == i ? -1 : i;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Toggle {
+                            label: name;
+                            checked <=> pack.on;
+                            toggled => {
+                                PromptsState.toggle-pack(i, self.checked);
+                            }
+                        }
+                    }
+                }
+                if root.open-pack == i: VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-bottom: 14px;
+                    Text {
+                        text: pack.terms;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        color: Theme.text-2;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component LegendItem inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tint;
+    spacing: 6px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.tint;
+        }
+    }
+    Text {
+        text: root.text;
+        font-size: 12px;
+        color: Theme.text-2;
+    }
+}
+
+/// The right side: exactly what goes to the model, and what stays out.
+component Preview inherits VerticalLayout {
+    private property <bool> instructed: PromptsState.instruction-name != "";
+    private property <bool> empty: PromptsState.sent-terms == "" && PromptsState.sent-text == "";
+    private property <string> terms: PromptsState.sent-terms
+        + (PromptsState.sent-more > 0 ? " " + @tr("… and {} more", PromptsState.sent-more) : "");
+    private property <color> own: Theme.accent-pressed;
+    private property <color> packs: Theme.accent-disabled;
+    private property <color> context: #D08A1D;
+    padding: 20px;
+    padding-left: 24px;
+    padding-right: 24px;
+    spacing: 16px;
+    alignment: start;
+    BlockTitle {
+        title: @tr("What the model receives");
+        hint: !PromptsState.has-model ? @tr("No model downloaded")
+            : root.instructed ? @tr("Your instruction")
+            : PromptsState.slot == PromptSlot.previous ? @tr("Text before the audio")
+            : PromptsState.slot == PromptSlot.system ? @tr("System message")
+            : PromptsState.slot == PromptSlot.request ? @tr("The model's transcription request, with your terms")
+            : PromptsState.slot == PromptSlot.phrases ? @tr("Phrases favoured while transcribing")
+            : @tr("Only the audio");
+    }
+    if PromptsState.counted: VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Space used");
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: @tr("{} of {} tokens", PromptsState.tokens-used, PromptsState.tokens-max);
+                font-size: 13px;
+                color: Theme.text-2;
+            }
+        }
+        bar := Rectangle {
+            height: 10px;
+            border-radius: 5px;
+            clip: true;
+            background: Theme.line;
+            Rectangle {
+                x: 0;
+                width: parent.width * PromptsState.share-own;
+                background: root.own;
+            }
+            Rectangle {
+                x: parent.width * PromptsState.share-own;
+                width: parent.width * PromptsState.share-packs;
+                background: root.packs;
+            }
+            Rectangle {
+                x: parent.width * (PromptsState.share-own + PromptsState.share-packs);
+                width: parent.width * PromptsState.share-context;
+                background: root.context;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 12px;
+            LegendItem {
+                text: @tr("My words");
+                tint: root.own;
+            }
+            LegendItem {
+                text: @tr("Specialty");
+                tint: root.packs;
+            }
+            LegendItem {
+                text: @tr("Context");
+                tint: root.context;
+            }
+        }
+    }
+    if PromptsState.count-failed: Hint {
+        text: @tr("The space used could not be counted for this model. The end of a long list may not fit.");
+    }
+    Rectangle {
+        background: Theme.ground;
+        border-radius: 10px;
+        VerticalLayout {
+            padding: 12px;
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 12px;
+            if root.empty: Hint {
+                text: @tr("Nothing besides the audio");
+            }
+            if PromptsState.sent-terms != "": Text {
+                text: root.terms;
+                font-size: 13px;
+                wrap: word-wrap;
+                color: Theme.text;
+            }
+            if PromptsState.sent-text != "": Text {
+                text: PromptsState.sent-text;
+                font-size: 13px;
+                wrap: word-wrap;
+                color: Theme.text;
+            }
+        }
+    }
+    if PromptsState.has-model && ((root.instructed && PromptsState.takes-vocabulary && PromptsState.terms-total > 0) || PromptsState.terms-cut || (PromptsState.takes-context && PromptsState.context-name != "" && PromptsState.context-fit != ContextFit.whole)): VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: @tr("Left out");
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.warn-text;
+        }
+        if root.instructed && PromptsState.takes-vocabulary && PromptsState.terms-total > 0: Hint {
+            text: @tr("{n} vocabulary term" | "{n} vocabulary terms" % PromptsState.terms-total);
+        }
+        if PromptsState.terms-cut: Hint {
+            text: @tr("{n} term, from the end of the list" | "{n} terms, from the end of the list" % (PromptsState.terms-total - PromptsState.terms-kept));
+        }
+        if PromptsState.takes-context && PromptsState.context-name != "" && PromptsState.context-fit != ContextFit.whole: Hint {
+            text: PromptsState.context-fit == ContextFit.out ? @tr("The context “{}”", PromptsState.context-name) : @tr("The beginning of the context “{}”", PromptsState.context-name);
+        }
+    }
+    Divider { }
+    BlockTitle {
+        title: @tr("After transcribing");
+        hint: PromptsState.words.length > 0 ? @tr("Your own words also correct the text, with any model. The specialty lists don't.") : @tr("Without words of your own there are no vocabulary corrections.");
+    }
+}
+
+export component PromptsWindow inherits Window {
+    in-out property <int> tab: 0;
+    private property <bool> instructed: PromptsState.instruction-name != "";
+    private property <string> unused: @tr("Not used by this model");
+    private property <bool> context-short: PromptsState.takes-context && PromptsState.context-name != "" && PromptsState.context-fit != ContextFit.whole;
+    private property <bool> any-pack: PromptsState.packs.length > 1 && (PromptsState.packs[0].on || PromptsState.packs[1].on);
+    private property <string> notice: !PromptsState.has-model ? @tr("There are no downloaded models. What you write here is kept for when there is one.")
+        : root.tab == 0 && !PromptsState.takes-vocabulary ? @tr("{} doesn't use vocabulary. Your words only correct the text after transcribing; the specialty lists do nothing.", PromptsState.model-name)
+        : root.tab == 0 && root.instructed ? @tr("The instruction “{}” turns the vocabulary off in {}.", PromptsState.instruction-name, PromptsState.model-name)
+        : root.tab == 1 && !PromptsState.takes-context ? @tr("{} doesn't use context. What you save here works with Whisper and Qwen3-ASR.", PromptsState.model-name)
+        : root.tab == 1 && root.context-short && PromptsState.context-fit == ContextFit.out ? @tr("The vocabulary fills the space {} has, and the context doesn't fit.", PromptsState.model-name)
+        : root.tab == 1 && root.context-short ? @tr("The context doesn't fit whole: only its end is kept.")
+        : root.tab == 2 && !PromptsState.takes-instruction ? @tr("{} doesn't follow instructions.", PromptsState.model-name)
+        : root.tab == 2 && root.instructed ? @tr("With an instruction of your own the model can summarize, omit or add text. Check the result before you sign it. The vocabulary stops being used.")
+        : "";
+    private property <string> notice-action: !PromptsState.has-model ? ""
+        : root.tab == 0 && PromptsState.takes-vocabulary && root.instructed ? @tr("Back to transcribing")
+        : root.tab == 1 && root.context-short && root.any-pack ? @tr("Turn the lists off")
+        : "";
+
+    title: "medict — " + @tr("Vocabulary and prompts");
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 1120px;
+    preferred-height: 780px;
+    min-width: 900px;
+    min-height: 560px;
+    background: Theme.ground;
+    default-font-size: 14px;
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Theme.surface;
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding: 16px;
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 24px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    Text {
+                        text: @tr("Vocabulary and prompts");
+                        font-size: 26px;
+                        font-weight: 700;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                        text: !PromptsState.has-model ? @tr("What each profile sends to the model besides the audio.")
+                            : PromptsState.slot == PromptSlot.previous ? @tr("Takes vocabulary and context. They share a small space.")
+                            : PromptsState.takes-vocabulary && PromptsState.takes-context ? @tr("Takes vocabulary and context.")
+                            : PromptsState.takes-vocabulary && PromptsState.takes-instruction ? @tr("Takes vocabulary or an instruction of your own, not both.")
+                            : PromptsState.takes-vocabulary ? @tr("Takes vocabulary. It doesn't use context or instructions.")
+                            : @tr("Takes only the audio. It doesn't use vocabulary, context or instructions.");
+                    }
+                }
+                if PromptsState.has-model: ModelPicker {
+                    models: PromptsState.models;
+                    current-index <=> PromptsState.model-index;
+                    in-use: PromptsState.in-use;
+                    selected(i) => {
+                        PromptsState.select-model(i);
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            ProfileRail {
+                profiles: PromptsState.profiles;
+                current-index: PromptsState.profile-index;
+                selected(i) => {
+                    PromptsState.select-profile(i);
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 20px;
+                    padding-bottom: 16px;
+                    spacing: 16px;
+                    Rectangle {
+                        background: Theme.rail;
+                        border-radius: 10px;
+                        tabs := FocusScope {
+                            key-pressed(e) => {
+                                if e.text == Key.RightArrow && root.tab < 2 {
+                                    root.tab += 1;
+                                    return accept;
+                                }
+                                if e.text == Key.LeftArrow && root.tab > 0 {
+                                    root.tab -= 1;
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            HorizontalLayout {
+                                padding: 4px;
+                                spacing: 4px;
+                                EditorTab {
+                                    title: @tr("Vocabulary");
+                                    checked: root.tab == 0;
+                                    warn: PromptsState.terms-cut || (PromptsState.takes-vocabulary && root.instructed);
+                                    status: !PromptsState.takes-vocabulary && PromptsState.has-model ? root.unused
+                                        : root.instructed ? @tr("Off because of the instruction")
+                                        : PromptsState.terms-cut ? @tr("{} of {} fit", PromptsState.terms-kept, PromptsState.terms-total)
+                                        : @tr("{n} term" | "{n} terms" % PromptsState.terms-total);
+                                    clicked => {
+                                        root.tab = 0;
+                                    }
+                                }
+                                EditorTab {
+                                    title: @tr("Context");
+                                    checked: root.tab == 1;
+                                    warn: root.context-short;
+                                    status: !PromptsState.takes-context && PromptsState.has-model ? root.unused
+                                        : PromptsState.context-name == "" ? @tr("No context")
+                                        : root.context-short && PromptsState.context-fit == ContextFit.out ? @tr("Doesn't fit")
+                                        : root.context-short ? @tr("Fits in part")
+                                        : PromptsState.context-name;
+                                    clicked => {
+                                        root.tab = 1;
+                                    }
+                                }
+                                EditorTab {
+                                    title: @tr("Instruction");
+                                    checked: root.tab == 2;
+                                    status: !PromptsState.has-model ? @tr("No model downloaded")
+                                        : !PromptsState.takes-instruction ? root.unused
+                                        : root.instructed ? PromptsState.instruction-name
+                                        : @tr("Transcribe");
+                                    clicked => {
+                                        root.tab = 2;
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            border-radius: 10px;
+                            border-width: tabs.has-focus ? 2px : 0px;
+                            border-color: Theme.accent;
+                        }
+                    }
+                    if root.notice != "": Rectangle {
+                        background: Theme.warn-soft;
+                        border-radius: 10px;
+                        accessible-role: text;
+                        accessible-label: root.notice;
+                        HorizontalLayout {
+                            padding: 12px;
+                            padding-left: 16px;
+                            spacing: 16px;
+                            Text {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                text: root.notice;
+                                wrap: word-wrap;
+                                color: Theme.warn-text;
+                            }
+                            if root.notice-action != "": VerticalLayout {
+                                alignment: center;
+                                Btn {
+                                    text: root.notice-action;
+                                    clicked => {
+                                        if root.tab == 0 {
+                                            PromptsState.choose-instruction(-1);
+                                        } else {
+                                            PromptsState.packs-off();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                scroll := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    content-height: max(self.height, body.preferred-height);
+                    body := VerticalLayout {
+                        width: scroll.width;
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-bottom: 24px;
+                        alignment: start;
+                        if root.tab == 0: VocabularyTab { }
+                        if root.tab == 1: Library {
+                            title: @tr("Context");
+                            hint: @tr("A sample text in the style of your reports. The model reads it as if it came just before the dictation.");
+                            none-title: @tr("No context");
+                            none-text: @tr("The model starts with no previous text.");
+                            items: PromptsState.contexts;
+                            index: PromptsState.context-index;
+                            add-label: @tr("Add context");
+                            text-hint: @tr("Write sentences like the ones you dictate. It can't give orders. Changes reach every profile that uses it.");
+                            remove-label: @tr("Delete context");
+                            confirm-label: @tr("Delete this context?");
+                            edit-name <=> PromptsState.context-edit-name;
+                            edit-text <=> PromptsState.context-edit-text;
+                            choose(i) => {
+                                PromptsState.choose-context(i);
+                            }
+                            add => {
+                                PromptsState.add-context();
+                            }
+                            edited => {
+                                PromptsState.context-edited();
+                            }
+                            remove => {
+                                PromptsState.remove-context();
+                            }
+                        }
+                        if root.tab == 2 && PromptsState.takes-instruction: Library {
+                            title: @tr("Instruction for {}", PromptsState.model-name);
+                            hint: @tr("What the model is asked to do. The choice is saved for this profile and this model.");
+                            none-title: @tr("Transcribe");
+                            none-text: @tr("The model's own transcription task, with no text added.");
+                            items: PromptsState.instructions;
+                            index: PromptsState.instruction-index;
+                            add-label: @tr("Add instruction");
+                            text-hint: @tr("Changes reach every profile that uses it.");
+                            remove-label: @tr("Delete instruction");
+                            confirm-label: @tr("Delete this instruction?");
+                            edit-name <=> PromptsState.instruction-edit-name;
+                            edit-text <=> PromptsState.instruction-edit-text;
+                            choose(i) => {
+                                PromptsState.choose-instruction(i);
+                            }
+                            add => {
+                                PromptsState.add-instruction();
+                            }
+                            edited => {
+                                PromptsState.instruction-edited();
+                            }
+                            remove => {
+                                PromptsState.remove-instruction();
+                            }
+                        }
+                        if root.tab == 2 && !PromptsState.takes-instruction: Card {
+                            VerticalLayout {
+                                padding: 18px;
+                                padding-left: 24px;
+                                padding-right: 24px;
+                                spacing: 12px;
+                                BlockTitle {
+                                    title: @tr("Downloaded models that follow instructions");
+                                    hint: PromptsState.instruction-models.length > 0 ? @tr("Choose one to edit its instruction. It doesn't change the model you dictate with.") : @tr("None. Granite Speech and Voxtral follow instructions; download one in Settings, under Models.");
+                                }
+                                for name[i] in PromptsState.instruction-models: HorizontalLayout {
+                                    alignment: start;
+                                    Btn {
+                                        text: name;
+                                        clicked => {
+                                            PromptsState.select-instruction-model(i);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                background: Theme.line;
+            }
+            Rectangle {
+                width: 300px;
+                background: Theme.surface;
+                side := ScrollView {
+                    content-width: self.width;
+                    content-height: max(self.height, preview.preferred-height);
+                    preview := Preview {
+                        width: side.width;
+                    }
+                }
+            }
+        }
+
+        SaveBar {
+            dirty: PromptsState.dirty;
+            error <=> PromptsState.error;
+            save => {
+                PromptsState.save();
+            }
+            discard => {
+                PromptsState.discard();
+            }
+        }
+    }
+}

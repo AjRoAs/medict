@@ -13,13 +13,13 @@
 
 use crate::settings_bridge::{self as bridge, ChunkField, SettingsData};
 use crate::{
-    Chip, DeviceRow, DiagByte, DiagLine, ModelRow, ProfileRow, ReplRow, SettingsError,
-    SettingsState, SettingsWindow, TargetInspection,
+    Chip, DeviceRow, DiagByte, DiagLine, ModelRow, ProfileRow, SettingsError, SettingsState,
+    SettingsWindow, TargetInspection,
 };
 use log::{debug, warn};
 use medict_core::target::diagnose::{control_type_name, TargetDiagnosis, Verdict};
 use medict_core::text::packs;
-use medict_core::{ButtonAction, Core, CoreEvent, Profile, Replacement};
+use medict_core::{ButtonAction, Core, CoreEvent, Profile, PromptText};
 use medict_devices::{DeviceEvent, DeviceMonitor, Led};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -70,8 +70,6 @@ pub struct Ctl {
 
 /// State that only the UI thread touches.
 struct Ui {
-    vocab: Rc<VecModel<SharedString>>,
-    repl: Rc<VecModel<ReplRow>>,
     models: Rc<VecModel<ModelRow>>,
     /// `models` filtered and sorted for the Models page.
     listed: Rc<VecModel<ModelRow>>,
@@ -92,6 +90,8 @@ struct Ui {
     /// The draft is a new profile that has not been saved yet.
     new_draft: RefCell<bool>,
     profiles: RefCell<Vec<Profile>>,
+    /// The saved context texts, for their names.
+    contexts: RefCell<Vec<PromptText>>,
     mic_names: RefCell<Vec<String>>,
     mic_chosen: RefCell<String>,
     actions: RefCell<Vec<ButtonAction>>,
@@ -132,8 +132,6 @@ pub fn install(
     });
 
     let ui = Ui {
-        vocab: Rc::new(VecModel::default()),
-        repl: Rc::new(VecModel::default()),
         models: Rc::new(VecModel::default()),
         listed: Rc::new(VecModel::default()),
         model_data: RefCell::new(Vec::new()),
@@ -157,13 +155,12 @@ pub fn install(
         draft: RefCell::new(Profile::general()),
         new_draft: RefCell::new(false),
         profiles: RefCell::new(Vec::new()),
+        contexts: RefCell::new(Vec::new()),
         mic_names: RefCell::new(Vec::new()),
         mic_chosen: RefCell::new(String::new()),
         actions: RefCell::new(Vec::new()),
     };
     let state = window.global::<SettingsState>();
-    state.set_vocabulary(model(&ui.vocab));
-    state.set_replacements(model(&ui.repl));
     state.set_models(model(&ui.models));
     state.set_listed_models(model(&ui.listed));
     state.set_model_languages(model(&ui.model_languages));
@@ -499,9 +496,11 @@ impl Ctl {
         let Some(core) = self.core() else { return };
         let profiles = core.profiles();
         let active = core.active_profile().id;
+        let contexts = core.settings().prompts.contexts;
         drop(core);
         self.on_ui(move |w| {
             with_ui(|ui| {
+                *ui.contexts.borrow_mut() = contexts;
                 ui.profile_rows.set_vec(
                     profiles
                         .iter()
@@ -518,6 +517,9 @@ impl Ctl {
                     if let Some(p) = bridge::editable_profile(&profiles, &active) {
                         load_draft(w, ui, p.clone());
                     }
+                }
+                if let Some(p) = profiles.iter().find(|p| p.id == editing) {
+                    show_prompts_summary(w, ui, p);
                 }
                 *ui.profiles.borrow_mut() = profiles;
             });
@@ -691,28 +693,25 @@ fn load_draft(w: &SettingsWindow, ui: &Ui, p: Profile) {
     s.set_editing_id(p.id.as_str().into());
     s.set_edit_name(p.name.as_str().into());
     s.set_edit_language(bridge::language_index(&p.language));
-    s.set_edit_punctuation(bridge::punctuation_index(p.punctuation));
-    s.set_edit_numbers(p.numbers);
-    s.set_edit_pack_medical(p.packs.iter().any(|id| id == packs::MEDICAL));
-    s.set_edit_pack_radiology(p.packs.iter().any(|id| id == packs::RADIOLOGY));
-    ui.vocab.set_vec(
-        p.vocabulary
-            .iter()
-            .map(|v| SharedString::from(v.as_str()))
-            .collect::<Vec<_>>(),
-    );
-    ui.repl.set_vec(
-        p.replacements
-            .iter()
-            .map(|r| ReplRow {
-                from: r.from.as_str().into(),
-                to: r.to.as_str().into(),
-                case_sensitive: r.case_sensitive,
-            })
-            .collect::<Vec<_>>(),
-    );
-    *ui.new_draft.borrow_mut() = false;
+    s.set_editing_new(false);
+    show_prompts_summary(w, ui, &p);
     *ui.draft.borrow_mut() = p;
+}
+
+/// The rows that open the vocabulary and text format windows: what `p` has
+/// there.
+fn show_prompts_summary(w: &SettingsWindow, ui: &Ui, p: &Profile) {
+    let s = w.global::<SettingsState>();
+    let pack = |id: &str| p.packs.iter().any(|pack| pack == id);
+    s.set_own_words(p.vocabulary.len() as i32);
+    s.set_pack_medical(pack(packs::MEDICAL));
+    s.set_pack_radiology(pack(packs::RADIOLOGY));
+    s.set_punctuation(bridge::punctuation_index(p.punctuation));
+    s.set_numbers(bridge::numbers_index(p.numbers));
+    s.set_own_replacements(p.replacements.len() as i32);
+    let contexts = ui.contexts.borrow();
+    let context = contexts.iter().find(|t| Some(&t.id) == p.context.as_ref());
+    s.set_context_name(context.map(|t| t.name.as_str()).unwrap_or_default().into());
 }
 
 /// The autostart entry of this app: "Medict" at the current exe.
@@ -931,6 +930,7 @@ fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
             with_ui(|u| {
                 load_draft(&w, u, draft);
                 *u.new_draft.borrow_mut() = true;
+                s.set_editing_new(true);
             });
         }
     });
@@ -947,18 +947,6 @@ fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
                 if let Some(code) = bridge::language_from_index(s.get_edit_language()) {
                     p.language = code.to_string();
                 }
-                p.punctuation = bridge::punctuation_from_index(s.get_edit_punctuation());
-                p.numbers = s.get_edit_numbers();
-                p.packs = [
-                    (packs::MEDICAL, s.get_edit_pack_medical()),
-                    (packs::RADIOLOGY, s.get_edit_pack_radiology()),
-                ]
-                .into_iter()
-                .filter(|(_, on)| *on)
-                .map(|(id, _)| id.to_string())
-                .collect();
-                p.vocabulary.retain(|v| !v.trim().is_empty());
-                p.replacements.retain(|r| !r.from.is_empty());
                 if is_new {
                     let ids: Vec<String> =
                         u.profiles.borrow().iter().map(|p| p.id.clone()).collect();
@@ -973,7 +961,18 @@ fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
             };
             ctl.job(move |c| {
                 let id = profile.id.clone();
-                match c.core().map(|core| core.save_profile(profile)) {
+                let saved = c.core().map(|core| {
+                    if is_new {
+                        return core.save_profile(profile);
+                    }
+                    // Only this page's fields: the vocabulary and text format
+                    // windows save the others.
+                    core.update_profile(&id, |p| {
+                        p.name = profile.name;
+                        p.language = profile.language;
+                    })
+                });
+                match saved {
                     Some(Ok(())) if is_new => c.on_ui(move |w| {
                         with_ui(|u| {
                             *u.new_draft.borrow_mut() = false;
@@ -1010,67 +1009,15 @@ fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
         }
     });
 
-    state.on_add_vocabulary(|| {
-        with_ui(|u| {
-            u.draft.borrow_mut().vocabulary.push(String::new());
-            u.vocab.push(SharedString::new());
-        });
+    state.on_open_prompts(|| {
+        if let Some(id) = with_ui(|u| u.draft.borrow().id.clone()) {
+            crate::prompts_ui::show(&id);
+        }
     });
-    state.on_edit_vocabulary(|i, text| {
-        with_ui(|u| {
-            if let Some(v) = u.draft.borrow_mut().vocabulary.get_mut(i as usize) {
-                *v = text.to_string();
-            }
-        });
-    });
-    state.on_remove_vocabulary(|i| {
-        with_ui(|u| {
-            let mut d = u.draft.borrow_mut();
-            if (i as usize) < d.vocabulary.len() {
-                d.vocabulary.remove(i as usize);
-                u.vocab.remove(i as usize);
-            }
-        });
-    });
-    state.on_add_replacement(|| {
-        with_ui(|u| {
-            u.draft.borrow_mut().replacements.push(Replacement {
-                from: String::new(),
-                to: String::new(),
-                case_sensitive: false,
-            });
-            u.repl.push(ReplRow {
-                from: SharedString::new(),
-                to: SharedString::new(),
-                case_sensitive: false,
-            });
-        });
-    });
-    state.on_edit_replacement(|i, from, to, case_sensitive| {
-        with_ui(|u| {
-            if let Some(r) = u.draft.borrow_mut().replacements.get_mut(i as usize) {
-                r.from = from.to_string();
-                r.to = to.to_string();
-                r.case_sensitive = case_sensitive;
-            }
-            // The edited field already shows its text; only the model's copy
-            // follows (no row rebuild, so the cursor stays).
-            if let Some(mut row) = u.repl.row_data(i as usize) {
-                row.from = from;
-                row.to = to;
-                row.case_sensitive = case_sensitive;
-                u.repl.set_row_data(i as usize, row);
-            }
-        });
-    });
-    state.on_remove_replacement(|i| {
-        with_ui(|u| {
-            let mut d = u.draft.borrow_mut();
-            if (i as usize) < d.replacements.len() {
-                d.replacements.remove(i as usize);
-                u.repl.remove(i as usize);
-            }
-        });
+    state.on_open_format(|| {
+        if let Some(id) = with_ui(|u| u.draft.borrow().id.clone()) {
+            crate::format_ui::show(&id);
+        }
     });
 }
 

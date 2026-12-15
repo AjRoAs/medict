@@ -1,0 +1,893 @@
+// The "Text format" window: how the text of each profile is written
+// (punctuation, capitals, numbers, replacements, fillers) and who does each
+// part, the model or medict, for one downloaded model at a time.
+//
+// Rust (`src/format_ui.rs`) owns the draft and the test; the sentences are
+// composed here so they can be translated.
+
+import { LineEdit, TextEdit, CheckBox, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, Btn, TipIconBtn, Toggle, Segmented, Badge, Card, Divider } from "theme.slint";
+import { Hint } from "settings/widgets.slint";
+import { EditorProfile, PlainButton, EditorTab, BlockTitle, ModelPicker, ProfileRail, SaveBar } from "editor.slint";
+
+export struct FormatReplacement {
+    from: string,
+    to: string,
+    case-sensitive: bool,
+}
+
+/// What is said and what is written.
+export struct FormatPair {
+    from: string,
+    to: string,
+    /// Not followed in the current mode.
+    off: bool,
+}
+
+/// Who puts the punctuation and capitals in the model's text.
+export enum ModelSigns {
+    /// The model always does, its own way.
+    fixed,
+    /// The model writes with or without them, as asked.
+    on-request,
+    /// Nobody: lower case, no signs.
+    never,
+}
+
+export global FormatState {
+    // Texts Rust needs in the user's language.
+    out property <string> new-line: @tr("new line");
+    out property <string> new-paragraph: @tr("paragraph");
+    out property <string> tab-stop: @tr("tab");
+
+    // Model
+    in property <[string]> models: [];
+    in-out property <int> model-index: -1;
+    in property <bool> has-model: false;
+    in property <string> model-name;
+    in property <bool> in-use: false;
+    in property <ModelSigns> signs;
+    /// The model writes digits or words, as asked.
+    in property <bool> asks-digits: false;
+    /// The model usually writes digits.
+    in property <bool> figures: false;
+    /// The model can drop the fillers itself.
+    in property <bool> cleans: false;
+    /// The model doesn't transcribe the profile's language.
+    in property <bool> other-language: false;
+    callback select-model(int);
+
+    // Profile
+    in property <[EditorProfile]> profiles: [];
+    in property <int> profile-index: 0;
+    callback select-profile(int);
+
+    // The choices. `edited` after any change.
+    /// Automatic, dictated, hybrid.
+    in-out property <int> punctuation: 0;
+    /// Sentence start, as the model gives them, all upper case.
+    in-out property <int> capitals: 0;
+    /// Digits, words, unchanged.
+    in-out property <int> numbers: 0;
+    in-out property <bool> counts: true;
+    in-out property <bool> decimals: true;
+    in-out property <bool> ratios: true;
+    /// Comma, point.
+    in-out property <int> separator: 0;
+    in-out property <bool> units: true;
+    /// Remove, keep.
+    in-out property <int> fillers: 0;
+    in-out property <bool> repeats: true;
+    callback edited();
+
+    in property <[FormatPair]> commands: [];
+    in property <int> commands-on: 0;
+    in property <[FormatPair]> unit-list: [];
+
+    in property <[FormatReplacement]> replacements: [];
+    callback add-replacement();
+    callback edit-replacement(int, string, string, bool);
+    callback remove-replacement(int);
+    in property <[string]> own-fillers: [];
+    callback add-fillers(string);
+    callback remove-filler(int);
+
+    // Test
+    in-out property <string> test-text;
+    in property <styled-text> test-result;
+    /// `test-result` without styles, for screen readers.
+    in property <string> test-plain;
+    callback test-edited();
+
+    in property <bool> dirty: false;
+    in-out property <string> error;
+    callback save();
+    callback discard();
+}
+
+/// A title, a hint, a row of options and what it means for the model.
+component ChoiceCard inherits Card {
+    in property <string> title;
+    in property <string> hint;
+    in property <string> note;
+    in property <[string]> options;
+    in-out property <int> current-index;
+    VerticalLayout {
+        padding: 18px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 12px;
+        BlockTitle {
+            title: root.title;
+            hint: root.hint;
+        }
+        Segmented {
+            options: root.options;
+            current-index <=> root.current-index;
+            selected => {
+                FormatState.edited();
+            }
+        }
+        if root.note != "" && FormatState.has-model: Text {
+            text: root.note;
+            font-size: 13px;
+            wrap: word-wrap;
+            color: Theme.text-2;
+        }
+    }
+}
+
+component SwitchRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> hint;
+    in-out property <bool> checked;
+    padding: 12px;
+    padding-left: 24px;
+    padding-right: 24px;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-weight: 500;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Hint {
+            text: root.hint;
+        }
+    }
+    @children
+    VerticalLayout {
+        alignment: center;
+        Toggle {
+            label: root.title;
+            checked <=> root.checked;
+            toggled => {
+                FormatState.edited();
+            }
+        }
+    }
+}
+
+/// What is said and what is written, in as many columns as fit.
+component PairGrid inherits Rectangle {
+    in property <[FormatPair]> pairs;
+    private property <int> columns: max(1, floor(self.width / 210px));
+    private property <length> column: self.width / root.columns;
+    height: ceil(root.pairs.length / root.columns) * 26px;
+    for p[i] in root.pairs: HorizontalLayout {
+        x: mod(i, root.columns) * root.column;
+        y: floor(i / root.columns) * 26px;
+        width: root.column;
+        height: 26px;
+        padding-right: 20px;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: p.from;
+            font-size: 13px;
+            color: p.off ? Theme.muted : Theme.text-2;
+            overflow: elide;
+        }
+        Text {
+            vertical-alignment: center;
+            text: p.to;
+            font-size: 13px;
+            font-weight: 600;
+            color: p.off ? Theme.muted : Theme.text-2;
+        }
+    }
+}
+
+component PunctuationTab inherits VerticalLayout {
+    private property <bool> open: false;
+    /// The model hands over lower case text.
+    in property <bool> plain;
+    spacing: 16px;
+    ChoiceCard {
+        title: @tr("Punctuation");
+        hint: FormatState.punctuation == 0 ? @tr("The signs stay as the model gives them.")
+            : FormatState.punctuation == 1 ? @tr("Only the signs you dictate are written: “comma”, “new paragraph”.")
+            : @tr("The model punctuates, and the commands you dictate are followed too.");
+        options: [@tr("punctuation" => "Automatic"), @tr("Dictated"), @tr("Hybrid")];
+        current-index <=> FormatState.punctuation;
+        note: FormatState.punctuation == 0 ? (FormatState.signs == ModelSigns.never ? @tr("With {} nobody puts the signs.", FormatState.model-name)
+                : FormatState.signs == ModelSigns.on-request ? @tr("{} is asked for text with signs and capitals.", FormatState.model-name)
+                : @tr("{} punctuates on its own.", FormatState.model-name))
+            : FormatState.punctuation == 1 ? (FormatState.signs == ModelSigns.never ? @tr("{} gives the text without signs, and medict puts yours.", FormatState.model-name)
+                : FormatState.signs == ModelSigns.on-request ? @tr("{} is asked for text without signs, and medict puts yours.", FormatState.model-name)
+                : @tr("The punctuation of {} can't be turned off, so medict removes it and puts yours.", FormatState.model-name))
+            : FormatState.signs == ModelSigns.never ? @tr("{} puts no signs: there will only be the ones you dictate.", FormatState.model-name)
+            : FormatState.signs == ModelSigns.on-request ? @tr("{} is asked for punctuated text, and medict follows your commands.", FormatState.model-name)
+            : @tr("{} punctuates on its own, and medict follows your commands.", FormatState.model-name);
+    }
+    ChoiceCard {
+        title: @tr("Capitals");
+        hint: FormatState.capitals == 0 ? @tr("medict starts every sentence with a capital and leaves the others as they are.")
+            : FormatState.capitals == 2 ? @tr("For reports that are delivered in capitals.")
+            : root.plain ? @tr("{} gives everything in lower case.", FormatState.model-name)
+            : @tr("medict doesn't touch the capitals.");
+        options: [@tr("Start of sentence"), @tr("As the model gives them"), @tr("All capitals")];
+        current-index <=> FormatState.capitals;
+    }
+    Card {
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 14px;
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 12px;
+                BlockTitle {
+                    horizontal-stretch: 1;
+                    title: @tr("Dictated commands");
+                    hint: FormatState.punctuation == 0 ? @tr("{} commands. They work with “Dictated” or “Hybrid”.", FormatState.commands.length)
+                        : FormatState.punctuation == 1 ? @tr("{} commands in use.", FormatState.commands.length)
+                        : @tr("{} of {} in use. The ambiguous ones, like “comma”, only with “Dictated”.", FormatState.commands-on, FormatState.commands.length);
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PlainButton {
+                        text: root.open ? @tr("Hide commands") : @tr("Show commands");
+                        clicked => {
+                            root.open = !root.open;
+                        }
+                    }
+                }
+            }
+            if root.open: VerticalLayout {
+                Divider { }
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 24px;
+                    padding-right: 4px;
+                    PairGrid {
+                        pairs: FormatState.commands;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component NumbersTab inherits VerticalLayout {
+    spacing: 16px;
+    ChoiceCard {
+        title: @tr("Numbers");
+        hint: FormatState.numbers == 0 ? @tr("“one hundred twenty over eighty” is written “120/80”.")
+            : FormatState.numbers == 1 ? @tr("“120/80” is written “one hundred twenty over eighty”.")
+            : @tr("Numbers stay as the model gives them.");
+        options: [@tr("As digits"), @tr("In words"), @tr("Unchanged")];
+        current-index <=> FormatState.numbers;
+        note: FormatState.numbers == 2 ? (FormatState.figures ? @tr("{} usually writes digits.", FormatState.model-name) : @tr("{} decides.", FormatState.model-name))
+            : FormatState.asks-digits && FormatState.numbers == 0 ? @tr("{} is asked for digits, and medict adds the units.", FormatState.model-name)
+            : FormatState.asks-digits ? @tr("{} is asked for words, and medict goes over the rest.", FormatState.model-name)
+            : FormatState.figures && FormatState.numbers == 0 ? @tr("{} usually writes digits. medict converts the rest and adds the units.", FormatState.model-name)
+            : FormatState.figures ? @tr("{} usually writes digits. medict turns them into words.", FormatState.model-name)
+            : FormatState.numbers == 0 ? @tr("{} isn't asked for anything: medict makes the change.", FormatState.model-name)
+            : @tr("medict turns the digits {} writes into words.", FormatState.model-name);
+    }
+    if FormatState.numbers == 0: Card {
+        VerticalLayout {
+            BlockTitle {
+                padding: 18px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 14px;
+                title: @tr("What is written as digits");
+                hint: @tr("A number of one word stays in words, unless a unit follows: “two children”.");
+            }
+            Divider { }
+            SwitchRow {
+                title: @tr("Quantities");
+                hint: @tr("“forty five years” → “45 years”");
+                checked <=> FormatState.counts;
+            }
+            Divider { }
+            SwitchRow {
+                title: @tr("Decimals");
+                hint: @tr("“thirty seven point two” → “{}”", "37" + (FormatState.separator == 0 ? "," : ".") + "2");
+                checked <=> FormatState.decimals;
+            }
+            Divider { }
+            SwitchRow {
+                title: @tr("Ratios");
+                hint: @tr("“one hundred twenty over eighty” → “120/80”");
+                checked <=> FormatState.ratios;
+            }
+            Divider { }
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: @tr("Decimal separator");
+                        font-weight: 500;
+                        color: Theme.text;
+                    }
+                    Hint {
+                        text: @tr("Comma in Spanish, point in English.");
+                    }
+                }
+                Segmented {
+                    width: 220px;
+                    options: [@tr("Comma"), @tr("Point")];
+                    current-index <=> FormatState.separator;
+                    selected => {
+                        FormatState.edited();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ReplacementsTab inherits VerticalLayout {
+    private property <bool> open: false;
+    spacing: 16px;
+    Card {
+        VerticalLayout {
+            BlockTitle {
+                padding: 18px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 14px;
+                title: @tr("My replacements");
+                hint: @tr("They change a whole word or phrase, never part of a word. They work with any model.");
+            }
+            VerticalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 18px;
+                spacing: 8px;
+                if FormatState.replacements.length > 0: HorizontalLayout {
+                    spacing: 8px;
+                    Hint {
+                        horizontal-stretch: 1;
+                        preferred-width: 100px;
+                        font-size: 12px;
+                        font-weight: 600;
+                        text: @tr("Heard");
+                    }
+                    Hint {
+                        horizontal-stretch: 1;
+                        preferred-width: 100px;
+                        font-size: 12px;
+                        font-weight: 600;
+                        text: @tr("Written");
+                    }
+                    Hint {
+                        width: 104px;
+                        font-size: 12px;
+                        font-weight: 600;
+                        text: @tr("Match case");
+                    }
+                    Rectangle {
+                        width: 34px;
+                    }
+                }
+                for r[i] in FormatState.replacements: HorizontalLayout {
+                    spacing: 8px;
+                    from-edit := LineEdit {
+                        horizontal-stretch: 1;
+                        preferred-width: 100px;
+                        text: r.from;
+                        accessible-label: @tr("Heard");
+                        edited(t) => {
+                            FormatState.edit-replacement(i, t, to-edit.text, case-box.checked);
+                        }
+                    }
+                    to-edit := LineEdit {
+                        horizontal-stretch: 1;
+                        preferred-width: 100px;
+                        text: r.to;
+                        accessible-label: @tr("Written");
+                        edited(t) => {
+                            FormatState.edit-replacement(i, from-edit.text, t, case-box.checked);
+                        }
+                    }
+                    case-box := CheckBox {
+                        width: 104px;
+                        checked: r.case-sensitive;
+                        accessible-label: @tr("Match case");
+                        toggled => {
+                            FormatState.edit-replacement(i, from-edit.text, to-edit.text, self.checked);
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TipIconBtn {
+                            label: @tr("Delete replacement");
+                            commands: "M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7v-3h6v3";
+                            clicked => {
+                                FormatState.remove-replacement(i);
+                            }
+                        }
+                    }
+                }
+                if FormatState.replacements.length == 0: Hint {
+                    text: @tr("This profile has no replacements.");
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Btn {
+                        text: @tr("Add replacement");
+                        clicked => {
+                            FormatState.add-replacement();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Card {
+        VerticalLayout {
+            BlockTitle {
+                padding: 18px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 14px;
+                title: @tr("Built-in substitutions");
+                hint: @tr("medict's lists, in the profile's language. Your replacements go after them and win.");
+            }
+            Divider { }
+            SwitchRow {
+                title: @tr("Clinical units");
+                hint: FormatState.numbers == 0 ? @tr("{} units, after a number", FormatState.unit-list.length) : @tr("Only with the numbers as digits");
+                checked <=> FormatState.units;
+                VerticalLayout {
+                    alignment: center;
+                    PlainButton {
+                        text: root.open ? @tr("Hide units") : @tr("Show units");
+                        clicked => {
+                            root.open = !root.open;
+                        }
+                    }
+                }
+            }
+            if root.open: VerticalLayout {
+                padding-left: 24px;
+                padding-right: 4px;
+                padding-bottom: 14px;
+                PairGrid {
+                    pairs: FormatState.unit-list;
+                }
+            }
+        }
+    }
+}
+
+component OwnFillers inherits Card {
+    function add() {
+        FormatState.add-fillers(input.text);
+        input.text = "";
+    }
+    VerticalLayout {
+        padding: 18px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 12px;
+        BlockTitle {
+            title: @tr("My fillers");
+            hint: @tr("Always removed, also where they are a normal word. Avoid words like “well”.");
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            input := LineEdit {
+                horizontal-stretch: 1;
+                accessible-label: @tr("Add fillers");
+                placeholder-text: @tr("Add a word, or several separated by commas");
+                accepted => {
+                    root.add();
+                }
+            }
+            Btn {
+                text: @tr("Add");
+                enabled: input.text != "";
+                clicked => {
+                    root.add();
+                }
+            }
+        }
+        for filler[i] in FormatState.own-fillers: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: filler;
+                color: Theme.text;
+                overflow: elide;
+            }
+            TipIconBtn {
+                label: @tr("Remove {}", filler);
+                commands: "M6 6l12 12 M18 6l-12 12";
+                clicked => {
+                    FormatState.remove-filler(i);
+                }
+            }
+        }
+    }
+}
+
+component CleanupTab inherits VerticalLayout {
+    spacing: 16px;
+    ChoiceCard {
+        title: @tr("Fillers");
+        hint: @tr("Sounds like “uhm” or “mmm”.");
+        options: [@tr("Remove"), @tr("Keep")];
+        current-index <=> FormatState.fillers;
+        note: FormatState.cleans && FormatState.fillers == 0 ? @tr("{} is asked for a clean text, which can also drop repetitions and false starts. medict goes over the result.", FormatState.model-name)
+            : FormatState.cleans ? @tr("{} is asked for a literal text.", FormatState.model-name)
+            : FormatState.fillers == 0 ? @tr("medict removes the ones {} transcribes.", FormatState.model-name)
+            : @tr("The ones {} transcribes are written.", FormatState.model-name);
+    }
+    if FormatState.fillers == 0: OwnFillers { }
+    Card {
+        SwitchRow {
+            title: @tr("Repeated words");
+            hint: @tr("Three or more in a row become one: “the the the liver” → “the liver”");
+            checked <=> FormatState.repeats;
+        }
+    }
+}
+
+component WhoRow inherits HorizontalLayout {
+    in property <string> what;
+    /// Model, model and medict, medict, nobody, kept.
+    in property <int> who;
+    spacing: 10px;
+    Text {
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        text: root.what;
+        font-size: 13px;
+        color: Theme.text-2;
+    }
+    Badge {
+        text: root.who == 0 ? @tr("Model") : root.who == 1 ? @tr("Model and medict") : root.who == 2 ? "medict" : root.who == 3 ? @tr("Nobody") : @tr("Kept");
+        tint: root.who == 3 ? Theme.warn-soft : root.who == 2 ? Theme.accent-soft : Theme.rail;
+        ink: root.who == 3 ? Theme.warn-text : root.who == 2 ? Theme.accent-pressed : Theme.text-2;
+    }
+}
+
+component Test inherits VerticalLayout {
+    in property <bool> plain;
+    padding: 24px;
+    padding-top: 20px;
+    spacing: 16px;
+    alignment: start;
+    BlockTitle {
+        title: @tr("Test");
+        hint: FormatState.other-language ? @tr("{} doesn't transcribe this language. The test only shows medict's rules.", FormatState.model-name) : @tr("Sample text. Write your own to try the rules.");
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: @tr("What the model gives");
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        TextEdit {
+            height: 132px;
+            wrap: word-wrap;
+            font-size: 13px;
+            accessible-label: @tr("What the model gives");
+            text <=> FormatState.test-text;
+            edited => {
+                FormatState.test-edited();
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: @tr("What is written");
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Rectangle {
+            background: Theme.ground;
+            border-radius: 8px;
+            height: result.preferred-height + 20px;
+            result := StyledText {
+                x: 12px;
+                y: 10px;
+                width: parent.width - 24px;
+                height: self.preferred-height;
+                text: FormatState.test-result;
+                default-color: Theme.text;
+                accessible-role: AccessibleRole.text;
+                accessible-label: FormatState.test-plain;
+            }
+        }
+        Hint {
+            font-size: 12px;
+            text: @tr("In bold, what medict has changed.");
+        }
+    }
+    Divider { }
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Who does each thing");
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        WhoRow {
+            what: @tr("Punctuation");
+            who: FormatState.signs == ModelSigns.never && FormatState.punctuation == 0 ? 3
+                : FormatState.signs == ModelSigns.never || FormatState.punctuation == 1 ? 2
+                : FormatState.punctuation == 2 ? 1
+                : 0;
+        }
+        WhoRow {
+            what: @tr("Capitals");
+            who: FormatState.capitals == 2 ? 2 : FormatState.capitals == 1 ? (root.plain ? 3 : 0) : root.plain ? 2 : 1;
+        }
+        WhoRow {
+            what: @tr("Numbers");
+            who: FormatState.numbers == 2 ? 0 : FormatState.asks-digits || FormatState.figures ? 1 : 2;
+        }
+        WhoRow {
+            what: @tr("Fillers");
+            who: FormatState.fillers == 1 ? 4 : FormatState.cleans ? 1 : 2;
+        }
+        WhoRow {
+            what: @tr("Replacements");
+            who: 2;
+        }
+    }
+}
+
+export component FormatWindow inherits Window {
+    in-out property <int> tab: 0;
+    private property <bool> unpunctuated: FormatState.signs == ModelSigns.never && FormatState.punctuation == 0;
+    /// The model hands over lower case text.
+    private property <bool> plain: FormatState.signs == ModelSigns.never || (FormatState.signs == ModelSigns.on-request && FormatState.punctuation == 1);
+
+    title: "medict — " + @tr("Text format");
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 1120px;
+    preferred-height: 800px;
+    min-width: 1040px;
+    min-height: 560px;
+    background: Theme.ground;
+    default-font-size: 14px;
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Theme.surface;
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding: 16px;
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 24px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    Text {
+                        text: @tr("Text format");
+                        font-size: 26px;
+                        font-weight: 700;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                        text: !FormatState.has-model ? @tr("There are no downloaded models. What you choose here is kept for when there is one.")
+                            : FormatState.cleans ? @tr("Always punctuates. It can drop the fillers while transcribing.")
+                            : FormatState.asks-digits ? @tr("Always punctuates. It can write the numbers as digits.")
+                            : FormatState.signs == ModelSigns.on-request ? @tr("Punctuates if asked to.")
+                            : FormatState.signs == ModelSigns.never ? @tr("Gives the text without signs.")
+                            : FormatState.figures ? @tr("Punctuates and writes digits its own way. It takes no settings.")
+                            : @tr("Punctuates on its own. It takes no settings.");
+                    }
+                }
+                if FormatState.has-model: ModelPicker {
+                    models: FormatState.models;
+                    current-index <=> FormatState.model-index;
+                    in-use: FormatState.in-use;
+                    selected(i) => {
+                        FormatState.select-model(i);
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            ProfileRail {
+                profiles: FormatState.profiles;
+                current-index: FormatState.profile-index;
+                selected(i) => {
+                    FormatState.select-profile(i);
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 20px;
+                    padding-bottom: 16px;
+                    spacing: 16px;
+                    Rectangle {
+                        background: Theme.rail;
+                        border-radius: 10px;
+                        tabs := FocusScope {
+                            key-pressed(e) => {
+                                if e.text == Key.RightArrow && root.tab < 3 {
+                                    root.tab += 1;
+                                    return accept;
+                                }
+                                if e.text == Key.LeftArrow && root.tab > 0 {
+                                    root.tab -= 1;
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            HorizontalLayout {
+                                padding: 4px;
+                                spacing: 4px;
+                                EditorTab {
+                                    title: @tr("Punctuation");
+                                    checked: root.tab == 0;
+                                    warn: root.unpunctuated;
+                                    status: root.unpunctuated ? @tr("The model puts none")
+                                        : FormatState.punctuation == 0 ? @tr("punctuation" => "Automatic")
+                                        : FormatState.punctuation == 1 ? @tr("Dictated")
+                                        : @tr("Hybrid");
+                                    clicked => {
+                                        root.tab = 0;
+                                    }
+                                }
+                                EditorTab {
+                                    title: @tr("Numbers");
+                                    checked: root.tab == 1;
+                                    status: FormatState.numbers == 0 ? @tr("As digits") : FormatState.numbers == 1 ? @tr("In words") : @tr("Unchanged");
+                                    clicked => {
+                                        root.tab = 1;
+                                    }
+                                }
+                                EditorTab {
+                                    title: @tr("Replacements");
+                                    checked: root.tab == 2;
+                                    status: FormatState.replacements.length == 0 ? @tr("None of your own") : @tr("{} of your own", FormatState.replacements.length);
+                                    clicked => {
+                                        root.tab = 2;
+                                    }
+                                }
+                                EditorTab {
+                                    title: @tr("Cleanup");
+                                    checked: root.tab == 3;
+                                    status: FormatState.fillers == 0 ? @tr("Without fillers") : @tr("Literal");
+                                    clicked => {
+                                        root.tab = 3;
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            border-radius: 10px;
+                            border-width: tabs.has-focus ? 2px : 0px;
+                            border-color: Theme.accent;
+                        }
+                    }
+                    if root.tab == 0 && root.unpunctuated: Rectangle {
+                        background: Theme.warn-soft;
+                        border-radius: 10px;
+                        HorizontalLayout {
+                            padding: 12px;
+                            padding-left: 16px;
+                            spacing: 16px;
+                            Text {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                text: @tr("{} puts no signs. With “Automatic” the text comes out without punctuation.", FormatState.model-name);
+                                wrap: word-wrap;
+                                color: Theme.warn-text;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Btn {
+                                    text: @tr("Use “Dictated”");
+                                    clicked => {
+                                        FormatState.punctuation = 1;
+                                        FormatState.edited();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                scroll := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    content-height: max(self.height, body.preferred-height);
+                    body := VerticalLayout {
+                        width: scroll.width;
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-bottom: 24px;
+                        alignment: start;
+                        if root.tab == 0: PunctuationTab {
+                            plain: root.plain;
+                        }
+                        if root.tab == 1: NumbersTab { }
+                        if root.tab == 2: ReplacementsTab { }
+                        if root.tab == 3: CleanupTab { }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                background: Theme.line;
+            }
+            Rectangle {
+                width: 300px;
+                background: Theme.surface;
+                side := ScrollView {
+                    content-width: self.width;
+                    content-height: max(self.height, test.preferred-height);
+                    test := Test {
+                        width: side.width;
+                        plain: root.plain;
+                    }
+                }
+            }
+        }
+
+        SaveBar {
+            dirty: FormatState.dirty;
+            error <=> FormatState.error;
+            save => {
+                FormatState.save();
+            }
+            discard => {
+                FormatState.discard();
+            }
+        }
+    }
+}

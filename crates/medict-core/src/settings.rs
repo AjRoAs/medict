@@ -2,6 +2,7 @@
 
 use crate::events::{CoreEvent, Notice, NoticeCode};
 use crate::host::Host;
+use crate::prompts::PromptLibrary;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -256,6 +257,8 @@ pub struct Settings {
     pub playback: PlaybackSettings,
     pub notepad: NotepadSettings,
     pub anchor: AnchorSettings,
+    /// Saved contexts and instructions, shared by the profiles.
+    pub prompts: PromptLibrary,
 }
 
 impl Default for Settings {
@@ -299,6 +302,7 @@ impl Default for Settings {
             playback: PlaybackSettings::default(),
             notepad: NotepadSettings::default(),
             anchor: AnchorSettings::default(),
+            prompts: PromptLibrary::default(),
         }
     }
 }
@@ -351,6 +355,7 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         playback,
         notepad,
         anchor,
+        prompts,
     } = edited;
     macro_rules! take {
         ($($field:ident),*) => {
@@ -377,7 +382,8 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         recording_store,
         playback,
         notepad,
-        anchor
+        anchor,
+        prompts
     );
 }
 

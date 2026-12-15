@@ -34,8 +34,14 @@ pub enum WordAction {
 /// A measurement unit: spoken phrases (lowercase) and the written symbol.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Unit {
+    /// The first one is the plural the number is read with.
     pub phrases: Vec<String>,
     pub symbol: String,
+    /// The phrase after the number one ("miligramo").
+    pub singular: String,
+    /// The phrase is feminine ("doscientas unidades internacionales").
+    #[serde(default)]
+    pub feminine: bool,
 }
 
 /// Number vocabulary of a language. Word values: 0-9, 10-99 (including

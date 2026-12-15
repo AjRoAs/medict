@@ -285,7 +285,7 @@ pub fn to_html(text: &str) -> String {
 }
 
 /// Escapes every ASCII punctuation mark, so nothing in it is markup.
-fn escape_md(s: &str, out: &mut String) {
+pub fn escape_md(s: &str, out: &mut String) {
     for c in s.chars() {
         if c.is_ascii_punctuation() {
             out.push('\\');

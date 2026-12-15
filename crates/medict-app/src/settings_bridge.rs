@@ -4,8 +4,8 @@
 
 use medict_core::models::ModelInfo;
 use medict_core::{
-    Activation, ButtonAction, ChunkingSettings, PasteMethod, Profile, PunctuationMode, Settings,
-    StreamingOutput,
+    Activation, ButtonAction, ChunkingSettings, NumberStyle, PasteMethod, Profile, PunctuationMode,
+    Settings, StreamingOutput,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -165,6 +165,22 @@ pub fn punctuation_from_index(i: i32) -> PunctuationMode {
         1 => PunctuationMode::Dictated,
         2 => PunctuationMode::Hybrid,
         _ => PunctuationMode::Auto,
+    }
+}
+
+pub fn numbers_index(n: NumberStyle) -> i32 {
+    match n {
+        NumberStyle::Digits => 0,
+        NumberStyle::Words => 1,
+        NumberStyle::Keep => 2,
+    }
+}
+
+pub fn numbers_from_index(i: i32) -> NumberStyle {
+    match i {
+        0 => NumberStyle::Digits,
+        1 => NumberStyle::Words,
+        _ => NumberStyle::Keep,
     }
 }
 
@@ -622,6 +638,8 @@ mod tests {
                 shortcut: Some("ctrl+alt+a".into()),
                 allow_focus_hop: false,
             },
+            // Not on the settings window: prompts_ui saves it.
+            prompts: Default::default(),
         }
     }
 
@@ -669,6 +687,9 @@ mod tests {
             PunctuationMode::Hybrid,
         ] {
             assert_eq!(punctuation_from_index(punctuation_index(p)), p);
+        }
+        for n in [NumberStyle::Digits, NumberStyle::Words, NumberStyle::Keep] {
+            assert_eq!(numbers_from_index(numbers_index(n)), n);
         }
         assert_eq!(language_index("auto"), 0);
         assert_eq!(language_index("EN"), 2);

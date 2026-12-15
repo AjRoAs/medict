@@ -15,7 +15,8 @@ use crate::engine::{
 use crate::events::{CoreEvent, Notice, NoticeCode};
 use crate::host::Host;
 use crate::models::ModelManager;
-use crate::profiles::{Profile, ProfileStore};
+use crate::profiles::{NumberStyle, Profile, ProfileStore, PunctuationMode};
+use crate::prompts::{Accepts, EnginePrompt};
 use crate::settings::{Settings, SettingsStore};
 use crate::store::WordTiming;
 use anyhow::Result;
@@ -27,7 +28,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
-use transcribe_cpp_types::{Backend, RunOptions, Task, TimestampKind, Transcript, Word};
+use transcribe_cpp_types::{
+    Backend, Itn, Pnc, RunOptions, Task, TimestampKind, Transcript, TranscriptStyle, Word,
+};
 
 mod chunked;
 mod job;
@@ -903,13 +906,25 @@ impl TranscriptionManager {
     }
 
     /// The run setup for the loaded model: the active profile's language and
-    /// vocabulary, gated against what the model advertises.
+    /// prompt, gated against what the model advertises.
     fn setup_for(&self, info: &LoadedInfo, settings: &Settings) -> RunSetup {
         let profile = active_profile(settings, &self.profiles);
         let choice = LanguageChoice::resolve(settings, profile.as_ref());
-        let vocabulary = profile.map(|p| p.engine_vocabulary()).unwrap_or_default();
+        let accepts = Accepts::new(&info.arch, info.supports_vocabulary);
+        let model = self
+            .get_current_model()
+            .or_else(|| settings.model.clone())
+            .unwrap_or_default();
+        let prompt = profile
+            .as_ref()
+            .map(|p| EnginePrompt::resolve(p, &settings.prompts, &model, accepts))
+            .unwrap_or_default();
         info!("Transcription language: {:?}", choice);
-        run_setup(info, &choice, &vocabulary)
+        let mut setup = run_setup(info, &choice, prompt);
+        if let Some(profile) = &profile {
+            ask_for_format(&mut setup.run_options, profile);
+        }
+        setup
     }
 
     /// A fresh VAD-backed chunker with the user's chunking settings.
@@ -1052,7 +1067,7 @@ impl RunSetup {
 /// The loaded model's live capabilities (cheap GGUF-metadata reads) are the
 /// source of truth, not the ModelManager copy; translate is gated on what the
 /// model advertises.
-fn run_setup(info: &LoadedInfo, choice: &LanguageChoice, vocabulary: &[String]) -> RunSetup {
+fn run_setup(info: &LoadedInfo, choice: &LanguageChoice, prompt: EnginePrompt) -> RunSetup {
     let model_supports_translate = info.capabilities.supports_translate;
     let languages = &info.capabilities.languages;
     debug!(
@@ -1079,27 +1094,53 @@ fn run_setup(info: &LoadedInfo, choice: &LanguageChoice, vocabulary: &[String]) 
     }
 
     let run_options = RunOptions {
-        task: run_plan.task,
+        task: if prompt.instruction.is_some() {
+            Task::Instruct
+        } else {
+            run_plan.task
+        },
         // Word times for the dictation store (spec §4.5), when the model has
         // them; otherwise the default (the richest it has).
         timestamps: word_timestamps(info.capabilities.max_timestamp_kind),
         language: run_plan.language,
         target_language: run_plan.target_language,
-        vocabulary: vocabulary_for_model(info.supports_vocabulary, vocabulary),
+        vocabulary: prompt.vocabulary,
+        prompt: prompt.instruction.or(prompt.context),
         ..Default::default()
     };
 
     debug!(
-        "transcribe-cpp run: task={:?}, language={:?}, vocabulary_terms={}",
+        "transcribe-cpp run: task={:?}, language={:?}, vocabulary_terms={}, prompt={}",
         run_options.task,
         run_options.language,
-        run_options.vocabulary.len()
+        run_options.vocabulary.len(),
+        run_options.prompt.is_some()
     );
 
     RunSetup {
         run_options,
         applied_language_hint,
     }
+}
+
+/// Asks the model for the text format of `profile`. Families that can't switch
+/// something ignore it, and the text pipeline does that part alone.
+fn ask_for_format(options: &mut RunOptions, profile: &Profile) {
+    options.pnc = match profile.punctuation {
+        PunctuationMode::Dictated => Pnc::Off,
+        PunctuationMode::Auto | PunctuationMode::Hybrid => Pnc::On,
+    };
+    options.itn = match profile.numbers {
+        // Not `On`: every model that writes digits well does so by default, and
+        // Fun-ASR Nano answers a request for them in capitals.
+        NumberStyle::Digits | NumberStyle::Keep => Itn::Default,
+        NumberStyle::Words => Itn::Off,
+    };
+    options.transcript_style = if profile.remove_fillers {
+        TranscriptStyle::Clean
+    } else {
+        TranscriptStyle::Verbatim
+    };
 }
 
 /// A batch run's error: a cancel stays recognisable as one.
@@ -1317,17 +1358,6 @@ fn real_time_factor(audio_secs: f64, compute_secs: f64) -> f64 {
         audio_secs / compute_secs
     } else {
         0.0
-    }
-}
-
-/// The profile's vocabulary for transcribe-cpp's `vocabulary` slot (an
-/// initial-prompt bias), in priority order. Empty for models without
-/// Feature::Vocabulary, which would warn on every run.
-fn vocabulary_for_model(supports_vocabulary: bool, custom_words: &[String]) -> Vec<String> {
-    if supports_vocabulary {
-        custom_words.to_vec()
-    } else {
-        Vec::new()
     }
 }
 
@@ -1629,6 +1659,21 @@ impl Drop for TranscriptionManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_is_asked_for_the_format_of_the_profile() {
+        let asked = |p: &Profile| {
+            let mut options = RunOptions::default();
+            ask_for_format(&mut options, p);
+            (options.pnc, options.itn, options.transcript_style)
+        };
+        let mut p = Profile::general();
+        assert_eq!(asked(&p), (Pnc::On, Itn::Default, TranscriptStyle::Clean));
+        p.punctuation = PunctuationMode::Dictated;
+        p.numbers = NumberStyle::Words;
+        p.remove_fillers = false;
+        assert_eq!(asked(&p), (Pnc::Off, Itn::Off, TranscriptStyle::Verbatim));
+    }
     use crate::profiles::PunctuationMode;
 
     fn languages(codes: &[&str]) -> Vec<String> {
@@ -1641,10 +1686,10 @@ mod tests {
             name: "P".into(),
             language: language.into(),
             punctuation: PunctuationMode::Auto,
-            numbers: false,
+            numbers: crate::NumberStyle::Keep,
             vocabulary: Vec::new(),
             replacements: Vec::new(),
-            packs: Vec::new(),
+            ..Profile::general()
         }
     }
 
@@ -1846,15 +1891,6 @@ mod tests {
         assert_eq!(auto.spoken_language(Some("auto")), None);
         assert_eq!(auto.spoken_language(Some("")), None);
         assert_eq!(auto.spoken_language(None), None);
-    }
-
-    #[test]
-    fn profile_vocabulary_is_the_prompt_only_when_the_model_takes_one() {
-        let words = vec!["Medict".to_string(), "ecografía".to_string()];
-        // The model takes a vocabulary prompt: the profile's words bias it.
-        assert_eq!(vocabulary_for_model(true, &words), words);
-        // It doesn't: nothing is sent (the text pipeline corrects later).
-        assert!(vocabulary_for_model(false, &words).is_empty());
     }
 
     #[test]

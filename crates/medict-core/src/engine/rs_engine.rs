@@ -9,8 +9,8 @@ use log::warn;
 use std::path::Path;
 use transcribe_core::stream::{StreamConfig, Streamer};
 use transcribe_cpp_types::{
-    Backend, Capabilities, DeviceType, RunOptions, Segment, StreamText, StreamUpdate, Task,
-    TimestampKind, Timings, Transcript, Word,
+    Backend, Capabilities, DeviceType, Itn, Pnc, RunOptions, Segment, StreamText, StreamUpdate,
+    Task, TimestampKind, Timings, Transcript, TranscriptStyle, Word,
 };
 use transcribe_models::backend::BackendKind;
 use transcribe_models::session::Session as RsSession;
@@ -298,6 +298,7 @@ impl Stream<'_> {
 }
 
 fn run_params(options: &RunOptions) -> RunParams {
+    use transcribe_core::session::{Toggle, TranscriptStyle as RsStyle};
     use transcribe_models::{Task as RsTask, TimestampKind as RsTs};
     RunParams {
         task: match options.task {
@@ -306,6 +307,7 @@ fn run_params(options: &RunOptions) -> RunParams {
             _ => RsTask::Transcribe,
         },
         language: options.language.clone(),
+        target_language: options.target_language.clone(),
         prompt: options.prompt.clone(),
         prefix: options.prefix.clone(),
         timestamps: match options.timestamps {
@@ -315,6 +317,21 @@ fn run_params(options: &RunOptions) -> RunParams {
             TimestampKind::Auto | TimestampKind::Word | TimestampKind::Token => RsTs::Auto,
         },
         phrases: options.vocabulary.clone(),
+        pnc: match options.pnc {
+            Pnc::Default => Toggle::Default,
+            Pnc::Off => Toggle::Off,
+            Pnc::On => Toggle::On,
+        },
+        itn: match options.itn {
+            Itn::Default => Toggle::Default,
+            Itn::Off => Toggle::Off,
+            Itn::On => Toggle::On,
+        },
+        transcript_style: match options.transcript_style {
+            TranscriptStyle::Default => RsStyle::Default,
+            TranscriptStyle::Verbatim => RsStyle::Verbatim,
+            TranscriptStyle::Clean => RsStyle::Clean,
+        },
         ..RunParams::default()
     }
 }
@@ -402,6 +419,26 @@ mod tests {
         );
         assert_eq!((t.segments[1].first_word, t.segments[1].n_words), (2, 1));
         assert_eq!(t.raw_text, t.text);
+    }
+
+    #[test]
+    fn format_requests_reach_the_engine() {
+        use transcribe_core::session::{Toggle, TranscriptStyle as RsStyle};
+        let p = run_params(&RunOptions {
+            pnc: Pnc::Off,
+            itn: Itn::On,
+            transcript_style: TranscriptStyle::Clean,
+            ..RunOptions::default()
+        });
+        assert_eq!(
+            (p.pnc, p.itn, p.transcript_style),
+            (Toggle::Off, Toggle::On, RsStyle::Clean)
+        );
+        let p = run_params(&RunOptions::default());
+        assert_eq!(
+            (p.pnc, p.itn, p.transcript_style),
+            (Toggle::Default, Toggle::Default, RsStyle::Default)
+        );
     }
 
     #[test]

@@ -9,7 +9,7 @@ Read this before adding or changing anything in a `.slint` file.
 ## Principles
 
 1. **Quiet tool.** Medict runs next to the user's real work. Neutral surfaces, one accent, no decoration, no gradients.
-2. **Light only.** The settings, wizard and notepad windows set `Palette.color-scheme = ColorScheme.light` in `init`. There is no dark theme; the overlay and the wizard rail are dark surfaces, not a dark mode.
+2. **Light only.** The settings, vocabulary and prompts, wizard and notepad windows set `Palette.color-scheme = ColorScheme.light` in `init`. There is no dark theme; the overlay and the wizard rail are dark surfaces, not a dark mode.
 3. **Flat, with hairlines.** Structure comes from 1px borders and dividers. Shadows only mark something raised: a selected tab or segment, a toggle knob, a popup.
 4. **State is never colour alone.** Pair it with text, an icon, a shape or a weight change.
 5. **Reuse before drawing.** Look in `theme.slint`, then `settings/widgets.slint`, then `std-widgets`. A control used by two windows belongs in `theme.slint`.
@@ -245,6 +245,24 @@ A page is a `PageHeader` (title and one-line subtitle), then sections: `SectionT
 
 The dictate button is a 40px circle: a microphone on `accent` at rest, a square on `record` with a halo that follows the level while recording, `accent-disabled` while busy.
 
+### Vocabulary and prompts
+
+1120 × 780px, at least 900 × 560px. Opened from the profile editor in Settings. The only place where vocabulary, contexts and instructions are edited.
+
+- Header on `surface`: title, what the chosen model accepts, and the model picker. The picker changes what the window shows, not the model that dictates; a badge says whether it is the one in use.
+- Profiles on a 190px `rail`, three tabs in the middle (vocabulary, context, instruction), and on the right a preview of what the model receives.
+- Each tab has a status line under its name. A tab the model ignores stays open and editable, and a `warn-soft` bar says so.
+- The preview lists what does not fit. Show a token meter only when the count comes from the model's own tokenizer, never an estimate.
+- Changes are a draft: Discard and Save sit in a footer on `rail`.
+
+### Text format
+
+1120 × 800px, at least 1040 × 560px so the four tab names fit, with the same frame as Vocabulary and prompts (`editor.slint`). Opened from the profile editor in Settings. The only place where punctuation, capitals, numbers, replacements and fillers are edited.
+
+- Four tabs: punctuation, numbers, replacements, cleanup. Every option works with every model: medict does what the model can't, and a line under the choice says who does it.
+- Say only what is known of the model (`format_support`). Leave out a switch that a model gets wrong: Canary takes a request for digits and answers with no text.
+- The right side runs medict's own rules over an editable sample. Changed words are bold, never only coloured, and a badge per task says who does it: the model, medict or nobody (`warn-soft`).
+
 ### Overlay
 
 A passive pill, bottom centre, 48px above the edge of the work area. It never takes the focus and clicks go through it, so it holds no controls. On Wayland there is no pill (the tray shows the state and notices become desktop notifications), so never put information only here.
@@ -268,7 +286,7 @@ The current code breaks these rules. Do not copy them. Fixing one is a change of
 - Under 3:1 on white: the toggle track when off (1.8) and the unchecked `RadioCard` ring `#9AA4AE` (2.5).
 
 **Behaviour**
-- Confirmation order varies: `settings/models.slint` puts the destructive button first; `settings/privacy.slint` and `settings/text.slint` put it last.
+- Confirmation order varies: `settings/models.slint` and `prompts.slint` put the destructive button first; `settings/privacy.slint` and `settings/text.slint` put it last.
 
 **Colour**
 - One-off literals that should be tokens or reuse one: `#E1E5EA` (`settings/window.slint`), `#FAFBFC` (`settings/text.slint`), `#FFF8EB` and `#6B4300` (`settings/advanced.slint`), `#6B2A22` (`settings/widgets.slint`), `#C9D0D7` (`settings/devices.slint`), `#AEB8C2` (`theme.slint`), and `#C98A00`, `#BC2C28` and `#A82522` (`notepad.slint`).

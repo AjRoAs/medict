@@ -1,35 +1,7 @@
-import { ComboBox, LineEdit, CheckBox } from "std-widgets.slint";
+import { ComboBox, LineEdit } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
 import { PageHeader, Hint, Card, Divider } from "widgets.slint";
-import { Theme, Btn, Toggle, Segmented, Badge, Icon } from "../theme.slint";
-
-/// A square icon-only button (remove a word, delete a replacement).
-component IconButton inherits Rectangle {
-    in property <string> label;
-    in property <string> icon;
-    callback clicked();
-    width: 36px;
-    height: 36px;
-    border-radius: 8px;
-    background: ta.has-hover ? Theme.rail : transparent;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => {
-        root.clicked();
-    }
-    Icon {
-        width: 16px;
-        height: 16px;
-        tint: Theme.muted;
-        commands: root.icon;
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
+import { Theme, Btn, Badge } from "../theme.slint";
 
 component ProfileList inherits VerticalLayout {
     spacing: 6px;
@@ -78,30 +50,6 @@ component ProfileList inherits VerticalLayout {
     }
 }
 
-/// A titled block inside the editor card.
-component EditorSection inherits VerticalLayout {
-    in property <string> title;
-    in property <string> hint;
-    padding-left: 24px;
-    padding-right: 24px;
-    padding-top: 18px;
-    padding-bottom: 18px;
-    spacing: 10px;
-    VerticalLayout {
-        spacing: 2px;
-        Text {
-            text: root.title;
-            font-size: 14px;
-            font-weight: 600;
-            color: Theme.text;
-        }
-        if root.hint != "": Hint {
-            text: root.hint;
-        }
-    }
-    @children
-}
-
 export component TextPage inherits VerticalLayout {
     private property <bool> confirm-delete: false;
     private property <string> editing-id: SettingsState.editing-id;
@@ -112,7 +60,7 @@ export component TextPage inherits VerticalLayout {
     spacing: 20px;
     PageHeader {
         title: @tr("Text and profiles");
-        subtitle: @tr("A profile sets the language, punctuation, vocabulary and replacements applied to each dictation.");
+        subtitle: @tr("A profile sets the language, vocabulary and text format applied to each dictation.");
     }
 
     HorizontalLayout {
@@ -201,188 +149,77 @@ export component TextPage inherits VerticalLayout {
                 }
                 Divider { }
 
-                EditorSection {
-                    title: @tr("Punctuation");
-                    Segmented {
-                        options: [@tr("Automatic"), @tr("Dictated"), @tr("Hybrid")];
-                        current-index <=> SettingsState.edit-punctuation;
-                    }
-                    Hint {
-                        text: SettingsState.edit-punctuation == 0 ? @tr("The model adds punctuation on its own.")
-                            : SettingsState.edit-punctuation == 1 ? @tr("Only the marks you dictate are written: \"comma\", \"new paragraph\".")
-                            : @tr("The model punctuates and also keeps the marks you dictate.");
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 18px;
+                    padding-bottom: 18px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
                         Text {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: @tr("Numbers as digits");
+                            text: @tr("Vocabulary and prompts");
                             font-size: 14px;
+                            font-weight: 600;
                             color: Theme.text;
                         }
-                        VerticalLayout {
-                            alignment: center;
-                            Toggle {
-                                label: @tr("Numbers as digits");
-                                checked <=> SettingsState.edit-numbers;
-                            }
+                        Hint {
+                            text: SettingsState.editing-new ? @tr("Save the profile to add its vocabulary.")
+                                : @tr("{n} word of your own" | "{n} words of your own" % SettingsState.own-words)
+                                + (SettingsState.pack-medical ? "  ·  " + @tr("General medicine") : "")
+                                + (SettingsState.pack-radiology ? "  ·  " + @tr("Radiology") : "")
+                                + (SettingsState.context-name != "" ? "  ·  " + @tr("context “{}”", SettingsState.context-name) : "");
                         }
                     }
-                }
-                Divider { }
-
-                EditorSection {
-                    title: @tr("Specialty vocabulary");
-                    hint: @tr("Built-in term lists in the profile's language. They help models that accept vocabulary.");
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: @tr("General medicine");
-                            font-size: 14px;
-                            color: Theme.text;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Toggle {
-                                label: @tr("General medicine");
-                                checked <=> SettingsState.edit-pack-medical;
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: @tr("Radiology");
-                            font-size: 14px;
-                            color: Theme.text;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Toggle {
-                                label: @tr("Radiology");
-                                checked <=> SettingsState.edit-pack-radiology;
-                            }
-                        }
-                    }
-                }
-                Divider { }
-
-                EditorSection {
-                    title: @tr("Vocabulary");
-                    hint: @tr("Words and names the model should spell correctly.");
-                    for word[i] in SettingsState.vocabulary: HorizontalLayout {
-                        spacing: 8px;
-                        LineEdit {
-                            horizontal-stretch: 1;
-                            text: word;
-                            accessible-label: @tr("Vocabulary");
-                            edited(t) => {
-                                SettingsState.edit-vocabulary(i, t);
-                            }
-                        }
-                        IconButton {
-                            label: @tr("Remove word");
-                            icon: "M6 6l12 12 M18 6l-12 12";
-                            clicked => {
-                                SettingsState.remove-vocabulary(i);
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
+                    VerticalLayout {
+                        alignment: center;
                         Btn {
-                            text: @tr("Add word");
+                            text: @tr("Open");
+                            enabled: !SettingsState.editing-new;
                             clicked => {
-                                SettingsState.add-vocabulary();
+                                SettingsState.open-prompts();
                             }
                         }
                     }
                 }
                 Divider { }
 
-                EditorSection {
-                    title: @tr("Replacements");
-                    hint: @tr("Text that is swapped after transcription.");
-                    if SettingsState.replacements.length > 0: HorizontalLayout {
-                        spacing: 8px;
-                        Hint {
-                            horizontal-stretch: 1;
-                            font-size: 12px;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 18px;
+                    padding-bottom: 18px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: @tr("Text format");
+                            font-size: 14px;
                             font-weight: 600;
-                            text: @tr("From");
-                        }
-                        Rectangle {
-                            width: 16px;
-                        }
-                        Hint {
-                            horizontal-stretch: 1;
-                            font-size: 12px;
-                            font-weight: 600;
-                            text: @tr("To");
+                            color: Theme.text;
                         }
                         Hint {
-                            width: 110px;
-                            font-size: 12px;
-                            font-weight: 600;
-                            text: @tr("Match case");
-                        }
-                        Rectangle {
-                            width: 36px;
+                            text: SettingsState.editing-new ? @tr("Save the profile to set its format.")
+                                : (SettingsState.punctuation == 0 ? @tr("Automatic punctuation")
+                                    : SettingsState.punctuation == 1 ? @tr("Dictated punctuation")
+                                    : @tr("Hybrid punctuation"))
+                                + "  ·  " + (SettingsState.numbers == 0 ? @tr("numbers as digits")
+                                    : SettingsState.numbers == 1 ? @tr("numbers in words")
+                                    : @tr("numbers unchanged"))
+                                + "  ·  " + @tr("{n} replacement" | "{n} replacements" % SettingsState.own-replacements);
                         }
                     }
-                    for r[i] in SettingsState.replacements: HorizontalLayout {
-                        spacing: 8px;
-                        from-edit := LineEdit {
-                            horizontal-stretch: 1;
-                            text: r.from;
-                            accessible-label: @tr("From");
-                            edited(t) => {
-                                SettingsState.edit-replacement(i, t, to-edit.text, case-box.checked);
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Icon {
-                                width: 16px;
-                                height: 16px;
-                                tint: Theme.muted;
-                                commands: "M5 12h14 M13 6l6 6l-6 6";
-                            }
-                        }
-                        to-edit := LineEdit {
-                            horizontal-stretch: 1;
-                            text: r.to;
-                            accessible-label: @tr("To");
-                            edited(t) => {
-                                SettingsState.edit-replacement(i, from-edit.text, t, case-box.checked);
-                            }
-                        }
-                        case-box := CheckBox {
-                            width: 110px;
-                            checked: r.case-sensitive;
-                            toggled => {
-                                SettingsState.edit-replacement(i, from-edit.text, to-edit.text, self.checked);
-                            }
-                        }
-                        IconButton {
-                            label: @tr("Delete replacement");
-                            icon: "M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7v-3h6v3";
-                            clicked => {
-                                SettingsState.remove-replacement(i);
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
+                    VerticalLayout {
+                        alignment: center;
                         Btn {
-                            text: @tr("Add replacement");
+                            text: @tr("Open");
+                            enabled: !SettingsState.editing-new;
                             clicked => {
-                                SettingsState.add-replacement();
+                                SettingsState.open-format();
                             }
                         }
                     }
