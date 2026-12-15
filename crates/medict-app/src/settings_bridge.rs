@@ -616,6 +616,7 @@ mod tests {
                 clear_after_send: medict_core::ClearAfterSend::Never,
                 profile: Some("cardio".into()),
                 spellcheck: false,
+                ..Default::default()
             },
             anchor: medict_core::AnchorSettings {
                 shortcut: Some("ctrl+alt+a".into()),

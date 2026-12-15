@@ -858,3 +858,65 @@ msgstr "No suggestions"
 
 msgid "Check spelling"
 msgstr "Check spelling"
+
+# Notepad: Markdown toolbar, view styles, copy formats, level meter
+
+msgid "Bold (Ctrl+B)"
+msgstr "Bold (Ctrl+B)"
+
+msgid "Italic (Ctrl+I)"
+msgstr "Italic (Ctrl+I)"
+
+msgid "Heading"
+msgstr "Heading"
+
+msgid "Bulleted list"
+msgstr "Bulleted list"
+
+msgid "Numbered list"
+msgstr "Numbered list"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "Undo (Ctrl+Z)"
+
+msgid "Redo (Ctrl+Y)"
+msgstr "Redo (Ctrl+Y)"
+
+msgid "Sans"
+msgstr "Sans"
+
+msgid "Serif"
+msgstr "Serif"
+
+msgid "Mono"
+msgstr "Mono"
+
+msgid "Smaller text"
+msgstr "Smaller text"
+
+msgid "Larger text"
+msgstr "Larger text"
+
+msgid "Page width"
+msgstr "Page width"
+
+msgid "Preview"
+msgstr "Preview"
+
+msgid "Copy all as"
+msgstr "Copy all as"
+
+msgid "Plain text"
+msgstr "Plain text"
+
+msgid "Rich text"
+msgstr "Rich text"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "Microphone level"
+msgstr "Microphone level"

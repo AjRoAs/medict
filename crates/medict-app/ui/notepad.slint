@@ -1,10 +1,11 @@
 // The dictation notepad (spec §8): a plain-text editor that dictation writes
 // into directly, with send, playback and the list of doubtful words. Rust
 // (`src/notepad.rs`) owns the text model, the spans and the undo history;
-// this file only draws and reports edits.
+// this file only draws and reports edits. The text may carry the Markdown
+// subset of `src/markdown.rs`: the toolbar writes it, the preview renders it.
 
 import { ComboBox, Palette } from "std-widgets.slint";
-import { Theme, Btn, IconBtn, Toggle, Badge } from "theme.slint";
+import { Theme, Btn, IconBtn, Toggle, Badge, Icon } from "theme.slint";
 
 /// A low-confidence word: its text and its index in Rust's list.
 export struct DoubtfulWord {
@@ -36,13 +37,211 @@ export struct CaretPoint {
 /// What the confirmation bar asks.
 export enum NotepadConfirm { none, clear-after-send, close-unsent, clear }
 
+/// A Markdown edit the toolbar (or a shortcut) asks for.
+export enum NotepadFormat { bold, italic, heading, bullet, numbered }
+
+/// What "copy as" puts on the clipboard.
+export enum NotepadCopy { plain, rich, html, markdown }
+
+/// The round dictate button: a halo that follows the mic level while
+/// recording.
+component DictateButton inherits Rectangle {
+    in property <NotepadDictation> state;
+    in property <float> level;
+    in property <string> label;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.state != NotepadDictation.busy;
+    accessible-action-default => {
+        if root.state != NotepadDictation.busy {
+            root.clicked();
+        }
+    }
+    Rectangle {
+        property <length> size: root.state == NotepadDictation.recording ? 44px + 16px * clamp(root.level, 0, 1) : 40px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: self.size;
+        height: self.size;
+        border-radius: self.size / 2;
+        background: root.state == NotepadDictation.recording ? Theme.record.with-alpha(0.22) : transparent;
+        animate width, height { duration: 90ms; easing: ease-out; }
+    }
+    Rectangle {
+        border-radius: 20px;
+        background: root.state == NotepadDictation.busy ? Theme.accent-disabled
+            : root.state == NotepadDictation.recording ? (ta.pressed ? #A82522 : ta.has-hover ? #BC2C28 : Theme.record)
+            : (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent);
+        animate background { duration: 150ms; }
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            commands: root.state == NotepadDictation.recording ? "M8 8h8v8h-8z"
+                : "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0v-6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3";
+            stroke-width: 2px;
+            tint: #FFFFFF;
+        }
+    }
+    fs := FocusScope {
+        enabled: root.state != NotepadDictation.busy;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            enabled: root.state != NotepadDictation.busy;
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 23px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+    Tooltip {
+        text: @markdown("\{root.label}");
+    }
+}
+
+/// The mic level as rising bars (lit while recording); three bouncing dots
+/// while the dictation is transcribed.
+component LevelMeter inherits Rectangle {
+    in property <NotepadDictation> state;
+    in property <float> level;
+    width: 70px;
+    height: 20px;
+    accessible-role: progress-indicator;
+    accessible-label: @tr("Microphone level");
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value: round(clamp(root.level, 0, 1) * 100);
+    if root.state != NotepadDictation.busy: Rectangle {
+        for i in 12: Rectangle {
+            x: i * 6px;
+            y: parent.height - self.height;
+            width: 4px;
+            height: 5px + i * 1.25px;
+            border-radius: 1px;
+            background: root.state == NotepadDictation.recording && root.level * 12 > i
+                ? (i < 8 ? Theme.ok : i < 10 ? #C98A00 : Theme.record)
+                : Theme.line;
+            animate background { duration: 60ms; }
+        }
+    }
+    if root.state == NotepadDictation.busy: Rectangle {
+        for i in 3: Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.accent;
+            x: 12px + i * 16px;
+            y: (parent.height - self.height) / 2 - 4px * sin((animation-tick() / 1ms * 0.4deg) - i * 70deg);
+            opacity: 0.55 + 0.45 * (sin((animation-tick() / 1ms * 0.4deg) - i * 70deg) + 1) / 2;
+        }
+    }
+}
+
+/// A flat toolbar button: a glyph (`glyph`) or an icon (`commands`), named
+/// by `tip` on hover and for screen readers. `checked` shows it as on.
+component ToolBtn inherits Rectangle {
+    in property <string> glyph;
+    in property <string> commands;
+    in property <string> tip;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <length> glyph-size: 14px;
+    in property <int> glyph-weight: 700;
+    in property <bool> glyph-italic;
+    callback clicked();
+    width: 30px;
+    height: 28px;
+    border-radius: 6px;
+    background: root.checked ? Theme.accent-soft : ta.pressed ? #E4E8EC : ta.has-hover ? Theme.ground : transparent;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    if root.glyph != "": Text {
+        text: root.glyph;
+        font-size: root.glyph-size;
+        font-weight: root.glyph-weight;
+        font-italic: root.glyph-italic;
+        color: !root.enabled ? Theme.muted : root.checked ? Theme.accent : Theme.text-2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.commands != "": Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        commands: root.commands;
+        stroke-width: 2px;
+        tint: !root.enabled ? Theme.muted : root.checked ? Theme.accent : Theme.text-2;
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    Rectangle {
+        border-radius: 6px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+    Tooltip {
+        text: @markdown("\{root.tip}");
+    }
+}
+
+component ToolSep inherits Rectangle {
+    width: 9px;
+    Rectangle {
+        x: 4px;
+        y: (parent.height - self.height) / 2;
+        width: 1px;
+        height: 18px;
+        background: Theme.line;
+    }
+}
+
 export component NotepadWindow inherits Window {
     title: @tr("Dictation notepad");
     icon: @image-url("../assets/icon.png");
-    preferred-width: 640px;
-    preferred-height: 520px;
-    min-width: 420px;
-    min-height: 300px;
+    preferred-width: 720px;
+    preferred-height: 580px;
+    min-width: 560px;
+    min-height: 360px;
     background: Theme.ground;
     default-font-size: 14px;
     always-on-top: root.on-top;
@@ -79,8 +278,28 @@ export component NotepadWindow inherits Window {
     in property <bool> paused;
     in-out property <NotepadConfirm> confirm: NotepadConfirm.none;
     in property <NotepadDictation> dictation: NotepadDictation.idle;
+    /// Mic level while recording, 0..1.
+    in property <float> level;
     /// The profile entry that means "the active profile" (for Rust).
     out property <string> same-profile-label: @tr("Active profile");
+    // View styles (only the look; Rust keeps them in the settings).
+    /// 0 sans, 1 serif, 2 mono.
+    in-out property <int> font-index;
+    /// Editor text size in pixels.
+    in-out property <int> text-size: 15;
+    /// Keep lines to a readable column.
+    in-out property <bool> page-width;
+    /// "Copy all" copies formatted text; off, plain text without markers.
+    in-out property <bool> rich-copy: true;
+    /// Show the Markdown rendered instead of the editable text.
+    in-out property <bool> preview;
+    /// Spell checking on or off (the notepad setting).
+    in property <bool> spellcheck: true;
+    /// The text rendered, for the preview (Rust fills it while it shows).
+    in property <styled-text> rendered;
+    property <string> font-family: root.font-index == 1 ? "Georgia" : root.font-index == 2 ? "Consolas" : "";
+    property <length> pad: 20px;
+    property <length> column: root.page-width ? min(flick.width - 2 * root.pad, 680px) : flick.width - 2 * root.pad;
 
     /// Starts or stops dictation, like the shortcut.
     callback toggle-dictation();
@@ -92,8 +311,14 @@ export component NotepadWindow inherits Window {
     callback on-top-toggled(bool);
     callback send();
     callback copy-all();
+    callback copy-as(NotepadCopy);
     callback clear();
     callback save-txt();
+    callback format(NotepadFormat);
+    /// A view style changed (font, size, page width, rich copy).
+    callback view-changed();
+    callback preview-toggled(bool);
+    callback spellcheck-toggled(bool);
     callback doubtful-clicked(int);
     callback spelling-replace(int, string);
     callback spelling-add(int);
@@ -102,9 +327,6 @@ export component NotepadWindow inherits Window {
     callback layout-changed();
     /// The caret moved: the word it left may now be checked.
     callback caret-moved();
-    /// Spell checking on or off (the notepad setting).
-    in property <bool> spellcheck: true;
-    callback spellcheck-toggled(bool);
     callback play();
     callback stop();
     /// Moves the playback back (`true`) or forward by the seek step.
@@ -117,7 +339,9 @@ export component NotepadWindow inherits Window {
     }
 
     public function focus-editor() {
-        editor.focus();
+        if !root.preview {
+            editor.focus();
+        }
     }
 
     /// Text layout is only reachable through the caret: probing moves it to
@@ -139,30 +363,46 @@ export component NotepadWindow inherits Window {
         root.probing = false;
     }
 
+    function set-preview(on: bool) {
+        root.preview = on;
+        root.preview-toggled(on);
+        if !on {
+            editor.focus();
+        }
+    }
+
+    function resize-text(step: int) {
+        root.text-size = clamp(root.text-size + step, 11, 28);
+        root.view-changed();
+    }
+
     init => {
         Palette.color-scheme = ColorScheme.light;
     }
 
     VerticalLayout {
-        // Top bar: destination, profile, actions.
+        // Header: dictation, destination, profile, send.
         Rectangle {
             background: Theme.surface;
             HorizontalLayout {
                 padding: 10px;
-                spacing: 10px;
-                alignment: start;
-                IconBtn {
+                padding-left: 14px;
+                spacing: 12px;
+                DictateButton {
                     y: (parent.height - self.height) / 2;
-                    primary: root.dictation == NotepadDictation.recording;
-                    enabled: root.dictation != NotepadDictation.busy;
+                    state: root.dictation;
+                    level: root.level;
                     label: root.dictation == NotepadDictation.recording ? @tr("Stop dictation")
                         : root.dictation == NotepadDictation.busy ? @tr("Transcribing...")
                         : @tr("Start dictation");
-                    commands: root.dictation == NotepadDictation.recording ? "M7 7h10v10h-10z"
-                        : "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0v-6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3";
                     clicked => {
                         root.toggle-dictation();
                     }
+                }
+                LevelMeter {
+                    y: (parent.height - self.height) / 2;
+                    state: root.dictation;
+                    level: root.level;
                 }
                 HorizontalLayout {
                     spacing: 6px;
@@ -188,6 +428,9 @@ export component NotepadWindow inherits Window {
                         root.profile-selected(self.current-index);
                     }
                 }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
                 Btn {
                     text: root.target-name == "" ? @tr("Send") : @tr("Send to {}", root.target-name);
                     primary: true;
@@ -197,28 +440,11 @@ export component NotepadWindow inherits Window {
                         root.send();
                     }
                 }
-                Btn {
-                    text: @tr("Copy all");
-                    enabled: root.text != "";
-                    clicked => {
-                        root.copy-all();
-                    }
-                }
-                Btn {
-                    text: @tr("Save as .txt");
-                    enabled: root.text != "";
-                    clicked => {
-                        root.save-txt();
-                    }
-                }
-                Btn {
-                    text: @tr("Clear");
-                    enabled: root.text != "";
-                    clicked => {
-                        root.confirm = NotepadConfirm.clear;
-                    }
-                }
             }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
         }
 
         // Confirmation bar.
@@ -253,201 +479,504 @@ export component NotepadWindow inherits Window {
             }
         }
 
-        // The editor.
-        Rectangle {
+        // The card: toolbar, editor (or preview), output actions.
+        VerticalLayout {
             vertical-stretch: 1;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: editor.has-focus ? Theme.accent : Theme.line;
-            // Misspelled words carry their own menu; this one is for the rest.
-            ContextMenuArea {
-                Menu {
-                    MenuItem {
-                        title: @tr("Cut");
-                        enabled: editor.has-selection;
-                        activated => {
-                            editor.cut();
+            padding: 12px;
+            padding-bottom: 0px;
+            Rectangle {
+                background: Theme.surface;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: editor.has-focus ? Theme.accent : Theme.line;
+                clip: true;
+                VerticalLayout {
+                    // Toolbar: Markdown, undo, view styles.
+                    HorizontalLayout {
+                        padding: 6px;
+                        padding-left: 8px;
+                        spacing: 2px;
+                        ToolBtn {
+                            glyph: "B";
+                            tip: @tr("Bold (Ctrl+B)");
+                            enabled: !root.preview;
+                            clicked => {
+                                root.format(NotepadFormat.bold);
+                            }
                         }
-                    }
-                    MenuItem {
-                        title: @tr("Copy");
-                        enabled: editor.has-selection;
-                        activated => {
-                            editor.copy();
+                        ToolBtn {
+                            glyph: "I";
+                            glyph-italic: true;
+                            glyph-weight: 500;
+                            tip: @tr("Italic (Ctrl+I)");
+                            enabled: !root.preview;
+                            clicked => {
+                                root.format(NotepadFormat.italic);
+                            }
                         }
-                    }
-                    MenuItem {
-                        title: @tr("Paste");
-                        activated => {
-                            editor.paste();
+                        ToolBtn {
+                            glyph: "H";
+                            tip: @tr("Heading");
+                            enabled: !root.preview;
+                            clicked => {
+                                root.format(NotepadFormat.heading);
+                            }
                         }
-                    }
-                    MenuSeparator { }
-                    MenuItem {
-                        title: @tr("Select all");
-                        activated => {
-                            editor.select-all();
+                        ToolBtn {
+                            commands: "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01";
+                            tip: @tr("Bulleted list");
+                            enabled: !root.preview;
+                            clicked => {
+                                root.format(NotepadFormat.bullet);
+                            }
                         }
-                    }
-                    MenuSeparator { }
-                    MenuItem {
-                        title: @tr("Check spelling");
-                        checkable: true;
-                        checked: root.spellcheck;
-                        activated => {
-                            root.spellcheck-toggled(!root.spellcheck);
+                        ToolBtn {
+                            commands: "M10 6h10 M10 12h10 M10 18h10 M4 5l1-1v4 M4 14h2l-2 3h2";
+                            tip: @tr("Numbered list");
+                            enabled: !root.preview;
+                            clicked => {
+                                root.format(NotepadFormat.numbered);
+                            }
                         }
-                    }
-                }
-            }
-            flick := Flickable {
-                x: 1px;
-                y: 1px;
-                width: parent.width - 2px;
-                height: parent.height - 2px;
-                content-width: self.width;
-                content-height: max(self.height, editor.preferred-height + 24px);
-                editor := TextInput {
-                    x: 12px;
-                    y: 12px;
-                    width: flick.width - 24px;
-                    height: max(self.preferred-height, flick.height - 24px);
-                    single-line: false;
-                    wrap: word-wrap;
-                    font-size: 15px;
-                    color: Theme.text;
-                    selection-background-color: Theme.accent-soft;
-                    selection-foreground-color: Theme.text;
-                    accessible-role: text-input;
-                    accessible-label: @tr("Dictation notepad");
-                    edited => {
-                        root.edited();
-                    }
-                    key-pressed(e) => {
-                        if e.modifiers.control && (e.text == "z" || e.text == "Z") {
-                            if e.modifiers.shift {
-                                root.redo();
-                            } else {
+                        ToolSep { }
+                        ToolBtn {
+                            commands: "M9 14l-5-5 5-5 M4 9h10a6 6 0 0 1 0 12h-3";
+                            tip: @tr("Undo (Ctrl+Z)");
+                            clicked => {
                                 root.undo();
                             }
-                            return accept;
                         }
-                        if e.modifiers.control && (e.text == "y" || e.text == "Y") {
-                            root.redo();
-                            return accept;
-                        }
-                        return reject;
-                    }
-                    changed width => {
-                        root.layout-changed();
-                    }
-                    // Keep the caret in view (unless it is only being probed).
-                    cursor-position-changed(pos) => {
-                        if root.probing {
-                            root.probed = { x: pos.x, y: pos.y };
-                            return;
-                        }
-                        root.caret-moved();
-                        if pos.y + self.y + flick.content-y < 0 {
-                            flick.content-y = -(pos.y + self.y);
-                        } else if pos.y + self.y + flick.content-y + 28px > flick.height {
-                            flick.content-y = min(0px, flick.height - pos.y - self.y - 28px);
-                        }
-                    }
-                }
-                // Misspelled words: a red zigzag and, on right click, corrections.
-                for mark in root.misspelled: ContextMenuArea {
-                    x: editor.x + mark.x;
-                    y: editor.y + mark.y;
-                    width: mark.width;
-                    height: root.line-height + 2px;
-                    Menu {
-                        for s in mark.suggestions: MenuItem {
-                            title: s;
-                            activated => {
-                                root.spelling-replace(mark.index, s);
+                        ToolBtn {
+                            commands: "M15 14l5-5-5-5 M20 9h-10a6 6 0 0 0 0 12h3";
+                            tip: @tr("Redo (Ctrl+Y)");
+                            clicked => {
+                                root.redo();
                             }
                         }
-                        if mark.suggestions.length == 0: MenuItem {
-                            title: @tr("No suggestions");
-                            enabled: false;
+                        Rectangle {
+                            horizontal-stretch: 1;
                         }
-                        MenuSeparator { }
-                        MenuItem {
-                            title: @tr("Add to dictionary");
-                            activated => {
-                                root.spelling-add(mark.index);
+                        ComboBox {
+                            width: 100px;
+                            model: [@tr("Sans"), @tr("Serif"), @tr("Mono")];
+                            current-index <=> root.font-index;
+                            selected => {
+                                root.view-changed();
                             }
                         }
-                        MenuItem {
-                            title: @tr("Ignore");
-                            activated => {
-                                root.spelling-ignore(mark.index);
+                        ToolBtn {
+                            glyph: "A−";
+                            glyph-size: 12px;
+                            glyph-weight: 600;
+                            tip: @tr("Smaller text");
+                            enabled: root.text-size > 11;
+                            clicked => {
+                                root.resize-text(-1);
                             }
                         }
-                        MenuSeparator { }
-                        MenuItem {
-                            title: @tr("Check spelling");
-                            checkable: true;
-                            checked: root.spellcheck;
-                            activated => {
-                                root.spellcheck-toggled(!root.spellcheck);
+                        Text {
+                            width: 24px;
+                            text: root.text-size;
+                            font-size: 12px;
+                            color: Theme.muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        ToolBtn {
+                            glyph: "A+";
+                            glyph-size: 16px;
+                            glyph-weight: 600;
+                            tip: @tr("Larger text");
+                            enabled: root.text-size < 28;
+                            clicked => {
+                                root.resize-text(1);
+                            }
+                        }
+                        ToolBtn {
+                            commands: "M6 3v18 M18 3v18 M9 8h6 M9 12h6 M9 16h4";
+                            tip: @tr("Page width");
+                            checked: root.page-width;
+                            clicked => {
+                                root.page-width = !root.page-width;
+                                root.view-changed();
+                            }
+                        }
+                        ToolBtn {
+                            commands: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
+                            tip: @tr("Preview");
+                            checked: root.preview;
+                            clicked => {
+                                root.set-preview(!root.preview);
                             }
                         }
                     }
-                    Path {
-                        y: parent.height - 3px;
-                        width: parent.width;
-                        height: 3px;
-                        viewbox-width: mark.width / 1px;
-                        viewbox-height: 3;
-                        commands: mark.wave;
-                        stroke: Theme.danger;
-                        stroke-width: 1px;
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.divider;
+                    }
+
+                    // The editor. The preview covers it but it stays alive:
+                    // dictation, undo and caret probing go through it.
+                    Rectangle {
+                        vertical-stretch: 1;
+                        // Misspelled words carry their own menu; this one is for the rest.
+                        ContextMenuArea {
+                            enabled: !root.preview;
+                            Menu {
+                                MenuItem {
+                                    title: @tr("Cut");
+                                    enabled: editor.has-selection;
+                                    activated => {
+                                        editor.cut();
+                                    }
+                                }
+                                MenuItem {
+                                    title: @tr("Copy");
+                                    enabled: editor.has-selection;
+                                    activated => {
+                                        editor.copy();
+                                    }
+                                }
+                                MenuItem {
+                                    title: @tr("Paste");
+                                    activated => {
+                                        editor.paste();
+                                    }
+                                }
+                                MenuSeparator { }
+                                MenuItem {
+                                    title: @tr("Select all");
+                                    activated => {
+                                        editor.select-all();
+                                    }
+                                }
+                                MenuSeparator { }
+                                MenuItem {
+                                    title: @tr("Check spelling");
+                                    checkable: true;
+                                    checked: root.spellcheck;
+                                    activated => {
+                                        root.spellcheck-toggled(!root.spellcheck);
+                                    }
+                                }
+                                MenuSeparator { }
+                                Menu {
+                                    title: @tr("Copy all as");
+                                    MenuItem {
+                                        title: @tr("Plain text");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.plain);
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: @tr("Rich text");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.rich);
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: @tr("HTML");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.html);
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: @tr("Markdown");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.markdown);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        flick := Flickable {
+                            visible: !root.preview;
+                            content-width: self.width;
+                            content-height: max(self.height, editor.preferred-height + 2 * root.pad);
+                            editor := TextInput {
+                                x: (flick.width - self.width) / 2;
+                                y: 16px;
+                                width: root.column;
+                                height: max(self.preferred-height, flick.height - 32px);
+                                single-line: false;
+                                wrap: word-wrap;
+                                font-size: root.text-size * 1px;
+                                font-family: root.font-family;
+                                color: Theme.text;
+                                selection-background-color: Theme.accent-soft;
+                                selection-foreground-color: Theme.text;
+                                accessible-role: text-input;
+                                accessible-label: @tr("Dictation notepad");
+                                edited => {
+                                    root.edited();
+                                }
+                                key-pressed(e) => {
+                                    if e.modifiers.control && (e.text == "z" || e.text == "Z") {
+                                        if e.modifiers.shift {
+                                            root.redo();
+                                        } else {
+                                            root.undo();
+                                        }
+                                        return accept;
+                                    }
+                                    if e.modifiers.control && (e.text == "y" || e.text == "Y") {
+                                        root.redo();
+                                        return accept;
+                                    }
+                                    if e.modifiers.control && (e.text == "b" || e.text == "B") {
+                                        root.format(NotepadFormat.bold);
+                                        return accept;
+                                    }
+                                    if e.modifiers.control && (e.text == "i" || e.text == "I") {
+                                        root.format(NotepadFormat.italic);
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                                changed width => {
+                                    root.layout-changed();
+                                }
+                                changed font-size => {
+                                    root.layout-changed();
+                                }
+                                changed font-family => {
+                                    root.layout-changed();
+                                }
+                                // Keep the caret in view (unless it is only being probed).
+                                cursor-position-changed(pos) => {
+                                    if root.probing {
+                                        root.probed = { x: pos.x, y: pos.y };
+                                        return;
+                                    }
+                                    root.caret-moved();
+                                    if pos.y + self.y + flick.content-y < 0 {
+                                        flick.content-y = -(pos.y + self.y);
+                                    } else if pos.y + self.y + flick.content-y + root.line-height + 12px > flick.height {
+                                        flick.content-y = min(0px, flick.height - pos.y - self.y - root.line-height - 12px);
+                                    }
+                                }
+                            }
+                            // Misspelled words: a red zigzag and, on right click, corrections.
+                            for mark in root.misspelled: ContextMenuArea {
+                                x: editor.x + mark.x;
+                                y: editor.y + mark.y;
+                                width: mark.width;
+                                height: root.line-height + 2px;
+                                Menu {
+                                    for s in mark.suggestions: MenuItem {
+                                        title: s;
+                                        activated => {
+                                            root.spelling-replace(mark.index, s);
+                                        }
+                                    }
+                                    if mark.suggestions.length == 0: MenuItem {
+                                        title: @tr("No suggestions");
+                                        enabled: false;
+                                    }
+                                    MenuSeparator { }
+                                    MenuItem {
+                                        title: @tr("Add to dictionary");
+                                        activated => {
+                                            root.spelling-add(mark.index);
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: @tr("Ignore");
+                                        activated => {
+                                            root.spelling-ignore(mark.index);
+                                        }
+                                    }
+                                    MenuSeparator { }
+                                    MenuItem {
+                                        title: @tr("Check spelling");
+                                        checkable: true;
+                                        checked: root.spellcheck;
+                                        activated => {
+                                            root.spellcheck-toggled(!root.spellcheck);
+                                        }
+                                    }
+                                }
+                                Path {
+                                    y: parent.height - 3px;
+                                    width: parent.width;
+                                    height: 3px;
+                                    viewbox-width: mark.width / 1px;
+                                    viewbox-height: 3;
+                                    commands: mark.wave;
+                                    stroke: Theme.danger;
+                                    stroke-width: 1px;
+                                }
+                            }
+                        }
+
+                        // The preview: the Markdown rendered, read-only.
+                        if root.preview: ContextMenuArea {
+                            Menu {
+                                MenuItem {
+                                    title: @tr("Copy");
+                                    enabled: shown.has-selection;
+                                    activated => {
+                                        shown.copy();
+                                    }
+                                }
+                                MenuItem {
+                                    title: @tr("Select all");
+                                    activated => {
+                                        shown.select-all();
+                                    }
+                                }
+                                MenuSeparator { }
+                                Menu {
+                                    title: @tr("Copy all as");
+                                    MenuItem {
+                                        title: @tr("Plain text");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.plain);
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: @tr("Rich text");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.rich);
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: @tr("HTML");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.html);
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: @tr("Markdown");
+                                        activated => {
+                                            root.copy-as(NotepadCopy.markdown);
+                                        }
+                                    }
+                                }
+                            }
+                            pflick := Flickable {
+                                content-width: self.width;
+                                content-height: max(self.height, shown.preferred-height + 32px);
+                                shown := StyledText {
+                                    x: (pflick.width - self.width) / 2;
+                                    y: 16px;
+                                    width: root.column;
+                                    height: self.preferred-height;
+                                    text: root.rendered;
+                                    selectable: true;
+                                    default-font-size: root.text-size * 1px;
+                                    default-font-family: root.font-family;
+                                    default-color: Theme.text;
+                                    link-color: Theme.accent;
+                                    selection-background-color: Theme.accent-soft;
+                                    selection-foreground-color: Theme.text;
+                                    accessible-role: AccessibleRole.text;
+                                    accessible-label: @tr("Preview");
+                                }
+                            }
+                        }
+                    }
+
+                    // Output: what "Copy all" copies, and the file actions.
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.divider;
+                    }
+                    HorizontalLayout {
+                        padding: 8px;
+                        padding-left: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Toggle {
+                                y: (parent.height - self.height) / 2;
+                                label: @tr("Rich text");
+                                checked <=> root.rich-copy;
+                                toggled => {
+                                    root.view-changed();
+                                }
+                            }
+                            Text {
+                                text: @tr("Rich text");
+                                vertical-alignment: center;
+                                color: Theme.text-2;
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                        Btn {
+                            text: @tr("Copy all");
+                            min-height: 32px;
+                            enabled: root.text != "";
+                            clicked => {
+                                root.copy-all();
+                            }
+                        }
+                        Btn {
+                            text: @tr("Save as .txt");
+                            min-height: 32px;
+                            enabled: root.text != "";
+                            clicked => {
+                                root.save-txt();
+                            }
+                        }
+                        Btn {
+                            text: @tr("Clear");
+                            min-height: 32px;
+                            danger: true;
+                            enabled: root.text != "";
+                            clicked => {
+                                root.confirm = NotepadConfirm.clear;
+                            }
+                        }
                     }
                 }
             }
         }
 
         // Doubtful words: click one to jump there and hear it.
-        if root.doubtful.length > 0: Rectangle {
-            background: Theme.surface;
-            HorizontalLayout {
-                padding: 8px;
-                padding-left: 12px;
-                spacing: 6px;
-                alignment: start;
-                Text {
-                    text: @tr("Check:");
-                    color: Theme.muted;
+        if root.doubtful.length > 0: HorizontalLayout {
+            padding: 8px;
+            padding-left: 14px;
+            padding-bottom: 0px;
+            spacing: 6px;
+            alignment: start;
+            Text {
+                text: @tr("Check:");
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            for word in root.doubtful: Rectangle {
+                min-width: label.preferred-width + 16px;
+                height: 26px;
+                border-radius: 6px;
+                background: ta.has-hover ? Theme.warn-soft : Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                accessible-role: button;
+                accessible-label: word.text;
+                accessible-action-default => {
+                    root.set-preview(false);
+                    root.doubtful-clicked(word.index);
+                }
+                label := Text {
+                    text: word.text;
+                    color: Theme.warn-text;
+                    horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                for word in root.doubtful: Rectangle {
-                    min-width: label.preferred-width + 16px;
-                    height: 26px;
-                    border-radius: 6px;
-                    background: ta.has-hover ? Theme.warn-soft : Theme.ground;
-                    border-width: 1px;
-                    border-color: Theme.line;
-                    accessible-role: button;
-                    accessible-label: word.text;
-                    accessible-action-default => {
+                ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.set-preview(false);
                         root.doubtful-clicked(word.index);
-                    }
-                    label := Text {
-                        text: word.text;
-                        color: Theme.warn-text;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.doubtful-clicked(word.index);
-                        }
                     }
                 }
             }
+        }
+        Rectangle {
+            height: 12px;
         }
 
         // Playback progress: a thin accent line over the bottom bar.
@@ -469,7 +998,7 @@ export component NotepadWindow inherits Window {
             background: Theme.rail;
             HorizontalLayout {
                 padding: 8px;
-                padding-left: 12px;
+                padding-left: 14px;
                 spacing: 12px;
                 Text {
                     text: @tr("Words: {}", root.word-count);
@@ -484,6 +1013,8 @@ export component NotepadWindow inherits Window {
                 if root.store-enabled: Badge {
                     y: (parent.height - self.height) / 2;
                     text: root.saved ? @tr("Draft saved") : @tr("Saving…");
+                    tint: root.saved ? Theme.ok-soft : Theme.rail;
+                    ink: root.saved ? Theme.ok-text : Theme.text-2;
                 }
                 Rectangle {
                     horizontal-stretch: 1;

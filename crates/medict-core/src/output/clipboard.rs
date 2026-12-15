@@ -44,6 +44,18 @@ pub(crate) fn write_text(text: &str) -> Result<(), String> {
         .map_err(|e| format!("Failed to write to clipboard: {e}"))
 }
 
+/// Writes formatted text: `html` for apps that take it, `plain` for the rest.
+/// The `wl-copy` path only carries text, so Wayland with it gets `plain`.
+pub(crate) fn write_html(html: &str, plain: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if linux::is_wayland() && linux::is_wl_copy_available() {
+        return write_text(plain);
+    }
+
+    with_arboard(|c| c.set_html(html, Some(plain)))
+        .map_err(|e| format!("Failed to write to clipboard: {e}"))
+}
+
 /// What the clipboard held before a paste, so it can be put back.
 pub(crate) struct SavedClipboard {
     text: Option<String>,

@@ -858,3 +858,65 @@ msgstr "Sin sugerencias"
 
 msgid "Check spelling"
 msgstr "Revisar ortografía"
+
+# Notepad: Markdown toolbar, view styles, copy formats, level meter
+
+msgid "Bold (Ctrl+B)"
+msgstr "Negrita (Ctrl+B)"
+
+msgid "Italic (Ctrl+I)"
+msgstr "Cursiva (Ctrl+I)"
+
+msgid "Heading"
+msgstr "Título"
+
+msgid "Bulleted list"
+msgstr "Lista con viñetas"
+
+msgid "Numbered list"
+msgstr "Lista numerada"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "Deshacer (Ctrl+Z)"
+
+msgid "Redo (Ctrl+Y)"
+msgstr "Rehacer (Ctrl+Y)"
+
+msgid "Sans"
+msgstr "Sans"
+
+msgid "Serif"
+msgstr "Serif"
+
+msgid "Mono"
+msgstr "Mono"
+
+msgid "Smaller text"
+msgstr "Texto más pequeño"
+
+msgid "Larger text"
+msgstr "Texto más grande"
+
+msgid "Page width"
+msgstr "Ancho de página"
+
+msgid "Preview"
+msgstr "Vista previa"
+
+msgid "Copy all as"
+msgstr "Copiar todo como"
+
+msgid "Plain text"
+msgstr "Texto simple"
+
+msgid "Rich text"
+msgstr "Texto enriquecido"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "Microphone level"
+msgstr "Nivel del micrófono"

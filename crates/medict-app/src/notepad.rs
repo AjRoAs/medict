@@ -9,16 +9,20 @@
 //! on the UI thread (like the overlay's) and everything else reaches it with
 //! `slint::invoke_from_event_loop`.
 
+use crate::markdown::{self, Prefix};
 use crate::spelling::{self, Speller};
-use crate::{DoubtfulWord, NotepadConfirm, NotepadDictation, NotepadWindow, SpellingMark};
+use crate::{
+    DoubtfulWord, NotepadConfirm, NotepadCopy, NotepadDictation, NotepadFormat, NotepadWindow,
+    SpellingMark,
+};
 use log::{info, warn};
 use medict_core::audio::playback::PlaybackProgress;
 use medict_core::output::{active_window_id, window_is_own, window_title};
 use medict_core::store::{DictationRecord, Uuid, SAMPLE_RATE};
 use medict_core::target::{InsertReport, TargetError, TextTarget};
 use medict_core::{
-    ClearAfterSend, Core, CoreEvent, DictationInput, DictationState, InputSource, Notice,
-    NoticeCode,
+    ClearAfterSend, Core, CoreEvent, DictationInput, DictationState, InputSource, NotepadFont,
+    Notice, NoticeCode,
 };
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -47,6 +51,8 @@ const TICK: Duration = Duration::from_millis(500);
 const SAVE_EVERY_TICKS: u32 = 10;
 /// Undo steps kept.
 const UNDO_MAX: usize = 200;
+/// Headings in the preview (Slint's styled text has no heading sizes).
+const HEADING_COLOR: &str = "#0B6E78";
 
 // ---------------------------------------------------------------- model --
 
@@ -387,6 +393,20 @@ fn with<R>(f: impl FnOnce(&mut Notepad) -> R) -> Option<R> {
     NOTEPAD.with(|n| n.borrow_mut().as_mut().map(f))
 }
 
+/// Runs `f` for a window callback. Some callbacks fire synchronously while
+/// Rust is already working on the notepad (moving the caret calls
+/// `caret-moved`); those run on the next turn of the event loop instead.
+fn on_ui(f: impl FnOnce(&mut Notepad) + 'static) {
+    let busy = NOTEPAD.with(|n| n.try_borrow_mut().is_err());
+    if busy {
+        Timer::single_shot(Duration::ZERO, move || {
+            with(f);
+        });
+    } else {
+        with(f);
+    }
+}
+
 /// Runs `f` on the notepad from any thread.
 fn later(f: impl FnOnce(&mut Notepad) + Send + 'static) {
     if let Err(e) = slint::invoke_from_event_loop(move || {
@@ -514,7 +534,18 @@ pub fn core_event(event: &CoreEvent) {
             DictationState::Recording => NotepadDictation::Recording,
             DictationState::Transcribing | DictationState::Pasting => NotepadDictation::Busy,
         };
-        later(move |n| n.window.set_dictation(dictation));
+        later(move |n| {
+            n.window.set_dictation(dictation);
+            n.window.set_level(0.0);
+        });
+    }
+    if let CoreEvent::Level(raw) = event {
+        let level = crate::overlay::scale_level(*raw);
+        later(move |n| {
+            if n.is_open() && n.window.get_dictation() == NotepadDictation::Recording {
+                n.window.set_level(level);
+            }
+        });
     }
     if matches!(
         event,
@@ -530,7 +561,7 @@ pub fn core_event(event: &CoreEvent) {
 
 fn connect(w: &NotepadWindow) {
     w.on_toggle_dictation(|| {
-        with(|n| {
+        on_ui(move |n| {
             if let Some(core) = n.core.upgrade() {
                 core.input(DictationInput::Toggle(InputSource::Tray));
             }
@@ -538,65 +569,87 @@ fn connect(w: &NotepadWindow) {
         });
     });
     w.on_edited(|| {
-        with(Notepad::edited);
+        on_ui(Notepad::edited);
     });
     w.on_undo(|| {
-        with(|n| n.step(true));
+        on_ui(move |n| n.step(true));
     });
     w.on_redo(|| {
-        with(|n| n.step(false));
+        on_ui(move |n| n.step(false));
     });
     w.on_destination_toggled(|on| {
-        with(|n| {
+        on_ui(move |n| {
             if let Some(core) = n.core.upgrade() {
                 core.set_notepad_destination(on);
             }
         });
     });
     w.on_profile_selected(|i| {
-        with(|n| n.select_profile(i));
+        on_ui(move |n| n.select_profile(i));
     });
     w.on_on_top_toggled(|on| {
-        with(|n| n.update_settings(move |s| s.notepad.always_on_top = on));
+        on_ui(move |n| n.update_settings(move |s| s.notepad.always_on_top = on));
     });
     w.on_send(|| {
-        with(Notepad::send);
+        on_ui(Notepad::send);
     });
     w.on_copy_all(|| {
-        with(Notepad::copy_all);
+        on_ui(move |n| {
+            let how = if n.window.get_rich_copy() {
+                NotepadCopy::Rich
+            } else {
+                NotepadCopy::Plain
+            };
+            n.copy_as(how);
+        });
+    });
+    w.on_copy_as(|how| {
+        on_ui(move |n| n.copy_as(how));
+    });
+    w.on_format(|what| {
+        on_ui(move |n| n.format(what));
+    });
+    w.on_view_changed(|| {
+        on_ui(Notepad::save_view);
+    });
+    w.on_preview_toggled(|_| {
+        on_ui(move |n| {
+            n.render_preview();
+            n.refresh_spelling();
+        });
     });
     w.on_clear(|| {
-        with(Notepad::clear);
+        on_ui(Notepad::clear);
     });
     w.on_save_txt(|| {
-        with(Notepad::save_txt);
+        on_ui(Notepad::save_txt);
     });
     w.on_spelling_replace(|i, s| {
-        with(|n| n.replace_misspelled(i, &s));
+        on_ui(move |n| n.replace_misspelled(i, &s));
     });
     w.on_spelling_add(|i| {
-        with(|n| n.add_to_dictionary(i));
+        on_ui(move |n| n.add_to_dictionary(i));
     });
     w.on_spelling_ignore(|i| {
-        with(|n| n.ignore_word(i));
-    });
-    w.on_layout_changed(|| {
-        with(Notepad::refresh_spelling);
+        on_ui(move |n| n.ignore_word(i));
     });
     w.on_spellcheck_toggled(|on| {
-        with(|n| n.set_spellcheck(on));
+        on_ui(move |n| n.set_spellcheck(on));
+    });
+    w.on_layout_changed(|| {
+        on_ui(Notepad::refresh_spelling);
     });
     w.on_caret_moved(|| {
-        with(Notepad::refresh_spelling);
+        on_ui(Notepad::refresh_spelling);
     });
     w.on_doubtful_clicked(|i| {
-        with(|n| n.play_doubtful(i));
+        on_ui(move |n| n.play_doubtful(i));
     });
     w.on_play(|| {
-        with(Notepad::play_at_cursor);
+        on_ui(Notepad::play_at_cursor);
     });
     w.on_seek(|back| {
-        with(|n| {
+        on_ui(move |n| {
             if let Some(core) = n.core.upgrade() {
                 let ms = i64::from(core.settings().playback.seek_ms);
                 core.playback().seek(if back { -ms } else { ms });
@@ -604,14 +657,14 @@ fn connect(w: &NotepadWindow) {
         });
     });
     w.on_stop(|| {
-        with(|n| {
+        on_ui(move |n| {
             if let Some(core) = n.core.upgrade() {
                 core.playback().stop();
             }
         });
     });
     w.on_confirm_answered(|yes| {
-        with(|n| n.confirm_answered(yes));
+        on_ui(move |n| n.confirm_answered(yes));
     });
 }
 
@@ -733,8 +786,9 @@ impl Notepad {
         if self.target != Some(id) {
             self.target = Some(id);
             let mut name = window_title(id).unwrap_or_default();
-            if name.chars().count() > 30 {
-                name = name.chars().take(29).collect::<String>() + "…";
+            // Short enough for the header's Send button at the default width.
+            if name.chars().count() > 22 {
+                name = name.chars().take(21).collect::<String>() + "…";
             }
             self.window.set_target_name(name.into());
         }
@@ -797,12 +851,94 @@ impl Notepad {
             .set_profiles(ModelRc::from(Rc::new(VecModel::from(labels))));
         self.window.set_profile_index(index as i32);
         self.window.set_on_top(settings.notepad.always_on_top);
+        self.window
+            .set_store_enabled(settings.recording_store.enabled);
+        let view = &settings.notepad;
+        self.window.set_font_index(match view.font {
+            NotepadFont::Sans => 0,
+            NotepadFont::Serif => 1,
+            NotepadFont::Mono => 2,
+        });
+        self.window
+            .set_text_size(i32::from(view.font_size.clamp(11, 28)));
+        self.window.set_page_width(view.page_width);
+        self.window.set_rich_copy(view.rich_copy);
         if self.window.get_spellcheck() != settings.notepad.spellcheck {
             self.window.set_spellcheck(settings.notepad.spellcheck);
             self.check_spelling();
         }
-        self.window
-            .set_store_enabled(settings.recording_store.enabled);
+    }
+
+    /// Keeps the view styles the window shows.
+    fn save_view(&mut self) {
+        let w = &self.window;
+        let font = match w.get_font_index() {
+            1 => NotepadFont::Serif,
+            2 => NotepadFont::Mono,
+            _ => NotepadFont::Sans,
+        };
+        let size = u8::try_from(w.get_text_size().clamp(11, 28)).unwrap_or(15);
+        let (page_width, rich_copy) = (w.get_page_width(), w.get_rich_copy());
+        self.update_settings(move |s| {
+            s.notepad.font = font;
+            s.notepad.font_size = size;
+            s.notepad.page_width = page_width;
+            s.notepad.rich_copy = rich_copy;
+        });
+    }
+
+    /// Renders the text for the preview, while it shows.
+    fn render_preview(&self) {
+        if !self.window.get_preview() {
+            return;
+        }
+        let md = markdown::to_styled_markdown(&self.doc.text, HEADING_COLOR);
+        let styled = slint::StyledText::from_markdown(&md).unwrap_or_else(|e| {
+            warn!("Rendering the notepad preview: {e}");
+            slint::StyledText::from_plain_text(&self.doc.text)
+        });
+        self.window.set_rendered(styled);
+    }
+
+    /// A toolbar Markdown edit on the selection (one undo step).
+    fn format(&mut self, what: NotepadFormat) {
+        // Typed text the window hasn't reported yet is taken as an edit first.
+        if self.window.get_text().as_str() != self.doc.text {
+            self.edited();
+        }
+        let text = &self.doc.text;
+        let anchor = floor_boundary(text, usize::try_from(self.window.get_anchor()).unwrap_or(0));
+        let cursor = self.cursor();
+        let sel = cursor.min(anchor)..cursor.max(anchor);
+        let (edits, new_sel) = match what {
+            NotepadFormat::Bold => markdown::toggle_wrap(text, sel, "**"),
+            NotepadFormat::Italic => markdown::toggle_wrap(text, sel, "_"),
+            NotepadFormat::Heading | NotepadFormat::Bullet | NotepadFormat::Numbered => {
+                let kind = match what {
+                    NotepadFormat::Heading => Prefix::Heading,
+                    NotepadFormat::Bullet => Prefix::Bullet,
+                    _ => Prefix::Numbered,
+                };
+                let edits = markdown::toggle_prefix(text, sel.clone(), kind);
+                let new_sel = markdown::shift(sel.start, &edits)..markdown::shift(sel.end, &edits);
+                (edits, new_sel)
+            }
+        };
+        if edits.is_empty() {
+            return;
+        }
+        self.snapshot();
+        for (range, with) in &edits {
+            self.doc.replace(range.clone(), with);
+        }
+        self.window.set_text(self.doc.text.as_str().into());
+        let (a, f) = (
+            i32::try_from(new_sel.start).unwrap_or(i32::MAX),
+            i32::try_from(new_sel.end).unwrap_or(i32::MAX),
+        );
+        self.window.invoke_select(a, f);
+        self.changed();
+        self.window.invoke_focus_editor();
     }
 
     fn select_profile(&mut self, index: i32) {
@@ -988,6 +1124,7 @@ impl Notepad {
             .into_iter()
             .map(|(_, at, t0, id)| (at, t0, id))
             .collect();
+        self.render_preview();
         self.refresh_spelling();
     }
 
@@ -1034,6 +1171,10 @@ impl Notepad {
             self.misspelled.clear();
             self.window
                 .set_misspelled(ModelRc::from(Rc::new(VecModel::<SpellingMark>::default())));
+            return;
+        }
+        // The editor is hidden: its turn comes when the preview closes.
+        if self.window.get_preview() {
             return;
         }
         // Typed text the window hasn't reported yet: wait for it.
@@ -1338,7 +1479,8 @@ impl Notepad {
             return;
         }
         self.sending = true;
-        let text = self.doc.text.clone();
+        // Target fields take plain text: the Markdown markers stay here.
+        let text = markdown::to_plain(&self.doc.text);
         let spawned = std::thread::Builder::new()
             .name("notepad-send".into())
             .spawn(move || {
@@ -1407,11 +1549,22 @@ impl Notepad {
         self.unsent = false;
     }
 
-    fn copy_all(&mut self) {
-        if let Some(core) = self.core.upgrade() {
-            if let Err(e) = core.copy_to_clipboard(&self.doc.text) {
-                warn!("Copying the notepad text: {e:#}");
+    /// Copies the whole text in the `how` format.
+    fn copy_as(&mut self, how: NotepadCopy) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        let text = &self.doc.text;
+        let result = match how {
+            NotepadCopy::Plain => core.copy_to_clipboard(&markdown::to_plain(text)),
+            NotepadCopy::Rich => {
+                core.copy_html_to_clipboard(&markdown::to_html(text), &markdown::to_plain(text))
             }
+            NotepadCopy::Html => core.copy_to_clipboard(&markdown::to_html(text)),
+            NotepadCopy::Markdown => core.copy_to_clipboard(text),
+        };
+        if let Err(e) = result {
+            warn!("Copying the notepad text: {e:#}");
         }
     }
 

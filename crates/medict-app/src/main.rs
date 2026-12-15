@@ -5,6 +5,7 @@
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
 mod jobs;
+mod markdown;
 mod notepad;
 mod overlay;
 mod overlay_native;

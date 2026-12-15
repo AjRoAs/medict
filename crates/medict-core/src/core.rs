@@ -1178,6 +1178,12 @@ impl Core {
         clipboard::write_text(text).map_err(|e| anyhow!(e))
     }
 
+    /// Puts formatted text on the clipboard: `html` for apps that paste it,
+    /// `plain` for those that only take text.
+    pub fn copy_html_to_clipboard(&self, html: &str, plain: &str) -> Result<()> {
+        clipboard::write_html(html, plain).map_err(|e| anyhow!(e))
+    }
+
     /// Where dictated text goes now.
     pub fn destination(&self) -> Target {
         self.destination.current()

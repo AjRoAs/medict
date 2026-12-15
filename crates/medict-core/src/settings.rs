@@ -161,6 +161,16 @@ pub enum ClearAfterSend {
     Never,
 }
 
+/// The typeface the notepad's editor uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotepadFont {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
+
 /// The dictation notepad (spec §8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -173,6 +183,15 @@ pub struct NotepadSettings {
     pub profile: Option<String>,
     /// Underline misspelled words in the notepad.
     pub spellcheck: bool,
+    /// Editor typeface (only the look; the text stays plain).
+    pub font: NotepadFont,
+    /// Editor text size in pixels.
+    pub font_size: u8,
+    /// Keep lines to a readable column instead of the full window width.
+    pub page_width: bool,
+    /// "Copy all" puts formatted text (HTML with a plain fallback) on the
+    /// clipboard; off, plain text without Markdown markers.
+    pub rich_copy: bool,
 }
 
 impl Default for NotepadSettings {
@@ -183,6 +202,10 @@ impl Default for NotepadSettings {
             clear_after_send: ClearAfterSend::Ask,
             profile: None,
             spellcheck: true,
+            font: NotepadFont::Sans,
+            font_size: 15,
+            page_width: false,
+            rich_copy: true,
         }
     }
 }
