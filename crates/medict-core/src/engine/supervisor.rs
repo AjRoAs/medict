@@ -114,6 +114,8 @@ pub struct LoadSpec {
     pub path: PathBuf,
     pub backend: Backend,
     pub device: DeviceSelector,
+    /// LoRA adapter (GGUF) applied to the model.
+    pub lora: Option<PathBuf>,
 }
 
 impl LoadSpec {
@@ -132,6 +134,7 @@ impl LoadSpec {
             path: self.path.clone(),
             backend: Backend::Cpu,
             device: DeviceSelector::Auto,
+            lora: self.lora.clone(),
         }
     }
 }
@@ -322,7 +325,7 @@ struct InFlight {
     control: Arc<Control>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -569,7 +572,7 @@ fn not_loaded() -> EngineError {
 
 /// How a call to the worker failed.
 #[derive(Debug)]
-enum Failure {
+pub(super) enum Failure {
     /// The worker process could not be started.
     Spawn(io::Error),
     /// The engine returned an error; the worker is fine.
@@ -617,7 +620,7 @@ impl From<Failure> for EngineError {
     }
 }
 
-fn unexpected(response: &Response) -> Failure {
+pub(super) fn unexpected(response: &Response) -> Failure {
     Failure::Remote(format!(
         "unexpected transcription worker response: {response:?}"
     ))
@@ -1127,7 +1130,7 @@ fn pending_ms(update: &StreamUpdate) -> i64 {
 /// The parts of a worker that other threads touch: its stdin queue and the
 /// process (to kill it). Every write goes through the one writer thread, so
 /// a cancel can never interleave with a large frame.
-struct Control {
+pub(super) struct Control {
     pid: u32,
     child: Mutex<Child>,
     stdin: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
@@ -1145,7 +1148,7 @@ impl Control {
         lock(&self.stdin).take();
     }
 
-    fn kill(&self) {
+    pub(super) fn kill(&self) {
         let _ = lock(&self.child).kill();
     }
 }
@@ -1154,8 +1157,8 @@ impl Control {
 /// request/response. Dropping it closes the worker's stdin, gives it
 /// [`SHUTDOWN_GRACE`] to exit, kills it otherwise, and reaps it: once
 /// dropped, the worker is gone.
-struct Worker {
-    control: Arc<Control>,
+pub(super) struct Worker {
+    pub(super) control: Arc<Control>,
     responses: mpsc::Receiver<Response>,
     stderr_done: mpsc::Receiver<()>,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
@@ -1166,7 +1169,7 @@ struct Worker {
 impl Worker {
     /// Start a worker process. A `cpu_only` worker never registers a GPU
     /// backend.
-    fn spawn(cpu_only: bool) -> io::Result<Self> {
+    pub(super) fn spawn(cpu_only: bool) -> io::Result<Self> {
         // Under `cargo test` the current exe is the test harness; tests point
         // this at the built app instead.
         #[cfg(test)]
@@ -1263,6 +1266,7 @@ impl Worker {
             path: spec.path.clone(),
             backend: spec.backend,
             device: spec.device.clone(),
+            lora: spec.lora.clone(),
         };
         match self.call(&request, None, LOAD_TIMEOUT)? {
             Response::Loaded(info) => {
@@ -1276,7 +1280,7 @@ impl Worker {
     /// Send one request and wait up to `deadline` for its response. Hitting
     /// the deadline kills the worker; after any `Crashed`/`Hung` the handle
     /// is dead and should be dropped.
-    fn call(
+    pub(super) fn call(
         &mut self,
         request: &Request,
         pcm: Option<&[f32]>,
@@ -1289,7 +1293,11 @@ impl Worker {
     }
 
     /// Wait for the response to `request`, already sent.
-    fn wait(&mut self, request: &Request, deadline: Duration) -> Result<Response, Failure> {
+    pub(super) fn wait(
+        &mut self,
+        request: &Request,
+        deadline: Duration,
+    ) -> Result<Response, Failure> {
         match self.responses.recv_timeout(deadline) {
             Ok(Response::Error(message)) => Err(Failure::Remote(message)),
             Ok(Response::BackendError(message)) => Err(Failure::Backend(message)),
@@ -1492,6 +1500,9 @@ fn request_name(request: &Request) -> &'static str {
         Request::Feed => "stream feed",
         Request::Finalize { .. } => "stream finalize",
         Request::StreamReset => "stream reset",
+        Request::LowerPriority => "priority change",
+        Request::TrainSample { .. } => "training sample",
+        Request::Train { .. } => "training",
     }
 }
 
@@ -1567,6 +1578,7 @@ mod tests {
             path: env_path("MEDICT_TEST_MODEL"),
             backend: Backend::Auto,
             device: DeviceSelector::Auto,
+            lora: None,
         }
     }
 
@@ -2074,6 +2086,7 @@ mod tests {
             path: spec.path,
             backend: spec.backend,
             device: spec.device,
+            lora: None,
         };
         worker.call(&load, None, LOAD_TIMEOUT).unwrap();
         let run = Request::Run {

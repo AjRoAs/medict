@@ -20,11 +20,13 @@
 //!
 //! - `protocol`: the framed request/response protocol between the two.
 //! - `supervisor`: the parent side ([`EngineSupervisor`]).
+//! - `trainer`: a separate worker for LoRA training ([`Trainer`]).
 //! - `worker`: the child process.
 
 mod protocol;
 mod rs_engine;
 mod supervisor;
+mod trainer;
 mod worker;
 
 pub use protocol::{DeviceInfo, DeviceSelector, LoadedInfo};
@@ -32,6 +34,7 @@ pub use supervisor::{
     CancelMark, EngineError, EngineSupervisor, Finalized, LoadSpec, StreamHandle, StreamProgress,
     Unloading,
 };
+pub use trainer::{Trainer, TrainingCancel};
 
 /// Hidden first argument that turns the executable into a worker.
 pub const WORKER_FLAG: &str = "--transcribe-worker";

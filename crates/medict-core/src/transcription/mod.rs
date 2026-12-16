@@ -5,6 +5,7 @@
 //! module's; the only text-shaping kept here is the active profile's
 //! vocabulary sent to the model as a prompt bias.
 
+use crate::adapters::AdapterStore;
 use crate::audio::stream_router::{StreamCmd, StreamRouter};
 use crate::audio::toolkit::chunking;
 use crate::audio::AudioRecordingManager;
@@ -185,6 +186,8 @@ pub struct TranscriptionManager {
     is_loading: Arc<Mutex<bool>>,
     loading_condvar: Arc<Condvar>,
     reload_model_on_next_use: Arc<AtomicBool>,
+    /// The trained adapters; the model is loaded with its enabled one.
+    adapters: Arc<AdapterStore>,
     /// Routes real-time audio frames to the active streaming worker; see
     /// [`StreamRouter`]. Shared with the audio recorder so per-frame feeds skip
     /// the manager lock.
@@ -218,6 +221,7 @@ impl TranscriptionManager {
         engine: Arc<EngineSupervisor>,
     ) -> Result<Self> {
         let manager = Self {
+            adapters: Arc::new(AdapterStore::open(&host.paths().data_dir)),
             engine,
             model_manager: models,
             host,
@@ -322,6 +326,10 @@ impl TranscriptionManager {
     /// latest settings.
     pub fn reload_model_on_next_use(&self) {
         self.reload_model_on_next_use.store(true, Ordering::Release);
+    }
+
+    pub fn adapters(&self) -> &Arc<AdapterStore> {
+        &self.adapters
     }
 
     /// Forget every GPU failure so far, so the next load may use (and list)
@@ -481,13 +489,35 @@ impl TranscriptionManager {
             },
         };
         let requested_device = format!("{:?}", device);
-        let info = self
-            .engine
-            .load(LoadSpec {
-                path: model_path.clone(),
-                backend,
-                device,
-            })
+        let mut spec = LoadSpec {
+            path: model_path.clone(),
+            backend,
+            device,
+            lora: None,
+        };
+        // An adapter that can't be used must not keep the user from dictating.
+        let adapted = match self.adapters.enabled_for(model_id, &model_path) {
+            Some(Ok(lora)) => {
+                spec.lora = Some(lora);
+                let result = self.engine.load(spec.clone());
+                spec.lora = None;
+                Some(result.map_err(|e| e.to_string()))
+            }
+            Some(Err(e)) => Some(Err(format!("{e:#}"))),
+            None => None,
+        };
+        if let Some(Err(e)) = &adapted {
+            warn!("Loading '{model_id}' without its adapter: {e}");
+            self.host
+                .notice(Notice::new(NoticeCode::AdapterNotApplied).with_detail(e.clone()));
+        } else {
+            self.host
+                .emit(CoreEvent::NoticeCleared(NoticeCode::AdapterNotApplied));
+        }
+        let with_adapter = matches!(adapted, Some(Ok(_)));
+        let info = adapted
+            .and_then(Result::ok)
+            .map_or_else(|| self.engine.load(spec), Ok)
             // The worker's error already says it failed to load.
             .map_err(|e| fail(e.to_string()))?;
         // Reconcile the registry's advertised capabilities with the
@@ -505,7 +535,7 @@ impl TranscriptionManager {
         // The bound backend may differ from the request (e.g. CPU
         // fallback under Auto or after a GPU crash); log what loaded.
         info!(
-            "Loaded transcription model '{}' (requested {:?}, requested device {}, \
+            "Loaded transcription model '{}' (adapter: {with_adapter}, requested {:?}, requested device {}, \
              bound backend '{}', bound device '{}' (uuid {}), supports_streaming={}, \
              supports_translate={}, supports_language_detect={})",
             model_id,

@@ -98,3 +98,8 @@ harness = false
 [[test]]
 name = "core_facade"
 harness = false
+
+# Training runs in a worker launched from the current executable: the same.
+[[test]]
+name = "training"
+harness = false

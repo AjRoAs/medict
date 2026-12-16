@@ -8,12 +8,13 @@
 use super::protocol::{read_message, write_message, LoadedInfo, Request, Response};
 use super::rs_engine::{self, Engine, Stream};
 use super::{CPU_ONLY_FLAG, LOG_LEVEL_ENV};
-use log::{error, LevelFilter, Log, Metadata, Record};
+use log::{error, warn, LevelFilter, Log, Metadata, Record};
 use std::fs::File;
 use std::io::{self, BufReader, Write};
 use std::sync::mpsc;
 use std::thread;
 use transcribe_cpp_types::Backend;
+use transcribe_models::lora_train::TrainSample;
 
 /// Prefix on worker log lines so the parent can tell them apart from raw
 /// native output (e.g. a `GGML_ASSERT` message right before an abort).
@@ -60,6 +61,7 @@ pub fn run() -> i32 {
 
     let mut output = protocol_out;
     let mut session: Option<(Engine, LoadedInfo)> = None;
+    let mut samples: Vec<TrainSample> = Vec::new();
 
     while let Ok(Incoming { request, pcm }) = requests.recv() {
         let finished_run = matches!(request, Request::Run { .. });
@@ -74,11 +76,12 @@ pub fn run() -> i32 {
                 path,
                 backend,
                 device,
+                lora,
             } => {
                 // Free any previous model first to avoid holding two at once.
                 session = None;
                 inject_fault("load", backend != Backend::Cpu && !cpu_only);
-                match rs_engine::load(&path, backend, &device, cpu_only) {
+                match rs_engine::load(&path, backend, &device, lora.as_deref(), cpu_only) {
                     Ok(loaded) => {
                         let info = loaded.1.clone();
                         session = Some(loaded);
@@ -122,6 +125,46 @@ pub fn run() -> i32 {
             },
             Request::Feed | Request::Finalize { .. } | Request::StreamReset => {
                 Response::Error("no active stream".to_string())
+            }
+            Request::LowerPriority => {
+                lower_priority();
+                Response::Ok
+            }
+            Request::TrainSample { text, language } => {
+                samples.push(TrainSample {
+                    audio: pcm,
+                    text,
+                    language,
+                });
+                if let Err(e) = write_message(&mut output, &Response::Ok, None) {
+                    error!("Protocol write failed: {}", e);
+                    return 1;
+                }
+                continue;
+            }
+            Request::Train {
+                model,
+                epochs,
+                output: adapter,
+            } => {
+                session = None;
+                inject_fault("train", false);
+                let trained = rs_engine::train(
+                    &model,
+                    &std::mem::take(&mut samples),
+                    epochs,
+                    &adapter,
+                    |done, total| {
+                        // A parent that is gone ends this process through the
+                        // stdin reader.
+                        let _ =
+                            write_message(&mut output, &Response::TrainStep { done, total }, None);
+                    },
+                );
+                match trained {
+                    Ok(()) => Response::Ok,
+                    Err(e) => Response::Error(e),
+                }
             }
         };
         if let Err(e) = write_message(&mut output, &response, None) {
@@ -223,6 +266,28 @@ fn serve_stream(
     Ok(())
 }
 
+/// Training takes all cores for minutes or hours: dictation and the user's
+/// other applications go first.
+fn lower_priority() {
+    #[cfg(windows)]
+    // SAFETY: the pseudo handle of the current process is always valid.
+    let result = unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS,
+        };
+        SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+    };
+    #[cfg(unix)]
+    // SAFETY: `nice` only changes this process's scheduling priority.
+    let result = match unsafe { libc::nice(10) } {
+        -1 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    };
+    if let Err(e) = result {
+        warn!("Could not lower the worker's priority: {}", e);
+    }
+}
+
 fn not_loaded() -> Response {
     Response::Error("no model loaded".to_string())
 }
@@ -232,7 +297,7 @@ fn injected_backend_error() -> Response {
 }
 
 /// Debug-build fault injection for exercising crash/hang recovery:
-/// `MEDICT_WORKER_FAULT=<abort|segv|hang|backend>@<init|list|load|run|feed|finalize>`
+/// `MEDICT_WORKER_FAULT=<abort|segv|hang|backend>@<init|list|load|run|feed|finalize|train>`
 /// (`abort` is what `GGML_ASSERT` ends in, `segv` a real invalid memory write,
 /// `backend` a backend error such as a lost device, which returns true so the
 /// caller answers with it; only at `run`, `feed` and `finalize`)

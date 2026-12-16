@@ -54,6 +54,11 @@ pub enum NoticeCode {
     /// The focused field can't be anchored (medict's own window, or it
     /// needs the focus hop and that is turned off).
     AnchorUnavailable,
+    /// The model was loaded without its adapter, which can't be used with it.
+    /// Detail: why.
+    AdapterNotApplied,
+    /// Training the model failed. Detail: the error.
+    TrainingFailed,
 }
 
 impl NoticeCode {
@@ -66,7 +71,8 @@ impl NoticeCode {
             | NoticeCode::StoreWriteFailed
             | NoticeCode::NoAudioForText
             | NoticeCode::AnchorElevated
-            | NoticeCode::AnchorUnavailable => NoticeLevel::Warning,
+            | NoticeCode::AnchorUnavailable
+            | NoticeCode::AdapterNotApplied => NoticeLevel::Warning,
             NoticeCode::NoModelSelected
             | NoticeCode::ModelLoadFailed
             | NoticeCode::MicrophoneUnavailable
@@ -78,7 +84,8 @@ impl NoticeCode {
             | NoticeCode::InvalidConfig
             | NoticeCode::NotepadSendFailed
             | NoticeCode::AnchorLost
-            | NoticeCode::AnchorInsertFailed => NoticeLevel::Error,
+            | NoticeCode::AnchorInsertFailed
+            | NoticeCode::TrainingFailed => NoticeLevel::Error,
         }
     }
 }
@@ -136,4 +143,6 @@ pub enum CoreEvent {
     DestinationChanged(crate::target::Target),
     /// medict was enabled or disabled (`Core::set_enabled`).
     EnabledChanged(bool),
+    /// News of the training run.
+    Training(crate::training::TrainingStatus),
 }

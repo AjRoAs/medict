@@ -13,8 +13,9 @@ use transcribe_cpp_types::{
     Task, TimestampKind, Timings, Transcript, TranscriptStyle, Word,
 };
 use transcribe_models::backend::BackendKind;
+use transcribe_models::lora_train::{train_lora, TrainConfig, TrainSample};
 use transcribe_models::session::Session as RsSession;
-use transcribe_models::{Feature, RunParams};
+use transcribe_models::{Feature, LoadOptions, RunParams};
 
 /// Compute devices: the CPU, plus every wgpu adapter unless `cpu_only`.
 /// Enumerating adapters runs GPU driver code, so a CPU-only worker never does.
@@ -106,15 +107,20 @@ pub struct Engine {
     session: Box<dyn RsSession>,
 }
 
-/// Loads `path` and describes it for the parent.
+/// Loads `path`, with the `lora` adapter if any, and describes it for the parent.
 pub fn load(
     path: &Path,
     backend: Backend,
     selector: &DeviceSelector,
+    lora: Option<&Path>,
     cpu_only: bool,
 ) -> Result<(Engine, LoadedInfo), String> {
     let kind = pick(backend, selector, cpu_only)?;
-    let mut session = transcribe_models::load_model(path, kind)
+    let options = LoadOptions {
+        loras: lora.map(|l| (l.to_path_buf(), 1.0)).into_iter().collect(),
+        ..LoadOptions::default()
+    };
+    let mut session = transcribe_models::load_model_with(path, kind, &options)
         .map_err(|e| format!("Failed to load model: {e}"))?;
     let probe = GgufHeaderProber.probe_file(path);
     let on_gpu = kind == BackendKind::Gpu;
@@ -193,6 +199,27 @@ impl Engine {
             tentative: String::new(),
         })
     }
+}
+
+/// Trains a LoRA adapter for the model at `model` and writes it to `output`.
+/// `on_step(done, total)` runs after every sample.
+pub fn train(
+    model: &Path,
+    samples: &[TrainSample],
+    epochs: usize,
+    output: &Path,
+    mut on_step: impl FnMut(usize, usize),
+) -> Result<(), String> {
+    let config = TrainConfig {
+        epochs,
+        ..TrainConfig::default()
+    };
+    train_lora(model, samples, &config, None, &mut |s| {
+        on_step(s.sample + 1, s.total)
+    })
+    .map_err(|e| format!("Training failed: {e}"))?
+    .save(output)
+    .map_err(|e| format!("Failed to save the adapter: {e}"))
 }
 
 /// An active stream over a loaded model.

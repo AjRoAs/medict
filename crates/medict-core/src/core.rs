@@ -2,6 +2,7 @@
 //! manager, runs dictations, and reports everything as [`CoreEvent`]s on
 //! the channel [`Core::start`] returns.
 
+use crate::adapters::Adapter;
 use crate::audio::playback::Playback;
 use crate::audio::toolkit::VadPolicy;
 use crate::audio::{list_input_devices, recording_notice_code, AudioDevice, AudioRecordingManager};
@@ -18,7 +19,8 @@ use crate::prompts::PromptCounter;
 use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
 use crate::store::{
-    AudioRef, DictationRecord, DictationStore, RecordStatus, TargetBackend, TargetInfo, WordTiming,
+    AudioRef, DictationRecord, DictationStore, RecordStatus, TargetBackend, TargetInfo,
+    TrainingCounts, WordTiming,
 };
 use crate::target::diagnose::{anchor_backend, TargetDiagnosis};
 use crate::target::focus::{FocusReader, Snapshot};
@@ -26,6 +28,7 @@ use crate::target::{
     destination, insert_anchored, locate, AnchorFailure, AnchorSummary, Target, TargetError,
     TextTarget,
 };
+use crate::training::{Training, TrainingProgress};
 use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
     report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
@@ -714,6 +717,7 @@ pub struct Core {
     rm: Arc<AudioRecordingManager>,
     dictation: Arc<Dictation>,
     store: Arc<DictationStore>,
+    training: Training,
     pipeline: Arc<CorePipeline>,
     destination: Arc<Destination>,
     playback: Arc<Playback>,
@@ -769,6 +773,7 @@ impl Core {
                 },
             ))
         };
+        let training = Training::new(host.clone(), Arc::clone(&store), Arc::clone(tm.adapters()));
         let destination = Arc::new(Destination::default());
         let playback = Arc::new(Playback::new());
         let pipeline = Arc::new(CorePipeline {
@@ -873,6 +878,7 @@ impl Core {
                 rm,
                 dictation,
                 store,
+                training,
                 pipeline,
                 destination,
                 playback,
@@ -1043,6 +1049,72 @@ impl Core {
     /// `Settings.recording_store.enabled`; reads and deletes always work.
     pub fn store(&self) -> &DictationStore {
         &self.store
+    }
+
+    /// Deletes every stored dictation, after stopping a training run that
+    /// uses them. Waits for it.
+    pub fn delete_dictations(&self) -> Result<()> {
+        self.training.cancel();
+        self.store.delete_all()
+    }
+
+    /// How much there is to train model `id` with. Reads the store: call it
+    /// off the UI thread.
+    pub fn training_counts(&self, id: &str) -> Result<TrainingCounts> {
+        Ok(self.store.training_plan(id)?.counts())
+    }
+
+    /// Trains the downloaded model `id` with the user's corrected dictations,
+    /// in the background: news arrives as `Training` events. Reads the store:
+    /// call it off the UI thread.
+    pub fn start_training(&self, id: &str) -> Result<()> {
+        if !self.settings.get().recording_store.enabled {
+            bail!("keeping dictations is turned off");
+        }
+        let info = self
+            .models
+            .get_model_info(id)
+            .ok_or_else(|| anyhow!("model not found: {id}"))?;
+        if !info.supports_lora_training() {
+            bail!("{id} can't be trained");
+        }
+        if !self.training_counts(id)?.enough() {
+            bail!("not enough corrected dictations");
+        }
+        let tm = self.tm.clone();
+        self.training
+            .start(id, self.models.get_model_path(id)?, move || {
+                tm.reload_model_on_next_use();
+            })
+    }
+
+    /// Stops the training run in progress, if any. Never blocks.
+    pub fn cancel_training(&self) {
+        self.training.cancel();
+    }
+
+    /// The training run in progress, if any.
+    pub fn training(&self) -> Option<TrainingProgress> {
+        self.training.progress()
+    }
+
+    /// Every trained adapter, newest first.
+    pub fn adapters(&self) -> Vec<Adapter> {
+        self.tm.adapters().list()
+    }
+
+    /// Switches an adapter on (and its model's other one off) or off, from
+    /// the next dictation on.
+    pub fn set_adapter_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        self.tm.adapters().set_enabled(id, enabled)?;
+        self.tm.reload_model_on_next_use();
+        Ok(())
+    }
+
+    pub fn delete_adapter(&self, id: &str) -> Result<()> {
+        self.tm.adapters().delete(id)?;
+        self.tm.reload_model_on_next_use();
+        Ok(())
     }
 
     /// Changes, clamps and saves the settings (emits `SettingsChanged`).
@@ -1341,6 +1413,9 @@ impl Core {
     /// deleted selected model is no longer selected (emits
     /// `SettingsChanged`).
     pub fn delete_model(&self, id: &str) -> Result<()> {
+        if self.training().is_some_and(|t| t.model_id == id) {
+            bail!("{id} is being trained");
+        }
         if self.tm.get_current_model().as_deref() == Some(id) {
             self.tm.ensure_model_unlocked().map_err(|e| anyhow!(e))?;
             self.tm.unload_model()?;
@@ -1415,6 +1490,7 @@ impl Core {
     /// async runtime.
     pub fn shutdown(self) {
         self.playback.stop();
+        self.training.cancel();
         self.host.set_observer(None);
         drop(self.shortcuts);
         self.dictation.shutdown();

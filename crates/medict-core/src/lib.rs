@@ -1,6 +1,7 @@
 //! Medict dictation core. UI-agnostic: talks to the outside through `Host`
 //! (events out) and never depends on a windowing toolkit.
 
+pub mod adapters;
 pub mod audio;
 mod coordinator;
 mod core;
@@ -18,6 +19,7 @@ pub mod shortcuts;
 pub mod store;
 pub mod target;
 pub mod text;
+pub mod training;
 pub mod transcription;
 
 pub use crate::core::{Core, CoreConfig};

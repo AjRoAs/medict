@@ -1,6 +1,7 @@
 //! Wire protocol between Medict and its transcription worker process.
 //!
-//! Strict request/response: every [`Request`] gets exactly one [`Response`].
+//! Strict request/response: every [`Request`] gets exactly one [`Response`]
+//! ([`Request::Train`] also reports its steps before it).
 //! Each message is one frame: `[u32 json_len][json][u32 pcm_len][pcm bytes]`
 //! (lengths little-endian, PCM as little-endian f32). JSON (not bincode) is
 //! deliberate: transcribe-cpp's serde impls round-trip NaN confidences through
@@ -33,6 +34,8 @@ pub enum Request {
         path: PathBuf,
         backend: Backend,
         device: DeviceSelector,
+        /// LoRA adapter (GGUF) to apply to the model.
+        lora: Option<PathBuf>,
     },
     /// Followed by the PCM to transcribe.
     Run {
@@ -50,6 +53,21 @@ pub enum Request {
         want_language: bool,
     },
     StreamReset,
+    /// Gives way to other processes from here on (training workers).
+    LowerPriority,
+    /// One training example, followed by its PCM. Kept until [`Request::Train`].
+    TrainSample {
+        text: String,
+        language: Option<String>,
+    },
+    /// Trains a LoRA adapter for `model` on the samples sent before and
+    /// writes it to `output`. Unloads any model first. Answered with one
+    /// [`Response::TrainStep`] per sample seen, then [`Response::Ok`].
+    Train {
+        model: PathBuf,
+        epochs: usize,
+        output: PathBuf,
+    },
 }
 
 /// How the worker should pick the device for a [`Request::Load`]. Device
@@ -82,6 +100,11 @@ pub enum Response {
         update: StreamUpdate,
         text: StreamText,
         language: Option<String>,
+    },
+    /// `done` of `total` training steps are finished.
+    TrainStep {
+        done: usize,
+        total: usize,
     },
     Ok,
     Error(String),
