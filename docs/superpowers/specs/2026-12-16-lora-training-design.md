@@ -82,6 +82,7 @@ Cancelling kills the process and removes the partial file. Quitting medict or "D
 - The worker loads it with the model. The base file must match by size and mtime; if the mtime differs the SHA-256 is
   compared again. On a mismatch or a load error medict loads the base model and raises `NoticeCode::AdapterNotApplied`:
   a bad adapter never stops dictation.
+- "Before" is measured with the adapter in use, if any, so a new one never replaces a better one.
 - A change takes effect on the next dictation (`reload_model_on_next_use`), so it never disturbs one in progress.
 - The weights are **not encrypted**: the engine loads adapters by path. They hold no text or audio, but they are derived
   from patient data. They stay until deleted, also after "Delete all dictations".

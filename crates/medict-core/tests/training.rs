@@ -347,7 +347,25 @@ fn trains_a_real_model() {
     tm.load_model(&id).expect("load without the adapter");
     assert_eq!(transcribe_all(&tm), before);
 
+    // A second run is judged against the adapter in use, not the bare model.
+    core.set_adapter_enabled(&adapter.id, true).expect("on");
+    core.start_training(&id).expect("start again");
+    let (status, _) = wait_training(&events, Duration::from_secs(4 * 3600), |s| {
+        !matches!(s, TrainingStatus::Running(_))
+    });
+    let TrainingStatus::Finished(second) = status else {
+        panic!("{status:?}");
+    };
+    println!("second run: {second:?}");
+    assert_eq!(second.errors_before, adapter.errors_after);
+    let in_use = core.adapters().into_iter().find(|a| a.enabled);
+    let best = if second.improves() { &second } else { &adapter };
+    assert_eq!(in_use.map(|a| a.id), Some(best.id.clone()));
+
+    // Deleting works while dictation has the adapter loaded.
+    tm.load_model(&id).expect("load with the adapter");
     core.delete_adapter(&adapter.id).expect("delete");
+    core.delete_adapter(&second.id).expect("delete");
     assert_eq!(files(&tmp.path().join("adapters")), Vec::<PathBuf>::new());
     tm.unload_model().expect("unload");
     core.shutdown();

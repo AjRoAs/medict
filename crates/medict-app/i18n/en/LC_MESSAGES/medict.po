@@ -1654,8 +1654,8 @@ msgstr "Training cancelled."
 msgid "Training failed. The model you use has not changed."
 msgstr "Training failed. The model you use has not changed."
 
-msgid "Wrong words in the test dictations: {} of {} without this training, {} with it."
-msgstr "Wrong words in the test dictations: {} of {} without this training, {} with it."
+msgid "Wrong words in the test dictations: {} of {} before this training, {} after."
+msgstr "Wrong words in the test dictations: {} of {} before this training, {} after."
 
 msgid "Delete training?"
 msgstr "Delete training?"

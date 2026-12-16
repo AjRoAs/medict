@@ -26,7 +26,8 @@ const EPOCHS: usize = 4;
 pub enum TrainingPhase {
     /// Reading the dictations and checking the model file.
     Preparing,
-    /// Transcribing the held-out dictations with the model as it is.
+    /// Transcribing the held-out dictations as the user dictates now: with
+    /// the adapter in use, if any.
     MeasuringBefore,
     Training,
     /// Transcribing them again with the adapter.
@@ -240,7 +241,19 @@ impl Training {
         }
 
         use TrainingPhase::{MeasuringAfter, MeasuringBefore};
-        let errors_before = self.measure(&mut trainer, model, None, &held_out, MeasuringBefore)?;
+        // Against what the user dictates with now: a new adapter must not
+        // replace a better one.
+        let current = self
+            .adapters
+            .enabled_for(model_id, model)
+            .and_then(Result::ok);
+        let errors_before = self.measure(
+            &mut trainer,
+            model,
+            current.as_deref(),
+            &held_out,
+            MeasuringBefore,
+        )?;
         let started = Instant::now();
         self.report(TrainingPhase::Training, 0, examples * EPOCHS, started);
         trainer.train(

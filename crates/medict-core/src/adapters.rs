@@ -61,7 +61,7 @@ pub struct Adapter {
     pub examples: usize,
     pub train_ms: i64,
     /// Words of the held-out dictations, and how many of them the model got
-    /// wrong without and with the adapter.
+    /// wrong before (with the adapter then in use, if any) and with this one.
     pub held_out_words: usize,
     pub errors_before: usize,
     pub errors_after: usize,

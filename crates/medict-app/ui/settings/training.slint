@@ -9,7 +9,7 @@ component TrainedModel inherits SettingRow {
     in property <TrainedRow> t;
     private property <bool> confirm-delete: false;
     label: t.model + " · " + t.date;
-    hint: @tr("Wrong words in the test dictations: {} of {} without this training, {} with it.", t.errors-before, t.words, t.errors-after);
+    hint: @tr("Wrong words in the test dictations: {} of {} before this training, {} after.", t.errors-before, t.words, t.errors-after);
     if !root.confirm-delete: Btn {
         text: @tr("Delete");
         accessible-label: @tr("Delete") + " " + root.label;
