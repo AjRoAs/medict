@@ -290,7 +290,8 @@ A passive pill, bottom centre, 48px above the edge of the work area. It never ta
 
 - One icon per state: idle, recording, transcribing. Light glyphs on a dark taskbar, dark glyphs on a light one, so a new state needs both files.
 - The warning badge only marks the idle icon. The tooltip carries the notice title.
-- Order: the dictation action, then profile, notepad and anchor, a separator, Settings, Quit.
+- Order: the dictation action, then profile, notepad and anchor, a separator, Settings, Disable/Enable medict, Quit.
+- While disabled the icon stays idle and the tooltip says so.
 
 ## Known deviations
 

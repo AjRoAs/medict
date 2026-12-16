@@ -18,6 +18,8 @@ pub struct TrayModel {
     pub notepad: bool,
     /// The anchored application, if any.
     pub anchor: Option<String>,
+    /// medict reacts to shortcuts and devices.
+    pub enabled: bool,
 }
 
 impl Default for TrayModel {
@@ -27,6 +29,7 @@ impl Default for TrayModel {
             notices: Vec::new(),
             notepad: false,
             anchor: None,
+            enabled: true,
         }
     }
 }
@@ -60,6 +63,10 @@ impl TrayModel {
                 self.notepad = notepad;
                 self.anchor = anchor;
                 changed
+            }
+            CoreEvent::EnabledChanged(on) => {
+                self.enabled = *on;
+                true
             }
             _ => false,
         }
@@ -135,6 +142,7 @@ pub fn apply(tray: &Tray, model: &TrayModel) {
     tray.set_state(model.tray_state());
     tray.set_notice(model.notice());
     tray.set_notepad(model.notepad);
+    tray.set_active(model.enabled);
     tray.set_anchor(model.anchor.clone().unwrap_or_default().into());
     tray.set_light_taskbar(light_taskbar());
 }

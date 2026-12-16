@@ -30,7 +30,7 @@ use log::{error, info, warn};
 use medict_core::{
     engine, Core, CoreConfig, DictationInput, InputSource, MainThread, Notice, NoticeCode, Paths,
 };
-use medict_devices::{load_profiles, DeviceMonitor, Led};
+use medict_devices::{load_profiles, DeviceMonitor};
 use single_instance::{CliCommand, Instance};
 use slint::ComponentHandle;
 use std::path::Path;
@@ -387,6 +387,14 @@ fn run(
             }
         });
     }
+    {
+        let core = Arc::downgrade(&core);
+        tray.on_toggle_active(move || {
+            if let Some(core) = core.upgrade() {
+                core.set_enabled(!core.enabled());
+            }
+        });
+    }
     let core_slot = Arc::new(Mutex::new(Some(Arc::clone(&core))));
     {
         let slot = Arc::clone(&core_slot);
@@ -396,8 +404,9 @@ fn run(
             let core = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
             let monitor = monitor.clone();
             std::thread::spawn(move || {
+                // First, so the light goes out at once and stays out.
                 if let Some(monitor) = monitor.upgrade() {
-                    leds_off(&monitor);
+                    monitor.stop();
                 }
                 if let Some(core) = core {
                     shutdown_core(core);
@@ -463,14 +472,10 @@ fn run(
 
     // The loop can end without the Quit item (e.g. the OS ending the
     // session): shut the core down here then.
+    monitor.stop();
     let leftover = core_slot.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(core) = leftover {
-        leds_off(&monitor);
         shutdown_core(core);
-    }
-    match Arc::try_unwrap(monitor) {
-        Ok(monitor) => monitor.stop(),
-        Err(_) => warn!("Device monitor still in use at exit"),
     }
     info!("medict stopped");
     Ok(())
@@ -482,12 +487,6 @@ fn show_settings(window: &slint::Weak<SettingsWindow>, settings: &settings_ui::H
         if let Err(e) = w.show() {
             warn!("Showing the settings window: {e}");
         }
-    }
-}
-
-fn leds_off(monitor: &DeviceMonitor) {
-    for device in monitor.connected() {
-        monitor.set_led(&device.id, Led::Off);
     }
 }
 

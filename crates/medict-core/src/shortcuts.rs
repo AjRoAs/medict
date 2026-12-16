@@ -37,6 +37,8 @@ enum Command {
     Suspend(Sender<()>),
     /// Register again what `Suspend` removed.
     Resume,
+    /// `false` keeps everything unregistered, across captures, until `true`.
+    SetEnabled(bool),
     /// Replace (or with `None` remove) an extra shortcut.
     SetExtra(Extra, Option<Hotkey>, Sender<Result<(), String>>),
     Shutdown,
@@ -186,6 +188,12 @@ impl Shortcuts {
         }
     }
 
+    /// Turns every shortcut off (the keys reach the other apps again) or back
+    /// on. Never blocks.
+    pub fn set_enabled(&self, on: bool) {
+        let _ = self.send(Command::SetEnabled(on));
+    }
+
     /// Waits for the user to press a key combination and returns it as a
     /// shortcut string. Blocks up to [`CAPTURE_TIMEOUT`]: call it off the UI
     /// thread. The dictation shortcut is suspended meanwhile, so it cannot
@@ -283,6 +291,26 @@ fn set_registered(manager: &HotkeyManager, r: &mut Registered, on: bool, what: &
     }
 }
 
+/// Registers or unregisters every shortcut (Escape: only if `cancel_on`).
+fn set_all(
+    manager: &HotkeyManager,
+    main: &mut Registered,
+    cancel: &mut Option<Registered>,
+    extras: &mut [Option<Registered>; 2],
+    on: bool,
+    cancel_on: bool,
+) {
+    set_registered(manager, main, on, "dictation");
+    if let Some(c) = cancel.as_mut() {
+        set_registered(manager, c, on && cancel_on, "cancel");
+    }
+    for e in Extra::ALL {
+        if let Some(n) = extras[e as usize].as_mut() {
+            set_registered(manager, n, on, e.name());
+        }
+    }
+}
+
 fn manager_thread(
     rx: Receiver<Command>,
     manager: HotkeyManager,
@@ -302,6 +330,7 @@ fn manager_thread(
     let mut extras: [Option<Registered>; 2] = [None, None];
     let mut cancel_wanted = false;
     let mut suspended = false;
+    let mut enabled = true;
 
     loop {
         while let Some(event) = manager.try_recv() {
@@ -365,30 +394,31 @@ fn manager_thread(
             }
             Ok(Command::Suspend(reply)) => {
                 suspended = true;
-                set_registered(&manager, &mut main, false, "dictation");
-                if let Some(c) = cancel.as_mut() {
-                    set_registered(&manager, c, false, "cancel");
-                }
-                for e in Extra::ALL {
-                    if let Some(n) = extras[e as usize].as_mut() {
-                        set_registered(&manager, n, false, e.name());
-                    }
-                }
+                set_all(&manager, &mut main, &mut cancel, &mut extras, false, false);
                 let _ = reply.send(());
             }
             Ok(Command::Resume) => {
-                if suspended {
-                    suspended = false;
-                    set_registered(&manager, &mut main, true, "dictation");
-                    if let Some(c) = cancel.as_mut() {
-                        set_registered(&manager, c, cancel_wanted, "cancel");
-                    }
-                    for e in Extra::ALL {
-                        if let Some(n) = extras[e as usize].as_mut() {
-                            set_registered(&manager, n, true, e.name());
-                        }
-                    }
-                }
+                suspended = !enabled;
+                set_all(
+                    &manager,
+                    &mut main,
+                    &mut cancel,
+                    &mut extras,
+                    enabled,
+                    cancel_wanted,
+                );
+            }
+            Ok(Command::SetEnabled(on)) => {
+                enabled = on;
+                suspended = !on;
+                set_all(
+                    &manager,
+                    &mut main,
+                    &mut cancel,
+                    &mut extras,
+                    on,
+                    cancel_wanted,
+                );
             }
             Ok(Command::SetExtra(extra, new, reply)) => {
                 let slot = &mut extras[extra as usize];

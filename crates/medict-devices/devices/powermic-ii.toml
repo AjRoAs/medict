@@ -24,7 +24,8 @@
 #
 # LED [S3] (output report type 2, 1 byte; PowerScribe sets 01 while recording) and
 # [S2] (setLed: sendReport(0, [state]), OFF=0, RED=1, GREEN=2). Write buffer = [report id
-# 0x00, state]. Standby/Insert have no source and are omitted.
+# 0x00, state]. The device has no blink mode: Standby is green, blinked by the monitor
+# (`blink`). Insert has no source and is omitted.
 
 name = "Nuance PowerMic II / III"
 vendor_id = 0x0554
@@ -59,3 +60,8 @@ report = [0x00, 0x00]
 [[leds]]
 led = "Record"
 report = [0x00, 0x01]
+
+[[leds]]
+led = "Standby"
+report = [0x00, 0x02]
+blink = true

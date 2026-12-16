@@ -197,13 +197,10 @@ fn core_event_loop(
             CoreEvent::State(state) => {
                 info!("Dictation state: {state:?}");
                 lock(&session).on_state(*state);
-                if let Some(led) = led_for(*state) {
-                    if let Some(monitor) = monitor.upgrade() {
-                        for device in monitor.connected() {
-                            monitor.set_led(&device.id, led);
-                        }
-                    }
-                }
+                show_led(&core, &monitor, *state == DictationState::Recording);
+            }
+            CoreEvent::EnabledChanged(_) => {
+                show_led(&core, &monitor, lock(&session).recording());
             }
             CoreEvent::Notice(n) => warn!("Notice {:?} ({:?}): {:?}", n.code, n.level, n.detail),
             CoreEvent::NoticeCleared(code) => debug!("Notice cleared: {code:?}"),
@@ -227,11 +224,24 @@ fn core_event_loop(
     debug!("Core event channel closed");
 }
 
-fn led_for(state: DictationState) -> Option<Led> {
-    match state {
-        DictationState::Recording => Some(Led::Record),
-        DictationState::Idle => Some(Led::Standby),
-        DictationState::Transcribing | DictationState::Pasting => None,
+/// Red while listening, blinking green while medict is open, dark while it
+/// is disabled.
+fn led_for(recording: bool, enabled: bool) -> Led {
+    match (enabled, recording) {
+        (false, _) => Led::Off,
+        (true, true) => Led::Record,
+        (true, false) => Led::Standby,
+    }
+}
+
+/// Shows the LED for the current state on every connected device.
+fn show_led(core: &Weak<Core>, monitor: &Weak<DeviceMonitor>, recording: bool) {
+    let (Some(core), Some(monitor)) = (core.upgrade(), monitor.upgrade()) else {
+        return;
+    };
+    let led = led_for(recording, core.enabled());
+    for device in monitor.connected() {
+        monitor.set_led(&device.id, led);
     }
 }
 
@@ -251,11 +261,7 @@ fn device_event_loop(
                     "Dictation device connected: {} ({:04x}:{:04x}, profile {}, verified {})",
                     info.name, info.vendor_id, info.product_id, info.profile, info.verified
                 );
-                let led = if lock(&session).recording() {
-                    Led::Record
-                } else {
-                    Led::Standby
-                };
+                let led = led_for(lock(&session).recording(), core.enabled());
                 if let Some(monitor) = monitor.upgrade() {
                     monitor.set_led(&info.id, led);
                 }
@@ -279,6 +285,10 @@ fn device_event_loop(
                     "Button {button} {} on {device}",
                     if pressed { "down" } else { "up" }
                 );
+                // Disabled: only releases count, to end what a press started.
+                if pressed && !core.enabled() {
+                    continue;
+                }
                 let recording = lock(&session).recording();
                 let command = map_button(
                     &core.settings().button_map,
@@ -494,6 +504,14 @@ mod tests {
         s.on_state(DictationState::Idle);
         s.on_state(DictationState::Recording);
         assert!(!s.disconnect_cancels(&dev()));
+    }
+
+    #[test]
+    fn led_follows_listening_and_enabled() {
+        assert_eq!(led_for(true, true), Led::Record);
+        assert_eq!(led_for(false, true), Led::Standby);
+        assert_eq!(led_for(true, false), Led::Off);
+        assert_eq!(led_for(false, false), Led::Off);
     }
 
     #[test]

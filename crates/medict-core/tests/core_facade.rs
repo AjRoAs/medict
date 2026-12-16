@@ -131,6 +131,22 @@ fn core_facade_round_trip() {
         "{events:?}"
     );
 
+    // Disabled: nothing starts a dictation until it is enabled again.
+    while rx.try_recv().is_ok() {}
+    core.set_enabled(false);
+    wait_for(&rx, |e| *e == CoreEvent::EnabledChanged(false));
+    core.input(DictationInput::Toggle(InputSource::Cli));
+    core.input(DictationInput::Press(InputSource::Keyboard));
+    core.set_enabled(true);
+    let events = wait_for(&rx, |e| *e == CoreEvent::EnabledChanged(true));
+    assert!(!events.iter().any(|e| matches!(e, CoreEvent::Notice(_))));
+    core.input(DictationInput::Toggle(InputSource::Cli));
+    wait_for(
+        &rx,
+        |e| matches!(e, CoreEvent::Notice(n) if n.code == NoticeCode::NoModelSelected),
+    );
+    wait_for(&rx, |e| *e == CoreEvent::State(DictationState::Idle));
+
     // App-raised notices go out as events.
     core.notice(Notice::new(NoticeCode::DeviceDisconnected).with_detail("d1"));
     let events = wait_for(&rx, |e| matches!(e, CoreEvent::Notice(_)));

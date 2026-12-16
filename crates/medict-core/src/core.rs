@@ -902,6 +902,27 @@ impl Core {
         }
     }
 
+    /// Whether medict is listening for shortcuts and dictation inputs.
+    pub fn enabled(&self) -> bool {
+        self.dictation.enabled()
+    }
+
+    /// Disables medict without closing it (until enabled again or the next
+    /// launch): the dictation in progress is cancelled, no input starts one
+    /// and the global shortcuts are released. Emits `EnabledChanged` on a
+    /// change. Never blocks.
+    pub fn set_enabled(&self, on: bool) {
+        if !self.dictation.set_enabled(on) {
+            return;
+        }
+        info!("medict {}", if on { "enabled" } else { "disabled" });
+        let shortcuts = self.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = shortcuts.as_ref() {
+            s.set_enabled(on);
+        }
+        self.host.emit(CoreEvent::EnabledChanged(on));
+    }
+
     /// Anchors dictation to the focused text field, or raises a notice
     /// (`AnchorElevated`, `AnchorUnavailable`). Waits on the focused app:
     /// call it off the UI thread ([`input`](Self::input) with
@@ -1121,7 +1142,9 @@ impl Core {
         match guard.as_ref() {
             Some(s) => s.rebind(shortcut),
             None => {
-                *guard = Some(start_shortcuts(&self.host, &self.dictation, shortcut)?);
+                let shortcuts = start_shortcuts(&self.host, &self.dictation, shortcut)?;
+                shortcuts.set_enabled(self.enabled());
+                *guard = Some(shortcuts);
                 Ok(())
             }
         }

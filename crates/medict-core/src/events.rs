@@ -134,4 +134,6 @@ pub enum CoreEvent {
     ProfilesChanged,
     /// Where dictated text goes now (for the pill and the tray).
     DestinationChanged(crate::target::Target),
+    /// medict was enabled or disabled (`Core::set_enabled`).
+    EnabledChanged(bool),
 }

@@ -26,6 +26,10 @@ pub struct ButtonSpec {
 pub struct LedSpec {
     pub led: Led,
     pub report: Vec<u8>,
+    /// The device can't blink by itself: the monitor alternates this report
+    /// with the `Off` one.
+    #[serde(default)]
+    pub blink: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

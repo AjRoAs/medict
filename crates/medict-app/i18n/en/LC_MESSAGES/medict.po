@@ -56,6 +56,15 @@ msgstr "Settings"
 msgid "Quit"
 msgstr "Quit"
 
+msgid "Disable medict"
+msgstr "Disable medict"
+
+msgid "Enable medict"
+msgstr "Enable medict"
+
+msgid "Disabled"
+msgstr "Disabled"
+
 
 
 msgid "Offline dictation to text for doctors and anyone who writes by voice."

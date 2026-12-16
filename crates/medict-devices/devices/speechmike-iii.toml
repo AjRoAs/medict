@@ -24,8 +24,8 @@
 # LED output report [S2 sendLedState]: write buffer = [report id 0x00, 0x02 (SET_LED),
 # i0..i7] with i5 = record green(bits0-1)|record red(2-3)|instr green(4-5)|instr red(6-7),
 # i6 = ins/ovr button green(bits4-5)|red(6-7), i7 = F4|F3<<2|F2<<4|F1<<6; mode 0 off,
-# 1 slow blink, 2 fast blink, 3 on. Record = record+ins green ON (SimpleLedState
-# RECORD_INSERT), Standby = both green slow-blink. "Insert" omitted: no source.
+# 1 slow blink, 2 fast blink, 3 on. Record = record red ON (SimpleLedState
+# RECORD_OVERWRITE), Standby = both green slow-blink. "Insert" omitted: no source.
 
 name = "Philips SpeechMike III / Premium (wired)"
 vendor_id = 0x0911
@@ -94,7 +94,7 @@ report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00]
 
 [[leds]]
 led = "Record"
-report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x03, 0x30, 0x00]
+report = [0x00, 0x02, 0, 0, 0, 0, 0, 0x0C, 0x00, 0x00]
 
 [[leds]]
 led = "Standby"

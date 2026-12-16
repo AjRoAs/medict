@@ -146,6 +146,8 @@ pub struct Dictation {
     /// The coordinator thread, joined by `shutdown`.
     thread: Mutex<Option<JoinHandle<()>>>,
     shut_down: AtomicBool,
+    /// Off: no input starts a dictation.
+    enabled: AtomicBool,
 }
 
 struct Inner {
@@ -203,7 +205,25 @@ impl Dictation {
             inner,
             thread: Mutex::new(thread),
             shut_down: AtomicBool::new(false),
+            enabled: AtomicBool::new(true),
         }
+    }
+
+    /// Whether inputs may start a dictation.
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
+    }
+
+    /// Accepts or ignores the inputs that start a dictation. Turning it off
+    /// cancels the one in progress. Returns whether it changed.
+    pub fn set_enabled(&self, on: bool) -> bool {
+        if self.enabled.swap(on, Ordering::AcqRel) == on {
+            return false;
+        }
+        if !on {
+            self.input(DictationInput::Cancel(InputSource::Tray));
+        }
+        true
     }
 
     /// One input from any source. Never blocks: the pipeline work runs on
@@ -214,6 +234,9 @@ impl Dictation {
             return;
         };
         match input {
+            DictationInput::Press(_) | DictationInput::Toggle(_) if !self.enabled() => {
+                info!("medict is disabled: {input:?} ignored");
+            }
             DictationInput::Press(source) => {
                 let mode = mode_for(&source, inner.settings.get().activation);
                 coordinator.input(source, true, mode);

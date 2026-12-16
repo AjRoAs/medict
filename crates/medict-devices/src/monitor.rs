@@ -6,16 +6,18 @@
 //! hidapi returns them, and LED reports are written as stored in the profile
 //! (report-ID byte first).
 
-use crate::{Decoder, DeviceEvent, DeviceId, DeviceInfo, DeviceProfile, Led};
+use crate::{Decoder, DeviceEvent, DeviceId, DeviceInfo, DeviceProfile, Led, LedSpec};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const READ_TIMEOUT_MS: i32 = 100;
+/// Half a period of a LED blinked by the monitor (`LedSpec::blink`).
+const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_REPORT: usize = 256;
 
 /// One HID interface as reported by enumeration.
@@ -127,8 +129,8 @@ fn match_profile<'a>(profiles: &'a [DeviceProfile], d: &RawDevice) -> Option<&'a
 
 struct Entry {
     info: DeviceInfo,
-    led_tx: Sender<Vec<u8>>,
-    leds: Vec<(Led, Vec<u8>)>,
+    led_tx: Sender<LedSpec>,
+    leds: Vec<LedSpec>,
 }
 
 #[derive(Default)]
@@ -142,7 +144,7 @@ pub struct DeviceMonitor {
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     wake: Sender<()>,
-    poller: Option<JoinHandle<()>>,
+    poller: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl DeviceMonitor {
@@ -196,7 +198,7 @@ impl DeviceMonitor {
                 shared,
                 stop,
                 wake: wake_tx,
-                poller: Some(poller),
+                poller: Mutex::new(Some(poller)),
             },
             events_rx,
         )
@@ -209,10 +211,10 @@ impl DeviceMonitor {
         let Some(entry) = devices.get(device) else {
             return false;
         };
-        let Some((_, report)) = entry.leds.iter().find(|(l, _)| *l == led) else {
+        let Some(spec) = entry.leds.iter().find(|l| l.led == led) else {
             return false;
         };
-        entry.led_tx.send(report.clone()).is_ok()
+        entry.led_tx.send(spec.clone()).is_ok()
     }
 
     pub fn connected(&self) -> Vec<DeviceInfo> {
@@ -224,15 +226,12 @@ impl DeviceMonitor {
         v
     }
 
-    /// Stop all threads and wait for them (about one read timeout at most).
-    pub fn stop(mut self) {
-        self.shutdown();
-    }
-
-    fn shutdown(&mut self) {
+    /// Turn every LED off, stop all threads and wait for them (about one read
+    /// timeout at most). Later LED changes do nothing. May be called again.
+    pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.wake.send(());
-        if let Some(h) = self.poller.take() {
+        if let Some(h) = lock(&self.poller).take() {
             let _ = h.join();
         }
         let readers: Vec<_> = lock(&self.shared.readers).drain(..).collect();
@@ -244,7 +243,7 @@ impl DeviceMonitor {
 
 impl Drop for DeviceMonitor {
     fn drop(&mut self) {
-        self.shutdown();
+        self.stop();
     }
 }
 
@@ -296,11 +295,7 @@ fn poll_once(
             Entry {
                 info: info.clone(),
                 led_tx,
-                leds: profile
-                    .leds
-                    .iter()
-                    .map(|l| (l.led, l.report.clone()))
-                    .collect(),
+                leds: profile.leds.clone(),
             },
         );
         let _ = events.send(DeviceEvent::Connected(info));
@@ -310,6 +305,11 @@ fn poll_once(
             handle,
             decoder: Decoder::new(profile),
             led_rx,
+            off: profile
+                .leds
+                .iter()
+                .find(|l| l.led == Led::Off)
+                .map(|l| l.report.clone()),
             shared: shared.clone(),
             stop: stop.clone(),
             diagnostic: diagnostic.clone(),
@@ -324,7 +324,9 @@ struct ReaderCtx {
     id: DeviceId,
     handle: Box<dyn HidHandle>,
     decoder: Decoder,
-    led_rx: Receiver<Vec<u8>>,
+    led_rx: Receiver<LedSpec>,
+    /// The profile's `Off` report.
+    off: Option<Vec<u8>>,
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     diagnostic: Arc<AtomicBool>,
@@ -334,13 +336,24 @@ struct ReaderCtx {
 impl ReaderCtx {
     fn run(mut self) {
         let mut buf = [0u8; MAX_REPORT];
+        // The report being blinked, whether it is lit, and since when.
+        let mut blink: Option<(Vec<u8>, bool, Instant)> = None;
         let failed = loop {
             if self.stop.load(Ordering::Relaxed) {
                 break false;
             }
-            while let Ok(report) = self.led_rx.try_recv() {
-                if self.handle.write(&report).is_err() {
+            while let Ok(spec) = self.led_rx.try_recv() {
+                let written = self.handle.write(&spec.report);
+                blink = spec.blink.then(|| (spec.report, true, Instant::now()));
+                if written.is_err() {
                     break;
+                }
+            }
+            if let (Some((report, lit, since)), Some(off)) = (&mut blink, &self.off) {
+                if since.elapsed() >= BLINK_INTERVAL {
+                    *lit = !*lit;
+                    *since = Instant::now();
+                    let _ = self.handle.write(if *lit { report } else { off });
                 }
             }
             match self.handle.read_timeout(&mut buf, READ_TIMEOUT_MS) {
@@ -364,6 +377,12 @@ impl ReaderCtx {
                 Err(_) => break true,
             }
         };
+        if !failed {
+            // Stopping: the device would keep (or keep blinking) its LED.
+            if let Some(off) = &self.off {
+                let _ = self.handle.write(off);
+            }
+        }
         // Disconnected goes out before the device leaves the list: once it is
         // gone, the scan may see it again and send Connected, which must not
         // overtake this Disconnected.
@@ -379,7 +398,6 @@ mod tests {
     use super::*;
     use crate::{builtin_profiles, DictationButton};
     use std::collections::VecDeque;
-    use std::time::Instant;
 
     type ReadResult = Result<Vec<u8>, String>;
 
@@ -575,6 +593,44 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(lock(&b.script.written)[0], expected);
+        m.stop();
+    }
+
+    #[test]
+    fn stop_turns_the_led_off_last() {
+        let b = Arc::new(FakeBackend::default());
+        let (m, rx, _) = start(&b, false);
+        lock(&b.present).push(mike(0xFFA0));
+        expect_connected(&rx);
+        assert!(m.set_led(&ID.to_string(), Led::Standby));
+        m.stop();
+        let off = [0x00, 0x02, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(lock(&b.script.written).last().unwrap(), &off);
+        assert!(!m.set_led(&ID.to_string(), Led::Standby));
+    }
+
+    #[test]
+    fn led_without_hardware_blink_alternates_with_off() {
+        let b = Arc::new(FakeBackend::default());
+        let (m, rx, _) = start(&b, false);
+        lock(&b.present).push(RawDevice {
+            vendor_id: 0x0554,
+            product_id: 0x1001,
+            ..mike(0x01)
+        });
+        expect_connected(&rx);
+        let id = m.connected()[0].id.clone();
+        assert!(m.set_led(&id, Led::Standby));
+        let t0 = Instant::now();
+        while lock(&b.script.written).len() < 3 && t0.elapsed() < T {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (green, off) = (vec![0x00, 0x02], vec![0x00, 0x00]);
+        assert_eq!(lock(&b.script.written)[..3], [green.clone(), off, green]);
+        // Another LED ends the blinking.
+        assert!(m.set_led(&id, Led::Record));
+        std::thread::sleep(BLINK_INTERVAL * 2);
+        assert_eq!(lock(&b.script.written).last().unwrap(), &[0x00, 0x01]);
         m.stop();
     }
 
