@@ -5,6 +5,7 @@
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
 mod format_ui;
+mod glass;
 mod jobs;
 mod markdown;
 mod notepad;
@@ -285,6 +286,11 @@ fn run(
     let notepad_window = NotepadWindow::new().context("creating the notepad window")?;
     let prompts_window = PromptsWindow::new().context("creating the vocabulary window")?;
     let format_window = FormatWindow::new().context("creating the text format window")?;
+    glass::install(&settings_window);
+    glass::install(&wizard_window);
+    glass::install(&notepad_window);
+    glass::install(&prompts_window);
+    glass::install(&format_window);
     let overlay =
         overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
     let overlay = overlay::install(overlay);
@@ -295,6 +301,7 @@ fn run(
         gpu_allowed: cfg!(feature = "gpu"),
     })?;
     let core = Arc::new(core);
+    glass::set_dark(core.settings().dark_mode);
 
     let devices_dir = paths.data_dir.join("devices");
     let (profiles, bad_profiles) = load_profiles(&devices_dir);

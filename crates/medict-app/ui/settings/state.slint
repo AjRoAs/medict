@@ -128,6 +128,7 @@ export global SettingsState {
     in-out property <int> language: 0;
     in-out property <bool> autostart: false;
     in-out property <bool> start-hidden: false;
+    in-out property <bool> dark-mode: false;
     in-out property <bool> mute-while-recording: false;
     in-out property <bool> use-device-microphone: false;
     callback set-microphone(int);
@@ -136,6 +137,7 @@ export global SettingsState {
     callback set-language(int);
     callback set-autostart(bool);
     callback set-start-hidden(bool);
+    callback set-dark-mode(bool);
     callback set-mute-while-recording(bool);
     callback set-use-device-microphone(bool);
 

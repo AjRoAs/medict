@@ -23,6 +23,7 @@ pub struct SettingsData {
     pub active_profile: String,
     pub autostart: bool,
     pub start_hidden: bool,
+    pub dark_mode: bool,
     pub mute_while_recording: bool,
     pub use_device_microphone: bool,
     pub chunking: ChunkingSettings,
@@ -48,6 +49,7 @@ impl SettingsData {
             active_profile: s.active_profile.clone(),
             autostart: s.autostart,
             start_hidden: s.start_hidden,
+            dark_mode: s.dark_mode,
             mute_while_recording: s.mute_while_recording,
             use_device_microphone: s.use_device_microphone,
             chunking: s.chunking,
@@ -74,6 +76,7 @@ impl SettingsData {
         s.active_profile = self.active_profile.clone();
         s.autostart = self.autostart;
         s.start_hidden = self.start_hidden;
+        s.dark_mode = self.dark_mode;
         s.mute_while_recording = self.mute_while_recording;
         s.use_device_microphone = self.use_device_microphone;
         s.chunking = self.chunking;
@@ -608,6 +611,7 @@ mod tests {
             active_profile: "cardio".into(),
             autostart: true,
             start_hidden: true,
+            dark_mode: true,
             mute_while_recording: true,
             chunking: ChunkingSettings {
                 target_secs: 12.0,

@@ -1,31 +1,55 @@
 // The look shared by every window: colours plus the few controls whose
 // std-widgets versions cannot take the accent colour (the std Palette only
-// lets us pick light or dark, not the accent).
+// lets us pick light or dark, not the accent). Every colour has a light and a
+// dark value; those that change over the glass have two more.
+
+import { Glass } from "glass.slint";
 
 export global Theme {
-    out property <color> ground: #F4F6F8;
-    out property <color> rail: #EEF1F4;
-    out property <color> surface: #FFFFFF;
-    out property <color> line: #E2E6EA;
-    out property <color> divider: #EEF1F4;
-    out property <color> control-border: #CDD4DB;
-    out property <color> text: #15191E;
-    out property <color> text-2: #3F4851;
-    out property <color> muted: #5B6570;
-    out property <color> accent: #0B6E78;
-    out property <color> accent-hover: #095F68;
-    out property <color> accent-pressed: #08545C;
-    out property <color> accent-soft: #E3F1F2;
-    out property <color> accent-disabled: #8DB8BD;
-    out property <color> ok: #1E7A46;
-    out property <color> ok-soft: #E7F4EC;
-    out property <color> ok-text: #1E6B3E;
-    out property <color> warn-soft: #FFF4E0;
-    out property <color> warn-text: #8A5200;
-    out property <color> danger: #B42318;
-    out property <color> danger-soft: #FDF1F0;
-    out property <color> danger-line: #F3C9C6;
-    out property <color> danger-text: #8C1D13;
+    /// Window background: always opaque.
+    out property <color> window: Glass.dark ? #15191E : #F4F6F8;
+    /// Opaque, for what floats over other content (popups).
+    out property <color> popup: Glass.dark ? #2A3138 : #FFFFFF;
+    /// Over the blurred backdrop, under everything else.
+    out property <color> veil: Glass.dark ? #15191E66 : #F4F6F866;
+    out property <color> ground: Glass.on ? (Glass.dark ? #FFFFFF12 : #15191E0D) : Glass.dark ? #2A3138 : #F4F6F8;
+    /// Hover and press on a neutral surface.
+    out property <color> hover: Glass.on ? (Glass.dark ? #FFFFFF1F : #15191E14) : Glass.dark ? #343C44 : #E4E8EC;
+    out property <color> pressed: Glass.on ? (Glass.dark ? #FFFFFF29 : #15191E1F) : Glass.dark ? #3A434C : #E9EDF1;
+    out property <color> rail: Glass.on ? (Glass.dark ? #00000026 : #15191E0F) : Glass.dark ? #1A1F24 : #EEF1F4;
+    out property <color> surface: Glass.on ? (Glass.dark ? #FFFFFF1A : #FFFFFF73) : Glass.dark ? #20262C : #FFFFFF;
+    /// Outline of a card.
+    out property <color> card-border: Glass.on ? (Glass.dark ? #FFFFFF2E : #FFFFFF99) : Glass.dark ? #343C44 : #E2E6EA;
+    out property <color> line: Glass.on ? (Glass.dark ? #FFFFFF29 : #15191E1F) : Glass.dark ? #343C44 : #E2E6EA;
+    out property <color> divider: Glass.on ? (Glass.dark ? #FFFFFF1F : #15191E1A) : Glass.dark ? #2A3138 : #EEF1F4;
+    out property <color> control-border: Glass.on ? (Glass.dark ? #FFFFFF47 : #15191E33) : Glass.dark ? #4A5661 : #CDD4DB;
+    /// Outline of keycaps and other quiet controls.
+    out property <color> soft-border: Glass.on ? (Glass.dark ? #FFFFFF33 : #15191E29) : Glass.dark ? #3F4851 : #D5DBE1;
+    out property <color> track-off: Glass.on ? (Glass.dark ? #8D98A3 : #76828E) : Glass.dark ? #5B6570 : #B9C2CB;
+    out property <color> text: Glass.dark ? #F1F4F6 : #15191E;
+    out property <color> text-2: Glass.on ? (Glass.dark ? #DDE3E8 : #232A31) : Glass.dark ? #D3DAE0 : #3F4851;
+    out property <color> muted: Glass.on ? (Glass.dark ? #BCC6CE : #2B333B) : Glass.dark ? #A9B4BD : #5B6570;
+    /// Dark fill in both modes, for white ink (active filter, diagnostics).
+    out property <color> strong: Glass.dark ? #465360 : #15191E;
+    /// Accent as a fill, under white ink.
+    out property <color> accent: Glass.dark ? #0F7580 : #0B6E78;
+    out property <color> accent-hover: Glass.dark ? #12808C : #095F68;
+    out property <color> accent-pressed: Glass.dark ? #0C6670 : #08545C;
+    out property <color> accent-soft: Glass.dark ? #163E43 : #E3F1F2;
+    out property <color> accent-disabled: Glass.dark ? #3A5C61 : #8DB8BD;
+    /// Accent as text and glyphs.
+    out property <color> accent-ink: Glass.on ? (Glass.dark ? #8AD6DE : #073B41) : Glass.dark ? #8AD6DE : #0B6E78;
+    /// Accent as an outline: focus and selection.
+    out property <color> outline: Glass.dark ? #8AD6DE : #0B6E78;
+    out property <color> ok: Glass.dark ? #4CC27C : #1E7A46;
+    out property <color> ok-soft: Glass.dark ? #1B3827 : #E7F4EC;
+    out property <color> ok-text: Glass.dark ? #8FDDAE : #1E6B3E;
+    out property <color> warn-soft: Glass.dark ? #3B2E17 : #FFF4E0;
+    out property <color> warn-text: Glass.dark ? #FFD08A : #8A5200;
+    out property <color> danger: Glass.on ? (Glass.dark ? #FFB4AB : #9C1C12) : Glass.dark ? #FF9C92 : #B42318;
+    out property <color> danger-soft: Glass.dark ? #42201D : #FDF1F0;
+    out property <color> danger-line: Glass.dark ? #7A3A35 : #F3C9C6;
+    out property <color> danger-text: Glass.dark ? #FFB4AB : #8C1D13;
     out property <color> record: #D2332F;
 }
 
@@ -59,7 +83,7 @@ export component Btn inherits Rectangle {
     border-color: root.danger ? Theme.danger-line : Theme.control-border;
     background: !root.enabled ? (root.primary ? Theme.accent-disabled : Theme.ground)
         : root.primary ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
-        : (ta.pressed ? #E9EDF1 : ta.has-hover ? Theme.ground : Theme.surface);
+        : (ta.pressed ? Theme.pressed : ta.has-hover ? Theme.ground : Theme.surface);
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -104,7 +128,7 @@ export component Btn inherits Rectangle {
         height: parent.height + 6px;
         border-radius: 10px;
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
 }
 
@@ -123,7 +147,7 @@ export component IconBtn inherits Rectangle {
     border-color: Theme.control-border;
     background: !root.enabled ? (root.primary ? Theme.accent-disabled : Theme.ground)
         : root.primary ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
-        : (ta.pressed ? #E9EDF1 : ta.has-hover ? Theme.ground : Theme.surface);
+        : (ta.pressed ? Theme.pressed : ta.has-hover ? Theme.ground : Theme.surface);
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
@@ -165,7 +189,7 @@ export component IconBtn inherits Rectangle {
         height: parent.height + 6px;
         border-radius: 10px;
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
 }
 
@@ -203,7 +227,7 @@ export component Toggle inherits Rectangle {
     width: 44px;
     height: 24px;
     border-radius: 12px;
-    background: root.checked ? Theme.accent : #B9C2CB;
+    background: root.checked ? Theme.accent : Theme.track-off;
     animate background { duration: 150ms; }
     accessible-role: switch;
     accessible-checked: root.checked;
@@ -245,7 +269,7 @@ export component Toggle inherits Rectangle {
         height: parent.height + 6px;
         border-radius: 15px;
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
 }
 
@@ -283,7 +307,7 @@ export component Segmented inherits Rectangle {
                 min-height: 36px;
                 min-width: t.min-width + 16px;
                 border-radius: 7px;
-                background: i == root.current-index ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+                background: i == root.current-index ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
                 drop-shadow-blur: i == root.current-index ? 2px : 0px;
                 drop-shadow-offset-y: 1px;
                 drop-shadow-color: #1018281A;
@@ -315,7 +339,7 @@ export component Segmented inherits Rectangle {
     Rectangle {
         border-radius: 10px;
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
 }
 
@@ -332,7 +356,7 @@ export component RadioCard inherits Rectangle {
     border-radius: 10px;
     background: Theme.surface;
     border-width: root.checked ? 1.5px : 1px;
-    border-color: root.checked ? Theme.accent : ta.has-hover ? #AEB8C2 : #D5DBE1;
+    border-color: root.checked ? Theme.outline : ta.has-hover ? Theme.control-border : Theme.soft-border;
     accessible-role: radio-button;
     accessible-checked: root.checked;
     accessible-label: root.title;
@@ -365,7 +389,7 @@ export component RadioCard inherits Rectangle {
                 height: 18px;
                 border-radius: 9px;
                 border-width: root.checked ? 5px : 1.5px;
-                border-color: root.checked ? Theme.accent : #9AA4AE;
+                border-color: root.checked ? Theme.outline : Theme.muted;
             }
         }
         VerticalLayout {
@@ -388,7 +412,7 @@ export component RadioCard inherits Rectangle {
     Rectangle {
         border-radius: 10px;
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
 }
 
@@ -414,7 +438,7 @@ export component Card inherits Rectangle {
     background: Theme.surface;
     border-radius: 12px;
     border-width: 1px;
-    border-color: Theme.line;
+    border-color: Theme.card-border;
 }
 
 export component Divider inherits Rectangle {

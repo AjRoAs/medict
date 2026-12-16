@@ -4,10 +4,12 @@
 // Rust (`src/prompts_ui.rs`) owns the draft and the numbers; the sentences are
 // composed here so they can be translated.
 
-import { LineEdit, TextEdit, ScrollView, Palette } from "std-widgets.slint";
+import { LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
 import { Theme, Btn, TipIconBtn, Toggle, Badge, Card, Divider } from "theme.slint";
 import { Hint } from "settings/widgets.slint";
 import { EditorProfile, PlainButton, EditorTab, BlockTitle, ModelPicker, ProfileRail, SaveBar } from "editor.slint";
+import { GlassBackdrop, WindowButtons } from "frame.slint";
+import { Glass } from "glass.slint";
 
 export struct PromptWord {
     text: string,
@@ -174,7 +176,7 @@ component ChoiceRow inherits Rectangle {
                 border-radius: 9px;
                 background: Theme.surface;
                 border-width: root.checked ? 5px : 1.5px;
-                border-color: root.checked ? Theme.accent : Theme.muted;
+                border-color: root.checked ? Theme.outline : Theme.muted;
             }
         }
         VerticalLayout {
@@ -197,7 +199,7 @@ component ChoiceRow inherits Rectangle {
     }
     Rectangle {
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
 }
 
@@ -558,8 +560,8 @@ component Preview inherits VerticalLayout {
     private property <bool> empty: PromptsState.sent-terms == "" && PromptsState.sent-text == "";
     private property <string> terms: PromptsState.sent-terms
         + (PromptsState.sent-more > 0 ? " " + @tr("… and {} more", PromptsState.sent-more) : "");
-    private property <color> own: Theme.accent-pressed;
-    private property <color> packs: Theme.accent-disabled;
+    private property <color> own: Theme.accent;
+    private property <color> packs: Glass.dark ? #7FBFC6 : #8DB8BD;
     private property <color> context: #D08A1D;
     padding: 20px;
     padding-left: 24px;
@@ -710,11 +712,10 @@ export component PromptsWindow inherits Window {
     preferred-height: 780px;
     min-width: 900px;
     min-height: 560px;
-    background: Theme.ground;
+    background: Theme.window;
+    no-frame: Glass.titlebar;
     default-font-size: 14px;
-    init => {
-        Palette.color-scheme = ColorScheme.light;
-    }
+    GlassBackdrop { }
 
     VerticalLayout {
         Rectangle {
@@ -722,6 +723,7 @@ export component PromptsWindow inherits Window {
             vertical-stretch: 0;
             HorizontalLayout {
                 padding: 16px;
+                padding-top: max(16px, Glass.bar);
                 padding-left: 24px;
                 padding-right: 24px;
                 spacing: 24px;
@@ -838,7 +840,7 @@ export component PromptsWindow inherits Window {
                         Rectangle {
                             border-radius: 10px;
                             border-width: tabs.has-focus ? 2px : 0px;
-                            border-color: Theme.accent;
+                            border-color: Theme.outline;
                         }
                     }
                     if root.notice != "": Rectangle {
@@ -989,4 +991,6 @@ export component PromptsWindow inherits Window {
             }
         }
     }
+
+    WindowButtons { }
 }

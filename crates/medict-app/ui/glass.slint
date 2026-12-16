@@ -1,0 +1,21 @@
+// What Rust (`src/glass.rs`) tells each window about its glass. Every window
+// has its own copy. Off (macOS, Linux), windows keep the system frame and the
+// opaque colours.
+
+export global Glass {
+    /// Translucent colours over `backdrop` (see `Theme`).
+    in property <bool> on;
+    /// Dark colours (the "Dark mode" setting); it works without glass too.
+    in property <bool> dark;
+    /// The window draws its own title bar.
+    in property <bool> titlebar;
+    /// The blurred picture of what is behind the window; empty until it is taken.
+    in property <image> backdrop;
+    in property <bool> maximized;
+    /// Height to leave free at the top (`BAR_HEIGHT` in Rust).
+    out property <length> bar: root.titlebar ? 36px : 0px;
+
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+}

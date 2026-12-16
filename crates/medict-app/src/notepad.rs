@@ -52,7 +52,8 @@ const SAVE_EVERY_TICKS: u32 = 10;
 /// Undo steps kept.
 const UNDO_MAX: usize = 200;
 /// Headings in the preview (Slint's styled text has no heading sizes).
-const HEADING_COLOR: &str = "#0B6E78";
+/// `Theme.accent-ink`, light and dark.
+const HEADING_COLORS: [&str; 2] = ["#0B6E78", "#8AD6DE"];
 
 // ---------------------------------------------------------------- model --
 
@@ -866,6 +867,9 @@ impl Notepad {
             self.window.set_spellcheck(settings.notepad.spellcheck);
             self.check_spelling();
         }
+        // The preview's headings carry their colour in the text.
+        crate::glass::set_dark(settings.dark_mode);
+        self.render_preview();
     }
 
     /// Keeps the view styles the window shows.
@@ -891,7 +895,8 @@ impl Notepad {
         if !self.window.get_preview() {
             return;
         }
-        let md = markdown::to_styled_markdown(&self.doc.text, HEADING_COLOR);
+        let dark = self.window.global::<crate::Glass>().get_dark();
+        let md = markdown::to_styled_markdown(&self.doc.text, HEADING_COLORS[usize::from(dark)]);
         let styled = slint::StyledText::from_markdown(&md).unwrap_or_else(|e| {
             warn!("Rendering the notepad preview: {e}");
             slint::StyledText::from_plain_text(&self.doc.text)

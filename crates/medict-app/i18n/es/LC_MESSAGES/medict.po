@@ -1530,6 +1530,18 @@ msgstr[1] "{n} reemplazos"
 msgid "A profile sets the language, vocabulary and text format applied to each dictation."
 msgstr "Un perfil define el idioma, el vocabulario y el formato del texto que se aplican a cada dictado."
 
+msgid "Dark mode"
+msgstr "Modo oscuro"
+
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgid "Maximize"
+msgstr "Maximizar"
+
+msgid "Restore"
+msgstr "Restaurar"
+
 msgctxt "punctuation"
 msgid "Automatic"
 msgstr "Automática"

@@ -9,8 +9,8 @@ Read this before adding or changing anything in a `.slint` file.
 ## Principles
 
 1. **Quiet tool.** Medict runs next to the user's real work. Neutral surfaces, one accent, no decoration, no gradients.
-2. **Light only.** The settings, vocabulary and prompts, wizard and notepad windows set `Palette.color-scheme = ColorScheme.light` in `init`. There is no dark theme; the overlay and the wizard rail are dark surfaces, not a dark mode.
-3. **Flat, with hairlines.** Structure comes from 1px borders and dividers. Shadows only mark something raised: a selected tab or segment, a toggle knob, a popup.
+2. **Light and dark.** Light by default; the "Dark mode" setting (`Glass.dark`) changes every window at once. `GlassBackdrop` passes it on to the std widgets. The overlay and the wizard rail are dark in both modes.
+3. **Glass, with hairlines.** On Windows the surfaces are translucent over a blurred picture of what is behind the window ([Glass](#glass)); elsewhere they are opaque. Structure comes from 1px borders and dividers. Shadows only mark something raised: a selected tab or segment, a toggle knob, a popup.
 4. **State is never colour alone.** Pair it with text, an icon, a shape or a weight change.
 5. **Reuse before drawing.** Look in `theme.slint`, then `settings/widgets.slint`, then `std-widgets`. A control used by two windows belongs in `theme.slint`.
 
@@ -20,16 +20,22 @@ Use `Theme.*` tokens by role, never by how they look. Add a token instead of a n
 
 | Role | Token |
 |---|---|
-| Window background | `ground` |
+| `Window.background` (always opaque) | `window` |
+| Hover on `surface`, disabled button, keycap, read-only field | `ground` |
 | Side rail, bottom bar, segmented track, neutral badge | `rail` |
-| Cards, header bars, buttons, popups | `surface` |
-| Card border, separator between regions, empty progress track | `line` |
+| Cards, header bars, buttons | `surface` |
+| Popups (what floats over other content) | `popup` |
+| Card border | `card-border` |
+| Separator between regions, empty progress track | `line` |
 | Separator inside a card | `divider` |
 | Border of a control or popup | `control-border` |
 | Primary text, icons | `text` |
 | Secondary text, unselected options, toolbar glyphs | `text-2` |
 | Hints, captions, metadata, disabled text | `muted` |
-| Primary action, selection, focus ring, progress, links | `accent` (`accent-hover`, `accent-pressed`, `accent-disabled`) |
+| Fill of primary action, switch, progress | `accent` (`accent-hover`, `accent-pressed`, `accent-disabled`) |
+| Accent as text or glyph | `accent-ink` |
+| Accent as outline: focus ring, selected card | `outline` |
+| Dark fill under white ink in both modes | `strong` |
 | Selected or checked background, text selection | `accent-soft` |
 | Good or done | `ok` (dot), `ok-soft` + `ok-text` (badge) |
 | Caution, doubtful words, confirmation bar | `warn-soft` + `warn-text` |
@@ -38,17 +44,25 @@ Use `Theme.*` tokens by role, never by how they look. Add a token instead of a n
 
 - **One accent.** Teal means "act here" or "this is selected". Do not use it as decoration.
 - **`record` is not `danger`.** Red `record` says the microphone is open. Errors and deletions use `danger*`.
-- **Soft pairs stay together:** `*-soft` background with its `*-text` ink. On `accent-soft`, badges use `accent-pressed` ink.
+- **Soft pairs stay together:** `*-soft` background with its `*-text` ink. On `accent-soft`, badges use `accent-ink`.
 - White (`#FFFFFF`) is the ink on `accent`, `record` and dark surfaces.
 
-Some values are shared by habit but have no token. Reuse these exact values for the same role:
-
-| Role | Value |
+| Role | Token |
 |---|---|
-| Hover on `rail` (tabs, segments, list rows) | `#E4E8EC` |
-| Pressed neutral button | `#E9EDF1` |
-| Soft control border (keycap, unchecked `RadioCard`) | `#D5DBE1` |
-| Toggle track, off | `#B9C2CB` |
+| Hover on `rail` (tabs, segments, list rows) | `hover` |
+| Pressed neutral button | `pressed` |
+| Soft control border (keycap, unchecked `RadioCard`) | `soft-border` |
+| Toggle track, off | `track-off` |
+
+### Glass
+
+`src/glass.rs` takes a small blurred picture of the desktop, without the window itself, when the window is activated or starts moving, and shows the part behind it. Each window has `GlassBackdrop` first and `WindowButtons` last (`frame.slint`), sets `no-frame: Glass.titlebar`, and leaves `Glass.bar` (36px) free at the top: that strip drags the window, so it holds no controls.
+
+- The tokens change with `Glass.on` and `Glass.dark`: write `Theme.*` and every look works. A new token needs its light and dark values, and a translucent one its opaque values too.
+- Neutral tints are ink (`#15191E` with alpha; white in dark mode) and surfaces are white with alpha, over one `veil`. Do not stack `surface` on `surface`.
+- What floats over content uses `popup`, and soft status colours (`warn-soft`, `danger-soft`) stay opaque.
+- Text must reach 4.5:1 in the worst case: light mode over a black desktop, dark mode over a white one. `FLOOR` and `DIM` (`glass.rs`) bound the picture: check the contrast again if they, `veil`, `rail` or `surface` change.
+- The overlay has no blur: it appears as dictation starts, and must not wait for a picture.
 
 ## Typography
 
@@ -169,8 +183,8 @@ Every interactive component defines all of these:
 | State | Neutral | Primary | Flat (toolbar, rail) |
 |---|---|---|---|
 | Rest | `surface` + `control-border` | `accent` | transparent |
-| Hover | `ground` | `accent-hover` | `ground` on white, `#E4E8EC` on `rail` |
-| Pressed | `#E9EDF1` | `accent-pressed` | `#E4E8EC` |
+| Hover | `ground` | `accent-hover` | `ground` on white, `hover` on `rail` |
+| Pressed | `pressed` | `accent-pressed` | `hover` |
 | Selected | `accent` border | n/a | `accent-soft` + `accent`, or `surface` on `rail` |
 | Disabled | `ground` + `muted` text | `accent-disabled` | `muted` glyph |
 | Focus | 2px `accent` ring | same | same, drawn inside |
@@ -268,7 +282,7 @@ The dictate button is a 40px circle: a microphone on `accent` at rest, a square 
 A passive pill, bottom centre, 48px above the edge of the work area. It never takes the focus and clicks go through it, so it holds no controls. On Wayland there is no pill (the tray shows the state and notices become desktop notifications), so never put information only here.
 
 - Recording and transcribing: 160 × 40px. Notice: 320 × 40px. Live text: a 420 × 160px panel with a 14px radius.
-- It floats over any application, so it has its own dark palette: `#15191eeb` background, `#ffffff26` hairline, white text, `#ffffff8c` italic for text that may still change, `#ff4d4d` and `#ff6b6b` for recording, `#f5b83d` for notices. These values stay in `overlay.slint`.
+- It floats over any application, so it has its own dark palette: `#15191ea6` background, `#ffffff40` hairline, white text, `#ffffffd9` italic for text that may still change, `#ff4d4d` and `#ff6b6b` for recording, `#f5b83d` for notices. These values stay in `overlay.slint`.
 - A notice stays for 4s, including its 500ms fade.
 
 ### Tray
@@ -283,13 +297,13 @@ The current code breaks these rules. Do not copy them. Fixing one is a change of
 
 **Accessibility**
 - No keyboard focus: sidebar tabs (`settings/window.slint`), `FilterPill` (`settings/models.slint`), `IconButton` and profile rows (`settings/text.slint`), `CopyRow` and the doubtful-word chips (`notepad.slint`), and the "Other models" link (`wizard.slint`).
-- Under 3:1 on white: the toggle track when off (1.8) and the unchecked `RadioCard` ring `#9AA4AE` (2.5).
+- Under 3:1 on white: the toggle track when off (1.8, only without glass) and the unchecked `RadioCard` ring `#9AA4AE` (2.5).
 
 **Behaviour**
 - Confirmation order varies: `settings/models.slint` and `prompts.slint` put the destructive button first; `settings/privacy.slint` and `settings/text.slint` put it last.
 
 **Colour**
-- One-off literals that should be tokens or reuse one: `#E1E5EA` (`settings/window.slint`), `#FAFBFC` (`settings/text.slint`), `#FFF8EB` and `#6B4300` (`settings/advanced.slint`), `#6B2A22` (`settings/widgets.slint`), `#C9D0D7` (`settings/devices.slint`), `#AEB8C2` (`theme.slint`), and `#C98A00`, `#BC2C28` and `#A82522` (`notepad.slint`).
+- One-off literals that should be tokens or reuse one: `#C9D0D7` (`settings/devices.slint`), and `#C98A00`, `#BC2C28` and `#A82522` (`notepad.slint`).
 
 **Components**
 - `Progress` (`settings/models.slint`), `Hint`, `Card` and `Divider` (through `settings/widgets.slint`) are imported by the wizard from the settings folder.

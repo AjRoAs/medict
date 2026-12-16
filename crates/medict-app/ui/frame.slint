@@ -1,0 +1,95 @@
+// The glass behind a window and the title bar it draws itself. A window puts
+// `GlassBackdrop` first, `WindowButtons` last, and leaves `Glass.bar` free at
+// the top; Rust makes that strip drag the window.
+
+import { Palette } from "std-widgets.slint";
+import { Glass } from "glass.slint";
+import { Theme, Icon } from "theme.slint";
+
+/// The blurred picture and the veil that keeps text on it readable. It also
+/// gives the std widgets of the window the light or dark look.
+export component GlassBackdrop inherits Rectangle {
+    property <bool> dark: Glass.dark;
+    function apply-scheme() {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        root.apply-scheme();
+    }
+    changed dark => {
+        root.apply-scheme();
+    }
+    if Glass.on: Image {
+        width: 100%;
+        height: 100%;
+        source: Glass.backdrop;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    if Glass.on: Rectangle {
+        background: Theme.veil;
+    }
+}
+
+component WindowButton inherits Rectangle {
+    in property <string> label;
+    in property <string> commands;
+    /// The close button turns red, as in every Windows title bar.
+    in property <bool> closes;
+    callback clicked();
+    width: 46px;
+    background: !ta.has-hover ? transparent
+        : root.closes ? #C42B1C
+        : ta.pressed ? Theme.pressed : Theme.hover;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 13px;
+        height: 13px;
+        stroke-width: 1.2px;
+        commands: root.commands;
+        tint: root.closes && ta.has-hover ? #FFFFFF : Theme.text;
+    }
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// Minimize, maximize and close, in the top right corner.
+export component WindowButtons inherits Rectangle {
+    if Glass.titlebar: HorizontalLayout {
+        x: parent.width - self.width;
+        y: 0;
+        width: 138px;
+        height: Glass.bar;
+        WindowButton {
+            label: @tr("Minimize");
+            commands: "M5 12h14";
+            clicked => {
+                Glass.minimize();
+            }
+        }
+        WindowButton {
+            label: Glass.maximized ? @tr("Restore") : @tr("Maximize");
+            commands: Glass.maximized ? "M5 9h10v10h-10z M9 9v-4h10v10h-4" : "M5 5h14v14h-14z";
+            clicked => {
+                Glass.toggle-maximize();
+            }
+        }
+        WindowButton {
+            label: @tr("Close");
+            closes: true;
+            commands: "M5 5l14 14 M19 5l-14 14";
+            clicked => {
+                Glass.close();
+            }
+        }
+    }
+}

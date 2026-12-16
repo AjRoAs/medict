@@ -4,8 +4,10 @@
 // this file only draws and reports edits. The text may carry the Markdown
 // subset of `src/markdown.rs`: the toolbar writes it, the preview renders it.
 
-import { ComboBox, Palette } from "std-widgets.slint";
+import { ComboBox } from "std-widgets.slint";
 import { Theme, Btn, IconBtn, TipIconBtn, Toggle, Badge, Icon } from "theme.slint";
+import { GlassBackdrop, WindowButtons } from "frame.slint";
+import { Glass } from "glass.slint";
 
 /// A low-confidence word: its text and its index in Rust's list.
 export struct DoubtfulWord {
@@ -109,7 +111,7 @@ component DictateButton inherits Rectangle {
         height: parent.height + 6px;
         border-radius: 23px;
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
     Tooltip {
         text: @markdown("\{root.label}");
@@ -169,7 +171,7 @@ component ToolBtn inherits Rectangle {
     width: 30px;
     height: 28px;
     border-radius: 6px;
-    background: root.checked ? Theme.accent-soft : ta.pressed ? #E4E8EC : ta.has-hover ? Theme.ground : transparent;
+    background: root.checked ? Theme.accent-soft : ta.pressed ? Theme.hover : ta.has-hover ? Theme.ground : transparent;
     accessible-role: button;
     accessible-label: root.tip;
     accessible-checked: root.checked;
@@ -184,7 +186,7 @@ component ToolBtn inherits Rectangle {
         font-size: root.glyph-size;
         font-weight: root.glyph-weight;
         font-italic: root.glyph-italic;
-        color: !root.enabled ? Theme.muted : root.checked ? Theme.accent : Theme.text-2;
+        color: !root.enabled ? Theme.muted : root.checked ? Theme.accent-ink : Theme.text-2;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -217,7 +219,7 @@ component ToolBtn inherits Rectangle {
     Rectangle {
         border-radius: 6px;
         border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: Theme.outline;
     }
     Tooltip {
         text: @markdown("\{root.tip}");
@@ -240,7 +242,7 @@ component CopyRow inherits Rectangle {
     Text {
         x: 12px;
         text: root.text;
-        color: root.current ? Theme.accent : Theme.text;
+        color: root.current ? Theme.accent-ink : Theme.text;
         font-weight: root.current ? 600 : 400;
         vertical-alignment: center;
     }
@@ -270,7 +272,8 @@ export component NotepadWindow inherits Window {
     preferred-height: 580px;
     min-width: 560px;
     min-height: 360px;
-    background: Theme.ground;
+    background: Theme.window;
+    no-frame: Glass.titlebar;
     default-font-size: 14px;
     always-on-top: root.on-top;
 
@@ -404,16 +407,30 @@ export component NotepadWindow inherits Window {
         root.view-changed();
     }
 
-    init => {
-        Palette.color-scheme = ColorScheme.light;
-    }
+    GlassBackdrop { }
 
     VerticalLayout {
+        // The title, in the strip that drags the window.
+        if Glass.titlebar: Rectangle {
+            height: Glass.bar;
+            background: Theme.surface;
+            Text {
+                x: 14px;
+                width: parent.width - 160px;
+                height: 100%;
+                text: root.title;
+                font-size: 12px;
+                color: Theme.text-2;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
         // Header: dictation, destination, profile, send.
         Rectangle {
             background: Theme.surface;
             HorizontalLayout {
                 padding: 10px;
+                padding-top: Glass.titlebar ? 0px : 10px;
                 padding-left: 14px;
                 spacing: 12px;
                 DictateButton {
@@ -475,7 +492,7 @@ export component NotepadWindow inherits Window {
                             y: parent.height + 4px;
                             width: 220px;
                             Rectangle {
-                                background: Theme.surface;
+                                background: Theme.popup;
                                 border-radius: 8px;
                                 border-width: 1px;
                                 border-color: Theme.control-border;
@@ -639,7 +656,7 @@ export component NotepadWindow inherits Window {
                 background: Theme.surface;
                 border-radius: 10px;
                 border-width: 1px;
-                border-color: editor.has-focus ? Theme.accent : Theme.line;
+                border-color: editor.has-focus ? Theme.outline : Theme.card-border;
                 clip: true;
                 VerticalLayout {
                     // Toolbar: Markdown, undo, view styles.
@@ -1022,7 +1039,7 @@ export component NotepadWindow inherits Window {
                                     default-font-size: root.text-size * 1px;
                                     default-font-family: root.font-family;
                                     default-color: Theme.text;
-                                    link-color: Theme.accent;
+                                    link-color: Theme.accent-ink;
                                     selection-background-color: Theme.accent-soft;
                                     selection-foreground-color: Theme.text;
                                     accessible-role: AccessibleRole.text;
@@ -1121,7 +1138,7 @@ export component NotepadWindow inherits Window {
                 }
                 if root.playback-status != "": Text {
                     text: root.playback-status;
-                    color: Theme.accent;
+                    color: Theme.accent-ink;
                     vertical-alignment: center;
                 }
                 // Transport, in the dictaphone's order.
@@ -1184,4 +1201,6 @@ export component NotepadWindow inherits Window {
             }
         }
     }
+
+    WindowButtons { }
 }
