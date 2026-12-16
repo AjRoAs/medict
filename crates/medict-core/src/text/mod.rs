@@ -89,7 +89,7 @@ fn render(text: &str, profile: &Profile) -> String {
     let rules = rules_for(profile);
     let punctuated = match rules {
         Some(r) => {
-            let text = punctuation::apply(text, r, profile.punctuation);
+            let text = punctuation::apply(text, r, profile.punctuation, &profile.commands);
             if profile.numbers == NumberStyle::Words {
                 spell::apply(&text, r)
             } else {
@@ -238,7 +238,7 @@ impl StreamProcessor {
     fn hold(&self, text: &str) -> usize {
         let p = &self.profile;
         let punct = rules_for(p)
-            .map(|r| punctuation::pending_tail(text, r, p.punctuation))
+            .map(|r| punctuation::pending_tail(text, r, p.punctuation, &p.commands))
             .unwrap_or(0);
         let vocab = vocabulary::pending_tail(&p.replacements, &p.vocabulary);
         // A run of 2+ equal words (fillers in between ignored) may grow into

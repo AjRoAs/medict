@@ -8,14 +8,19 @@ use crate::jobs::{spawn_worker, Job};
 use crate::markdown::escape_md;
 use crate::prompts_ui::{add_words, strings, sync};
 use crate::settings_bridge as bridge;
-use crate::{EditorProfile, FormatPair, FormatReplacement, FormatState, FormatWindow, ModelSigns};
+use crate::{
+    EditorProfile, FormatCommand, FormatPair, FormatReplacement, FormatState, FormatWindow,
+    ModelSigns,
+};
 use log::warn;
 use medict_core::models::model_capabilities::{FormatSupport, ModelPunctuation};
 use medict_core::models::ModelInfo;
+use medict_core::text::punctuation::same_phrase;
 use medict_core::text::rules::{Command, WordAction};
 use medict_core::text::{process_traced, LangRules};
 use medict_core::{
-    Capitals, Core, CoreEvent, DigitKinds, NumberStyle, Profile, PunctuationMode, Replacement,
+    Capitals, CommandAction, Core, CoreEvent, DigitKinds, NumberStyle, OwnCommand, Profile,
+    PunctuationMode, Replacement,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -44,7 +49,8 @@ macro_rules! owned_fields {
             remove_fillers,
             fillers,
             collapse_repeats,
-            replacements
+            replacements,
+            commands
         )
     };
 }
@@ -86,6 +92,14 @@ impl Draft {
         self.profiles != self.stored
     }
 }
+
+/// The actions of an own command, in the order of their dropdown.
+const ACTIONS: [CommandAction; 4] = [
+    CommandAction::Write,
+    CommandAction::Line,
+    CommandAction::Paragraph,
+    CommandAction::Capitalize,
+];
 
 /// The rules of the profile's language (automatic: Spanish, as the text
 /// pipeline does).
@@ -236,6 +250,7 @@ struct Ui {
     /// The test text is the user's, not the sample.
     own_test: bool,
     replacements: Rc<VecModel<FormatReplacement>>,
+    commands: Rc<VecModel<FormatCommand>>,
     fillers: Rc<VecModel<SharedString>>,
 }
 
@@ -269,11 +284,13 @@ pub fn install(window: FormatWindow, core: Weak<Core>) {
         profile: String::new(),
         own_test: false,
         replacements: Rc::default(),
+        commands: Rc::default(),
         fillers: Rc::default(),
         window,
     };
     let state = ui.window.global::<FormatState>();
     state.set_replacements(ModelRc::from(Rc::clone(&ui.replacements)));
+    state.set_own_commands(ModelRc::from(Rc::clone(&ui.commands)));
     state.set_own_fillers(ModelRc::from(Rc::clone(&ui.fillers)));
     connect(&state);
     UI.with(|u| *u.borrow_mut() = Some(ui));
@@ -357,6 +374,42 @@ fn connect(state: &FormatState<'_>) {
         edit(|_, p| {
             if (i as usize) < p.replacements.len() {
                 p.replacements.remove(i as usize);
+            }
+        });
+    });
+    state.on_add_command(|| {
+        edit(|_, p| {
+            p.commands.push(OwnCommand {
+                phrase: String::new(),
+                action: CommandAction::Write,
+                text: String::new(),
+            });
+        });
+    });
+    state.on_edit_command(|i, phrase, action, text| {
+        with(|ui| {
+            // As with the replacements: the row follows its fields.
+            if ui.commands.row_data(i as usize).is_some() {
+                let row = FormatCommand {
+                    phrase: phrase.clone(),
+                    action,
+                    text: text.clone(),
+                };
+                ui.commands.set_row_data(i as usize, row);
+            }
+            ui.edit(|_, p| {
+                if let Some(c) = p.commands.get_mut(i as usize) {
+                    c.phrase = phrase.to_string();
+                    c.action = ACTIONS.get(action as usize).copied().unwrap_or_default();
+                    c.text = text.to_string();
+                }
+            });
+        });
+    });
+    state.on_remove_command(|i| {
+        edit(|_, p| {
+            if (i as usize) < p.commands.len() {
+                p.commands.remove(i as usize);
             }
         });
     });
@@ -465,6 +518,7 @@ impl Ui {
         self.set_error(SharedString::new());
         for p in &mut self.draft.profiles {
             p.replacements.retain(|r| !r.from.trim().is_empty());
+            p.commands.retain(|c| !c.phrase.trim().is_empty());
         }
         self.render();
         let changed: Vec<Profile> = self
@@ -561,7 +615,13 @@ impl Ui {
         // What the rules of the language have.
         let rules = rules_of(p);
         let commands = rules.map_or(&[][..], |r| &r.commands);
-        let used = |c: &Command| p.punctuation != PunctuationMode::Hybrid || c.hybrid;
+        let used = |c: &Command| {
+            (p.punctuation != PunctuationMode::Hybrid || c.hybrid)
+                && !p
+                    .commands
+                    .iter()
+                    .any(|own| same_phrase(&own.phrase, &c.phrase))
+        };
         s.set_commands_on(commands.iter().filter(|c| used(c)).count() as i32);
         let commands = commands.iter().map(|c| FormatPair {
             from: c.phrase.as_str().into(),
@@ -601,6 +661,18 @@ impl Ui {
             .collect();
         if !self.replacements.iter().eq(rows.iter().cloned()) {
             self.replacements.set_vec(rows);
+        }
+        let rows: Vec<FormatCommand> = p
+            .commands
+            .iter()
+            .map(|c| FormatCommand {
+                phrase: c.phrase.as_str().into(),
+                action: ACTIONS.iter().position(|a| *a == c.action).unwrap_or(0) as i32,
+                text: c.text.as_str().into(),
+            })
+            .collect();
+        if !self.commands.iter().eq(rows.iter().cloned()) {
+            self.commands.set_vec(rows);
         }
         sync(
             &self.fillers,

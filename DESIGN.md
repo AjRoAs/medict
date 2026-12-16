@@ -271,9 +271,10 @@ The dictate button is a 40px circle: a microphone on `accent` at rest, a square 
 
 ### Text format
 
-1120 × 800px, at least 1040 × 560px so the four tab names fit, with the same frame as Vocabulary and prompts (`editor.slint`). Opened from the profile editor in Settings. The only place where punctuation, capitals, numbers, replacements and fillers are edited.
+1120 × 800px, at least 1040 × 560px so the four tab names fit, with the same frame as Vocabulary and prompts (`editor.slint`). Opened from the profile editor in Settings. The only place where punctuation, dictated commands, capitals, numbers, replacements and fillers are edited.
 
 - Four tabs: punctuation, numbers, replacements, cleanup. Every option works with every model: medict does what the model can't, and a line under the choice says who does it.
+- The user's own commands and replacements are rows edited in place, above medict's read-only lists. A built-in command replaced by one of the user's is `muted`, like one the mode doesn't follow.
 - Say only what is known of the model (`format_support`). Leave out a switch that a model gets wrong: Canary takes a request for digits and answers with no text.
 - The right side runs medict's own rules over an editable sample. Changed words are bold, never only coloured, and a badge per task says who does it: the model, medict or nobody (`warn-soft`).
 

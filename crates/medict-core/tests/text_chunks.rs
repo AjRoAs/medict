@@ -1,5 +1,5 @@
 use medict_core::text::{process, StreamProcessor};
-use medict_core::{NumberStyle, Profile, PunctuationMode, Replacement};
+use medict_core::{CommandAction, NumberStyle, OwnCommand, Profile, PunctuationMode, Replacement};
 
 fn profile(lang: &str, mode: PunctuationMode) -> Profile {
     Profile {
@@ -157,4 +157,60 @@ fn word_action_waits_for_the_next_fragment() {
     let parts = ["fractura tipo romano", "dos y doctor mayúscula", "soto"];
     assert_eq!(stream(&parts, &p), process(whole, &p));
     assert_eq!(stream(&parts, &p), "Fractura tipo II y doctor Soto");
+}
+
+fn own(phrase: &str, action: CommandAction, text: &str) -> OwnCommand {
+    OwnCommand {
+        phrase: phrase.into(),
+        action,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn own_commands_run_next_to_the_built_in_ones() {
+    use CommandAction::*;
+    let mut p = profile("es", PunctuationMode::Hybrid);
+    p.commands = vec![
+        own("Firma, doctor", Write, "Dr. Soto"),
+        own("tórax limpio", Write, "Pulmones sin hallazgos"),
+        own("pausa", Write, ","),
+        own("abrir nota", Write, "(ver"),
+        own("otro renglón", Line, ""),
+        own("sección nueva", Paragraph, ""),
+        own("en grande", Capitalize, ""),
+        // Takes the place of medict's "nueva línea".
+        own("nueva linea", Write, ";"),
+        own("bórralo", Write, ""),
+        // A row still without a phrase does nothing.
+        own(" , ", Write, "nunca"),
+    ];
+    let cases = [
+        ("Informa firma doctor", "Informa Dr. Soto"),
+        // A text keeps the model's full stop; a sign takes its place.
+        (
+            "Tórax limpio. Abdomen normal.",
+            "Pulmones sin hallazgos. Abdomen normal.",
+        ),
+        ("estable pausa. sin fiebre", "Estable, sin fiebre"),
+        ("dolor abrir nota anexo", "Dolor (ver anexo"),
+        ("uno otro renglón dos", "Uno\nDos"),
+        ("uno sección nueva dos", "Uno\n\nDos"),
+        ("el señor en grande soto", "El señor Soto"),
+        ("uno nueva línea dos", "Uno; dos"),
+        ("sin bórralo dolor", "Sin dolor"),
+        ("uno punto y aparte dos", "Uno.\nDos"),
+    ];
+    for (said, written) in cases {
+        assert_eq!(process(said, &p), written, "{said}");
+    }
+    assert_all_splits(&p, &cases.map(|(said, _)| said));
+    p.punctuation = PunctuationMode::Dictated;
+    assert_eq!(
+        process("estable pausa sin fiebre", &p),
+        "Estable, sin fiebre"
+    );
+    assert_all_splits(&p, &cases.map(|(said, _)| said));
+    p.punctuation = PunctuationMode::Auto;
+    assert_eq!(process("uno pausa dos", &p), "Uno pausa dos");
 }

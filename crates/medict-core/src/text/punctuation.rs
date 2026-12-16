@@ -3,11 +3,13 @@
 //! `dictated` strips the punctuation the model produced (keeping digit
 //! separators such as `3,5`) and applies every command; `hybrid` keeps the
 //! model punctuation and applies only commands flagged `hybrid`; `auto`
-//! leaves the text alone.
+//! leaves the text alone. The profile's own commands are followed in both
+//! and win over a built-in one with the same phrase.
 
 use super::rules::{NumberWords, WordAction};
 use super::{Command, LangRules};
-use crate::profiles::PunctuationMode;
+use crate::profiles::{CommandAction, OwnCommand, PunctuationMode};
+use std::borrow::Cow;
 
 const MODEL_PUNCTUATION: &[char] = &['.', ',', ';', ':', '?', '!', '¿', '¡'];
 
@@ -30,17 +32,74 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-/// Commands that apply in `mode`, longest phrase first.
-fn applicable(rules: &LangRules, mode: PunctuationMode) -> Vec<(Vec<String>, &Command)> {
-    let mut v: Vec<(Vec<String>, &Command)> = rules
+/// The words of a command phrase as they are compared. Signs typed in it are
+/// not said.
+fn phrase_words(phrase: &str) -> Vec<String> {
+    phrase
+        .split(|c: char| c.is_whitespace() || MODEL_PUNCTUATION.contains(&c))
+        .filter(|w| !w.is_empty())
+        .map(fold)
+        .collect()
+}
+
+/// Whether two command phrases are said the same.
+pub fn same_phrase(a: &str, b: &str) -> bool {
+    phrase_words(a) == phrase_words(b)
+}
+
+/// `own` as a command of the language, spaced like the built-in one that
+/// writes the same sign, or else by the signs it starts and ends with.
+fn own_command(own: &OwnCommand, rules: &LangRules) -> Command {
+    let output = match own.action {
+        CommandAction::Write => own.text.trim(),
+        CommandAction::Line => "\n",
+        CommandAction::Paragraph => "\n\n",
+        CommandAction::Capitalize => "",
+    };
+    let action = (own.action == CommandAction::Capitalize).then_some(WordAction::Capitalize);
+    let same_sign = rules
         .commands
         .iter()
-        .filter(|c| match mode {
-            PunctuationMode::Auto => false,
-            PunctuationMode::Hybrid => c.hybrid,
-            PunctuationMode::Dictated => true,
-        })
-        .map(|c| (c.phrase.split_whitespace().map(fold).collect(), c))
+        .find(|c| c.action.is_none() && c.output == output);
+    let (space_before, space_after) = match same_sign {
+        Some(c) => (c.space_before, c.space_after),
+        None => (
+            !output.starts_with(['.', ',', ';', ':', '?', '!', ')', ']', '}', '»', '”', '%']),
+            !output.is_empty() && !output.ends_with(['(', '[', '{', '¿', '¡', '«', '“']),
+        ),
+    };
+    Command {
+        phrase: own.phrase.clone(),
+        output: output.to_string(),
+        hybrid: true,
+        space_before,
+        space_after,
+        capitalize_next: false,
+        action,
+    }
+}
+
+/// Commands that apply in `mode`, longest phrase first and, among equals, the
+/// user's `own` before the built-in ones.
+fn applicable<'a>(
+    rules: &'a LangRules,
+    mode: PunctuationMode,
+    own: &[OwnCommand],
+) -> Vec<(Vec<String>, Cow<'a, Command>)> {
+    if mode == PunctuationMode::Auto {
+        return Vec::new();
+    }
+    let built_in = rules
+        .commands
+        .iter()
+        .filter(|c| c.hybrid || mode == PunctuationMode::Dictated)
+        .map(Cow::Borrowed);
+    let mut v: Vec<(Vec<String>, Cow<Command>)> = own
+        .iter()
+        .map(|c| Cow::Owned(own_command(c, rules)))
+        .chain(built_in)
+        .map(|c| (phrase_words(&c.phrase), c))
+        .filter(|(words, _)| !words.is_empty())
         .collect();
     v.sort_by_key(|(w, _)| std::cmp::Reverse(w.len()));
     v
@@ -142,7 +201,7 @@ fn act_on(action: WordAction, word: &str, numbers: &NumberWords) -> Option<Strin
     Some(changed + tail)
 }
 
-fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)], numbers: &NumberWords) -> String {
+fn apply_line(line: &str, cmds: &[(Vec<String>, Cow<Command>)], numbers: &NumberWords) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
     let keys: Vec<String> = words.iter().map(|w| fold(w)).collect();
     let mut toks: Vec<Tok> = Vec::new();
@@ -184,8 +243,14 @@ fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)], numbers: &NumberWord
                     }
                 }
             }
+            let mut text = c.output.clone();
+            // A text, unlike a sign, keeps the one the model put after it.
+            if text.contains(char::is_alphanumeric) && !text.ends_with(MODEL_PUNCTUATION) {
+                let last = words[i + p.len() - 1];
+                text.push_str(&last[last.trim_end_matches(TRAILING).len()..]);
+            }
             toks.push(Tok {
-                text: c.output.clone(),
+                text,
                 space_before: c.space_before,
                 space_after: c.space_after,
             });
@@ -209,12 +274,12 @@ fn apply_line(line: &str, cmds: &[(Vec<String>, &Command)], numbers: &NumberWord
     out
 }
 
-/// Applies the commands of `mode` to `text`.
-pub fn apply(text: &str, rules: &LangRules, mode: PunctuationMode) -> String {
+/// Applies the commands of `mode`, and the user's `own`, to `text`.
+pub fn apply(text: &str, rules: &LangRules, mode: PunctuationMode, own: &[OwnCommand]) -> String {
     if mode == PunctuationMode::Auto {
         return text.to_string();
     }
-    let cmds = applicable(rules, mode);
+    let cmds = applicable(rules, mode, own);
     prepare(text, mode)
         .split('\n')
         .map(|l| apply_line(l, &cmds, &rules.numbers))
@@ -224,8 +289,13 @@ pub fn apply(text: &str, rules: &LangRules, mode: PunctuationMode) -> String {
 
 /// How many trailing words of `text` might still become part of a longer
 /// command phrase once more words arrive (so they must be held back).
-pub fn pending_tail(text: &str, rules: &LangRules, mode: PunctuationMode) -> usize {
-    let held = pending_command(text, rules, mode);
+pub fn pending_tail(
+    text: &str,
+    rules: &LangRules,
+    mode: PunctuationMode,
+    own: &[OwnCommand],
+) -> usize {
+    let held = pending_command(text, rules, mode, own);
     // The sign before a command goes away with it.
     let mut before = text.split_whitespace().rev().skip(held);
     let signed =
@@ -233,8 +303,13 @@ pub fn pending_tail(text: &str, rules: &LangRules, mode: PunctuationMode) -> usi
     held + usize::from(signed)
 }
 
-fn pending_command(text: &str, rules: &LangRules, mode: PunctuationMode) -> usize {
-    let cmds = applicable(rules, mode);
+fn pending_command(
+    text: &str,
+    rules: &LangRules,
+    mode: PunctuationMode,
+    own: &[OwnCommand],
+) -> usize {
+    let cmds = applicable(rules, mode, own);
     if cmds.is_empty() {
         return 0;
     }

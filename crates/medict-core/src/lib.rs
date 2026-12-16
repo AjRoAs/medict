@@ -26,7 +26,8 @@ pub use events::{CoreEvent, DictationState, Notice, NoticeCode, NoticeLevel};
 pub use host::{Host, Paths};
 pub use output::{InlineMainThread, MainThread};
 pub use profiles::{
-    Capitals, DigitKinds, NumberStyle, Profile, ProfileStore, PunctuationMode, Replacement,
+    Capitals, CommandAction, DigitKinds, NumberStyle, OwnCommand, Profile, ProfileStore,
+    PunctuationMode, Replacement,
 };
 pub use prompts::{PromptLibrary, PromptText};
 pub use settings::{

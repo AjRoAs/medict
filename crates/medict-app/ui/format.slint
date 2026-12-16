@@ -5,7 +5,7 @@
 // Rust (`src/format_ui.rs`) owns the draft and the test; the sentences are
 // composed here so they can be translated.
 
-import { LineEdit, TextEdit, CheckBox, ScrollView } from "std-widgets.slint";
+import { ComboBox, LineEdit, TextEdit, CheckBox, ScrollView } from "std-widgets.slint";
 import { Theme, Btn, TipIconBtn, Toggle, Segmented, Badge, Card, Divider } from "theme.slint";
 import { Hint } from "settings/widgets.slint";
 import { EditorProfile, PlainButton, EditorTab, BlockTitle, ModelPicker, ProfileRail, SaveBar } from "editor.slint";
@@ -16,6 +16,14 @@ export struct FormatReplacement {
     from: string,
     to: string,
     case-sensitive: bool,
+}
+
+/// A dictated command of the user's own.
+export struct FormatCommand {
+    phrase: string,
+    /// Writes `text`, new line, new paragraph, capital on the next word.
+    action: int,
+    text: string,
 }
 
 /// What is said and what is written.
@@ -84,6 +92,10 @@ export global FormatState {
 
     in property <[FormatPair]> commands: [];
     in property <int> commands-on: 0;
+    in property <[FormatCommand]> own-commands: [];
+    callback add-command();
+    callback edit-command(int, string, int, string);
+    callback remove-command(int);
     in property <[FormatPair]> unit-list: [];
 
     in property <[FormatReplacement]> replacements: [];
@@ -205,6 +217,102 @@ component PairGrid inherits Rectangle {
     }
 }
 
+component OwnCommands inherits Card {
+    VerticalLayout {
+        padding: 18px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+        BlockTitle {
+            title: @tr("My commands");
+            hint: FormatState.punctuation == 0 ? @tr("They work with “Dictated” or “Hybrid”.")
+                : @tr("One with the same phrase as a medict command takes its place. Choose phrases you don't say as normal words.");
+        }
+        if FormatState.own-commands.length > 0: HorizontalLayout {
+            spacing: 8px;
+            Hint {
+                horizontal-stretch: 1;
+                preferred-width: 100px;
+                font-size: 12px;
+                font-weight: 600;
+                text: @tr("Heard");
+            }
+            Hint {
+                width: 190px;
+                font-size: 12px;
+                font-weight: 600;
+                text: @tr("What it does");
+            }
+            Hint {
+                horizontal-stretch: 1;
+                preferred-width: 100px;
+                font-size: 12px;
+                font-weight: 600;
+                text: @tr("Sign or text");
+            }
+            Rectangle {
+                width: 34px;
+            }
+        }
+        for c[i] in FormatState.own-commands: HorizontalLayout {
+            spacing: 8px;
+            phrase-edit := LineEdit {
+                horizontal-stretch: 1;
+                // The style's own minimum doesn't fit in the smallest window.
+                min-width: 90px;
+                preferred-width: 100px;
+                text: c.phrase;
+                accessible-label: @tr("Heard");
+                edited(t) => {
+                    FormatState.edit-command(i, t, action-box.current-index, text-edit.text);
+                }
+            }
+            action-box := ComboBox {
+                width: 190px;
+                accessible-label: @tr("What it does");
+                model: [@tr("Write"), @tr("New line"), @tr("New paragraph"), @tr("Capitalize next word")];
+                current-index: c.action;
+                selected => {
+                    FormatState.edit-command(i, phrase-edit.text, self.current-index, text-edit.text);
+                }
+            }
+            text-edit := LineEdit {
+                horizontal-stretch: 1;
+                min-width: 90px;
+                preferred-width: 100px;
+                enabled: action-box.current-index == 0;
+                text: c.text;
+                accessible-label: @tr("Sign or text");
+                edited(t) => {
+                    FormatState.edit-command(i, phrase-edit.text, action-box.current-index, t);
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                TipIconBtn {
+                    label: @tr("Delete command");
+                    commands: "M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7v-3h6v3";
+                    clicked => {
+                        FormatState.remove-command(i);
+                    }
+                }
+            }
+        }
+        if FormatState.own-commands.length == 0: Hint {
+            text: @tr("This profile has no commands of its own.");
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: @tr("Add command");
+                clicked => {
+                    FormatState.add-command();
+                }
+            }
+        }
+    }
+}
+
 component PunctuationTab inherits VerticalLayout {
     private property <bool> open: false;
     /// The model hands over lower case text.
@@ -236,6 +344,7 @@ component PunctuationTab inherits VerticalLayout {
         options: [@tr("Start of sentence"), @tr("As the model gives them"), @tr("All capitals")];
         current-index <=> FormatState.capitals;
     }
+    OwnCommands { }
     Card {
         VerticalLayout {
             HorizontalLayout {
@@ -245,9 +354,9 @@ component PunctuationTab inherits VerticalLayout {
                 spacing: 12px;
                 BlockTitle {
                     horizontal-stretch: 1;
-                    title: @tr("Dictated commands");
+                    title: @tr("Built-in commands");
                     hint: FormatState.punctuation == 0 ? @tr("{} commands. They work with “Dictated” or “Hybrid”.", FormatState.commands.length)
-                        : FormatState.punctuation == 1 ? @tr("{} commands in use.", FormatState.commands.length)
+                        : FormatState.punctuation == 1 ? @tr("{} commands in use.", FormatState.commands-on)
                         : @tr("{} of {} in use. The ambiguous ones, like “comma”, only with “Dictated”.", FormatState.commands-on, FormatState.commands.length);
                 }
                 VerticalLayout {

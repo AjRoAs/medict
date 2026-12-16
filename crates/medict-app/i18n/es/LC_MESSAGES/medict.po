@@ -1255,8 +1255,44 @@ msgstr "Como las da el modelo"
 msgid "All capitals"
 msgstr "Todo en mayúsculas"
 
-msgid "Dictated commands"
-msgstr "Órdenes dictadas"
+msgid "My commands"
+msgstr "Mis órdenes"
+
+msgid "They work with “Dictated” or “Hybrid”."
+msgstr "Se usan con «Dictada» o «Híbrida»."
+
+msgid "One with the same phrase as a medict command takes its place. Choose phrases you don't say as normal words."
+msgstr "Si una tiene la misma frase que una orden de medict, la sustituye. Elige frases que no digas como palabras normales."
+
+msgid "What it does"
+msgstr "Qué hace"
+
+msgid "Sign or text"
+msgstr "Signo o texto"
+
+msgid "Write"
+msgstr "Escribir"
+
+msgid "New line"
+msgstr "Nueva línea"
+
+msgid "New paragraph"
+msgstr "Nuevo párrafo"
+
+msgid "Capitalize next word"
+msgstr "Mayúscula siguiente"
+
+msgid "Delete command"
+msgstr "Eliminar orden"
+
+msgid "This profile has no commands of its own."
+msgstr "Este perfil no tiene órdenes propias."
+
+msgid "Add command"
+msgstr "Añadir orden"
+
+msgid "Built-in commands"
+msgstr "Órdenes incluidas"
 
 msgid "{} commands. They work with “Dictated” or “Hybrid”."
 msgstr "{} órdenes. Se usan con «Dictada» o «Híbrida»."

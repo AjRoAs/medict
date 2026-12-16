@@ -99,6 +99,33 @@ pub struct Replacement {
     pub case_sensitive: bool,
 }
 
+/// What a command of the user's own does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandAction {
+    /// Writes [`OwnCommand::text`].
+    #[default]
+    Write,
+    /// Starts a new line.
+    Line,
+    /// Starts a new paragraph.
+    Paragraph,
+    /// First letter of the next word in upper case.
+    Capitalize,
+}
+
+/// A dictated command the user added. One with the phrase of a built-in
+/// command takes its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnCommand {
+    pub phrase: String,
+    #[serde(default)]
+    pub action: CommandAction,
+    /// What [`CommandAction::Write`] writes: a sign or a text.
+    #[serde(default)]
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     /// File name without `.toml`; not stored inside the file.
@@ -133,6 +160,9 @@ pub struct Profile {
     pub vocabulary: Vec<String>,
     #[serde(default)]
     pub replacements: Vec<Replacement>,
+    /// Dictated commands of the user, next to the language's own.
+    #[serde(default)]
+    pub commands: Vec<OwnCommand>,
     /// Built-in vocabulary packs turned on (ids from [`crate::text::packs`]).
     #[serde(default)]
     pub packs: Vec<String>,
@@ -171,6 +201,7 @@ impl Profile {
             collapse_repeats: true,
             vocabulary: Vec::new(),
             replacements: Vec::new(),
+            commands: Vec::new(),
             packs: Vec::new(),
             context: None,
             instructions: BTreeMap::new(),
@@ -363,6 +394,11 @@ mod tests {
         let (host, _events) = Host::new(crate::Paths::in_dir(dir.path()));
         let store = ProfileStore::load(&host);
         let mut p = Profile::general();
+        p.commands = vec![OwnCommand {
+            phrase: "otra línea".into(),
+            action: CommandAction::Line,
+            text: String::new(),
+        }];
         p.replacements = vec![Replacement {
             from: "eco".into(),
             to: "ecotomografía".into(),
@@ -381,6 +417,7 @@ mod tests {
         let saved = ProfileStore::load(&host).get("general").unwrap();
         assert_eq!(saved.name, "Otro");
         assert_eq!(saved.replacements, p.replacements);
+        assert_eq!(saved.commands, p.commands);
         assert_eq!(saved.context.as_deref(), Some("c1"));
         assert_eq!(saved.instructions["granite-4.1.gguf"], "i1");
         assert!(store.update("gone", |_| {}).is_err());

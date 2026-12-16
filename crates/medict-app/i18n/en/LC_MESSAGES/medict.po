@@ -1255,8 +1255,44 @@ msgstr "As the model gives them"
 msgid "All capitals"
 msgstr "All capitals"
 
-msgid "Dictated commands"
-msgstr "Dictated commands"
+msgid "My commands"
+msgstr "My commands"
+
+msgid "They work with “Dictated” or “Hybrid”."
+msgstr "They work with “Dictated” or “Hybrid”."
+
+msgid "One with the same phrase as a medict command takes its place. Choose phrases you don't say as normal words."
+msgstr "One with the same phrase as a medict command takes its place. Choose phrases you don't say as normal words."
+
+msgid "What it does"
+msgstr "What it does"
+
+msgid "Sign or text"
+msgstr "Sign or text"
+
+msgid "Write"
+msgstr "Write"
+
+msgid "New line"
+msgstr "New line"
+
+msgid "New paragraph"
+msgstr "New paragraph"
+
+msgid "Capitalize next word"
+msgstr "Capitalize next word"
+
+msgid "Delete command"
+msgstr "Delete command"
+
+msgid "This profile has no commands of its own."
+msgstr "This profile has no commands of its own."
+
+msgid "Add command"
+msgstr "Add command"
+
+msgid "Built-in commands"
+msgstr "Built-in commands"
 
 msgid "{} commands. They work with “Dictated” or “Hybrid”."
 msgstr "{} commands. They work with “Dictated” or “Hybrid”."
