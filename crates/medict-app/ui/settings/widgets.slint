@@ -105,6 +105,7 @@ export component ErrorBar inherits Rectangle {
         : SettingsState.error == SettingsError.setting ? @tr("The setting could not be saved")
         : SettingsState.error == SettingsError.model ? @tr("The model action failed")
         : SettingsState.error == SettingsError.profile ? @tr("The profile could not be saved")
+        : SettingsState.error == SettingsError.training ? @tr("The training action failed")
         : SettingsState.error == SettingsError.autostart ? @tr("Start at login could not be changed")
         : "";
     visible: SettingsState.error != SettingsError.none;

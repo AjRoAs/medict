@@ -1,0 +1,147 @@
+// Training the speech model with the user's corrections, and the results.
+
+import { SettingsState, TrainedRow } from "state.slint";
+import { SectionTitle, SettingRow, Card, Divider, Hint } from "widgets.slint";
+import { Progress } from "models.slint";
+import { Btn, Toggle, Theme } from "../theme.slint";
+
+component TrainedModel inherits SettingRow {
+    in property <TrainedRow> t;
+    private property <bool> confirm-delete: false;
+    label: t.model + " · " + t.date;
+    hint: @tr("Wrong words in the test dictations: {} of {} without this training, {} with it.", t.errors-before, t.words, t.errors-after);
+    if !root.confirm-delete: Btn {
+        text: @tr("Delete");
+        accessible-label: @tr("Delete") + " " + root.label;
+        clicked => {
+            root.confirm-delete = true;
+        }
+    }
+    if root.confirm-delete: Btn {
+        text: @tr("Keep");
+        clicked => {
+            root.confirm-delete = false;
+        }
+    }
+    if root.confirm-delete: Btn {
+        text: @tr("Delete training?");
+        danger: true;
+        clicked => {
+            SettingsState.delete-trained(root.t.id);
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Toggle {
+            label: @tr("Use this training") + " " + root.label;
+            checked: root.t.enabled;
+            toggled => {
+                SettingsState.set-trained-enabled(root.t.id, self.checked);
+            }
+        }
+    }
+}
+
+export component TrainingSection inherits VerticalLayout {
+    private property <bool> confirm-start: false;
+    private property <bool> running: SettingsState.training-phase > 0;
+    spacing: 10px;
+
+    SectionTitle {
+        text: @tr("Model training");
+    }
+    Card {
+        VerticalLayout {
+            SettingRow {
+                label: SettingsState.training-model == "" ? @tr("Train the model with your corrections")
+                    : @tr("Train {} with your corrections", SettingsState.training-model);
+                hint: SettingsState.training-model == "" ? @tr("Choose a model on the Models page first.")
+                    : !SettingsState.training-supported ? @tr("This model cannot be trained. The Models page can list the ones that can.")
+                    : !SettingsState.store-enabled ? @tr("Turn on the history of dictations: medict learns from the ones you correct.")
+                    : @tr("medict learns the words it got wrong from the dictations you corrected. Corrected examples: {} to learn from ({} needed) and {} to test the result ({} needed).", SettingsState.training-examples, SettingsState.training-min-examples, SettingsState.training-tests, SettingsState.training-min-tests);
+                if !root.running && !root.confirm-start: Btn {
+                    text: @tr("Train…");
+                    enabled: SettingsState.training-supported && SettingsState.store-enabled
+                        && SettingsState.training-examples >= SettingsState.training-min-examples
+                        && SettingsState.training-tests >= SettingsState.training-min-tests;
+                    clicked => {
+                        root.confirm-start = true;
+                    }
+                }
+                if root.running: Btn {
+                    text: @tr("Cancel");
+                    clicked => {
+                        SettingsState.cancel-training();
+                    }
+                }
+            }
+            if root.confirm-start && !root.running: VerticalLayout {
+                padding: 18px;
+                padding-top: 0px;
+                spacing: 12px;
+                Text {
+                    text: @tr("Your dictations contain patient data (voices and reports). Train only if you are allowed to use them for this. Nothing leaves this computer, but the result is saved unencrypted and keeps what it learned even if you delete the dictations later.");
+                    font-size: 13px;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                Hint {
+                    text: @tr("{} min of audio. It can take from minutes to several hours and slows this computer down. You can keep dictating.", SettingsState.training-minutes);
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    Btn {
+                        text: @tr("Cancel");
+                        clicked => {
+                            root.confirm-start = false;
+                        }
+                    }
+                    Btn {
+                        text: @tr("Start training");
+                        primary: true;
+                        clicked => {
+                            root.confirm-start = false;
+                            SettingsState.start-training();
+                        }
+                    }
+                }
+            }
+            if root.running: VerticalLayout {
+                padding: 18px;
+                padding-top: 0px;
+                spacing: 8px;
+                Progress {
+                    progress: SettingsState.training-progress;
+                }
+                Hint {
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    text: (SettingsState.training-phase == 1 ? @tr("Reading your dictations…")
+                        : SettingsState.training-phase == 2 ? @tr("Testing the model before training…")
+                        : SettingsState.training-phase == 3 ? @tr("Training…")
+                        : @tr("Testing the result…"))
+                        + (SettingsState.training-minutes-left < 0 ? ""
+                        : SettingsState.training-minutes-left == 0 ? " " + @tr("Less than a minute left.")
+                        : " " + @tr("About {} min left.", SettingsState.training-minutes-left));
+                }
+            }
+            if !root.running && SettingsState.training-result > 0: VerticalLayout {
+                padding: 18px;
+                padding-top: 0px;
+                Hint {
+                    text: SettingsState.training-result == 1 ? @tr("Training finished. The model now makes fewer mistakes, and your next dictation uses it.")
+                        : SettingsState.training-result == 2 ? @tr("Training finished, but the model makes no fewer mistakes, so it is not used.")
+                        : SettingsState.training-result == 3 ? @tr("Training cancelled.")
+                        : @tr("Training failed. The model you use has not changed.");
+                }
+            }
+            for t in SettingsState.trained: VerticalLayout {
+                Divider { }
+                TrainedModel {
+                    t: t;
+                }
+            }
+        }
+    }
+}

@@ -113,6 +113,8 @@ pub fn notice_kind(code: NoticeCode) -> NoticeKind {
         NoticeCode::AnchorInsertFailed => NoticeKind::AnchorInsertFailed,
         NoticeCode::AnchorElevated => NoticeKind::AnchorElevated,
         NoticeCode::AnchorUnavailable => NoticeKind::AnchorUnavailable,
+        NoticeCode::AdapterNotApplied => NoticeKind::AdapterNotApplied,
+        NoticeCode::TrainingFailed => NoticeKind::TrainingFailed,
     }
 }
 

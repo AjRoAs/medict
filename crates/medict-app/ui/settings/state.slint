@@ -84,6 +84,18 @@ export struct TargetInspection {
     backend: string,
 }
 
+/// The result of a training run.
+export struct TrainedRow {
+    id: string,
+    model: string,
+    date: string,
+    /// Words of the test dictations, and how many were wrong.
+    words: int,
+    errors-before: int,
+    errors-after: int,
+    enabled: bool,
+}
+
 /// What went wrong, shown inline as a translated title plus Rust's detail.
 export enum SettingsError {
     none,
@@ -92,6 +104,7 @@ export enum SettingsError {
     model,
     profile,
     autostart,
+    training,
 }
 
 export global SettingsState {
@@ -257,4 +270,29 @@ export global SettingsState {
     in property <int> export-minutes;
     in property <string> export-dir;
     callback export-training-data();
+
+    // Model training (LoRA): the selected model's name, whether it can be
+    // trained, and the corrected examples there are for it.
+    in property <string> training-model;
+    in property <bool> training-supported: false;
+    in property <int> training-examples;
+    in property <int> training-tests;
+    in property <int> training-min-examples;
+    in property <int> training-min-tests;
+    /// Audio to train on.
+    in property <int> training-minutes;
+    /// 0 not running, 1 reading, 2 testing before, 3 training, 4 testing after.
+    in property <int> training-phase: 0;
+    /// Of the phase, 0..1.
+    in property <float> training-progress;
+    /// -1 while unknown.
+    in property <int> training-minutes-left: -1;
+    /// How the last run ended: 0 none yet, 1 better, 2 not better, 3 cancelled, 4 failed.
+    in property <int> training-result: 0;
+    in property <[TrainedRow]> trained: [];
+    callback refresh-training();
+    callback start-training();
+    callback cancel-training();
+    callback set-trained-enabled(string, bool);
+    callback delete-trained(string);
 }

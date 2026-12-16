@@ -14,11 +14,13 @@
 use crate::settings_bridge::{self as bridge, ChunkField, SettingsData};
 use crate::{
     Chip, DeviceRow, DiagByte, DiagLine, ModelRow, ProfileRow, SettingsError, SettingsState,
-    SettingsWindow, TargetInspection,
+    SettingsWindow, TargetInspection, TrainedRow,
 };
 use log::{debug, warn};
+use medict_core::store::TrainingCounts;
 use medict_core::target::diagnose::{control_type_name, TargetDiagnosis, Verdict};
 use medict_core::text::packs;
+use medict_core::training::{TrainingPhase, TrainingProgress, TrainingStatus};
 use medict_core::{ButtonAction, Core, CoreEvent, Profile, PromptText};
 use medict_devices::{DeviceEvent, DeviceMonitor, Led};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -201,6 +203,7 @@ pub fn on_show(ctl: &Handle) {
     ctl.clone().job(move |c| {
         c.push_microphones();
         c.sync_autostart();
+        c.push_training();
     });
 }
 
@@ -269,6 +272,29 @@ impl Ctl {
                 self.push_settings();
             }
             CoreEvent::ModelsChanged => self.push_models(),
+            CoreEvent::Training(status) => {
+                let result = match status {
+                    TrainingStatus::Running(p) => {
+                        let p = p.clone();
+                        self.on_ui(move |w| {
+                            let s = w.global::<SettingsState>();
+                            s.set_training_result(0);
+                            show_training(&s, Some(&p));
+                        });
+                        return;
+                    }
+                    TrainingStatus::Finished(adapter) if adapter.enabled => 1,
+                    TrainingStatus::Finished(_) => 2,
+                    TrainingStatus::Cancelled => 3,
+                    TrainingStatus::Failed => 4,
+                };
+                self.on_ui(move |w| {
+                    let s = w.global::<SettingsState>();
+                    s.set_training_result(result);
+                    show_training(&s, None);
+                });
+                self.job(|c| c.push_training());
+            }
             CoreEvent::DownloadProgress { model, done, total } => {
                 let fraction = bridge::download_fraction(*done, *total);
                 let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
@@ -356,6 +382,79 @@ impl Ctl {
     }
 
     // Pushing state to the pages (any thread).
+
+    /// What the training section shows. Reads the stored dictations: run it
+    /// on the worker.
+    fn push_training(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        let models = core.models();
+        let progress = core.training();
+        let selected = match &progress {
+            Some(p) => Some(p.model_id.clone()),
+            None => core.settings().model,
+        };
+        let selected = models
+            .iter()
+            .find(|m| Some(m.id.as_str()) == selected.as_deref());
+        let name = selected.map_or_else(String::new, |m| m.name.clone());
+        let supported = selected.is_some_and(|m| m.is_downloaded && m.supports_lora_training());
+        let counts = match selected.filter(|_| supported) {
+            Some(m) => core.training_counts(&m.id).unwrap_or_else(|e| {
+                warn!("Counting the training examples: {e:#}");
+                TrainingCounts::default()
+            }),
+            None => TrainingCounts::default(),
+        };
+        let int = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+        let rows: Vec<TrainedRow> = core
+            .adapters()
+            .into_iter()
+            .map(|a| TrainedRow {
+                model: models
+                    .iter()
+                    .find(|m| m.id == a.model_id)
+                    .map_or(a.model_id.as_str(), |m| m.name.as_str())
+                    .into(),
+                date: chrono::DateTime::from_timestamp_millis(a.created_at)
+                    .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"))
+                    .map_or_else(SharedString::new, |t| t.to_string().into()),
+                words: int(a.held_out_words),
+                errors_before: int(a.errors_before),
+                errors_after: int(a.errors_after),
+                enabled: a.enabled,
+                id: a.id.into(),
+            })
+            .collect();
+        self.on_ui(move |w| {
+            let s = w.global::<SettingsState>();
+            s.set_training_model(name.into());
+            s.set_training_supported(supported);
+            s.set_training_examples(int(counts.train));
+            s.set_training_tests(int(counts.held_out));
+            s.set_training_min_examples(int(TrainingCounts::MIN_TRAIN));
+            s.set_training_min_tests(int(TrainingCounts::MIN_HELD_OUT));
+            s.set_training_minutes(
+                i32::try_from((counts.train_ms + 59_999) / 60_000).unwrap_or(i32::MAX),
+            );
+            show_training(&s, progress.as_ref());
+            s.set_trained(ModelRc::new(VecModel::from(rows)));
+        });
+    }
+
+    /// Runs `f` on the worker, then shows the training section again (also
+    /// to put a switch back when `f` failed).
+    fn change_training(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Core) -> anyhow::Result<()> + Send + 'static,
+    ) {
+        self.job(move |c| {
+            let Some(core) = c.core() else { return };
+            if let Err(e) = f(&core) {
+                c.fail(SettingsError::Training, &e);
+            }
+            c.push_training();
+        });
+    }
 
     fn push_settings(self: &Arc<Self>) {
         let Some(core) = self.core() else { return };
@@ -1093,17 +1192,67 @@ fn connect_privacy(ctl: &Handle, state: &SettingsState<'_>) {
         let ctl = Arc::clone(ctl);
         move || export_training_data(&ctl)
     });
+    state.on_refresh_training({
+        let ctl = Arc::clone(ctl);
+        move || ctl.job(|c| c.push_training())
+    });
+    state.on_start_training({
+        let ctl = Arc::clone(ctl);
+        move || {
+            ctl.change_training(|core| match core.settings().model {
+                Some(model) => core.start_training(&model),
+                None => anyhow::bail!("no model selected"),
+            });
+        }
+    });
+    state.on_cancel_training({
+        let ctl = Arc::clone(ctl);
+        // Not on the worker, which may be busy.
+        move || {
+            if let Some(core) = ctl.core() {
+                core.cancel_training();
+            }
+        }
+    });
+    state.on_set_trained_enabled({
+        let ctl = Arc::clone(ctl);
+        move |id, on| ctl.change_training(move |core| core.set_adapter_enabled(&id, on))
+    });
+    state.on_delete_trained({
+        let ctl = Arc::clone(ctl);
+        move |id| ctl.change_training(move |core| core.delete_adapter(&id))
+    });
     state.on_delete_all_dictations({
         let ctl = Arc::clone(ctl);
         move || {
             ctl.job(|c| {
                 let Some(core) = c.core() else { return };
-                if let Err(e) = core.store().delete_all() {
+                if let Err(e) = core.delete_dictations() {
                     c.fail(SettingsError::Setting, &e);
                 }
+                c.push_training();
             });
         }
     });
+}
+
+/// The run in progress, or none.
+fn show_training(state: &SettingsState<'_>, progress: Option<&TrainingProgress>) {
+    let Some(p) = progress else {
+        state.set_training_phase(0);
+        return;
+    };
+    state.set_training_phase(match p.phase {
+        TrainingPhase::Preparing => 1,
+        TrainingPhase::MeasuringBefore => 2,
+        TrainingPhase::Training => 3,
+        TrainingPhase::MeasuringAfter => 4,
+    });
+    state.set_training_progress(p.done as f32 / p.total.max(1) as f32);
+    state.set_training_minutes_left(
+        p.seconds_left
+            .map_or(-1, |s| i32::try_from(s / 60).unwrap_or(i32::MAX)),
+    );
 }
 
 /// Exports the training data with the page's choices, on its own thread

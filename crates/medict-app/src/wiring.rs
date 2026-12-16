@@ -213,7 +213,9 @@ fn core_event_loop(
                     let _ = tray.upgrade_in_event_loop(move |t| tray::apply_profiles(&t, items));
                 }
             }
-            CoreEvent::DownloadProgress { .. } | CoreEvent::ModelsChanged => {}
+            CoreEvent::DownloadProgress { .. }
+            | CoreEvent::ModelsChanged
+            | CoreEvent::Training(_) => {}
             CoreEvent::DestinationChanged(target) => info!("Dictation destination: {target:?}"),
         }
         if model.on_event(&event) {

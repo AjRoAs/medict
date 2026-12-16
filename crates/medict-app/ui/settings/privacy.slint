@@ -2,6 +2,7 @@
 
 import { SpinBox, LineEdit, CheckBox } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
+import { TrainingSection } from "training.slint";
 import { PageHeader, SectionTitle, SettingRow, Card, Divider, Hint } from "widgets.slint";
 import { Btn, Toggle, Theme } from "../theme.slint";
 
@@ -9,6 +10,10 @@ export component PrivacyPage inherits VerticalLayout {
     spacing: 24px;
     property <bool> confirm-delete: false;
     property <bool> confirm-export: false;
+
+    init => {
+        SettingsState.refresh-training();
+    }
 
     PageHeader {
         title: @tr("Data and privacy");
@@ -75,6 +80,8 @@ export component PrivacyPage inherits VerticalLayout {
             }
         }
     }
+
+    if SettingsState.training-supported || SettingsState.training-phase > 0 || SettingsState.trained.length > 0: TrainingSection { }
 
     VerticalLayout {
         spacing: 10px;

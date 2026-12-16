@@ -24,6 +24,8 @@ export enum NoticeKind {
     anchor-insert-failed,
     anchor-elevated,
     anchor-unavailable,
+    adapter-not-applied,
+    training-failed,
 }
 
 export global NoticeText {
@@ -47,6 +49,8 @@ export global NoticeText {
         if kind == NoticeKind.anchor-insert-failed { return @tr("Could Not Write to the Anchored Field, Text Copied"); }
         if kind == NoticeKind.anchor-elevated { return @tr("Field Runs as Administrator, Cannot Anchor"); }
         if kind == NoticeKind.anchor-unavailable { return @tr("This Field Cannot Be Anchored"); }
+        if kind == NoticeKind.adapter-not-applied { return @tr("Dictating Without the Model's Training"); }
+        if kind == NoticeKind.training-failed { return @tr("Model Training Failed"); }
         return "";
     }
 }

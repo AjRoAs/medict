@@ -1590,3 +1590,84 @@ msgstr "Restore"
 msgctxt "punctuation"
 msgid "Automatic"
 msgstr "Automatic"
+
+msgid "Model training"
+msgstr "Model training"
+
+msgid "Train the model with your corrections"
+msgstr "Train the model with your corrections"
+
+msgid "Train {} with your corrections"
+msgstr "Train {} with your corrections"
+
+msgid "Choose a model on the Models page first."
+msgstr "Choose a model on the Models page first."
+
+msgid "This model cannot be trained. The Models page can list the ones that can."
+msgstr "This model cannot be trained. The Models page can list the ones that can."
+
+msgid "Turn on the history of dictations: medict learns from the ones you correct."
+msgstr "Turn on the history of dictations: medict learns from the ones you correct."
+
+msgid "medict learns the words it got wrong from the dictations you corrected. Corrected examples: {} to learn from ({} needed) and {} to test the result ({} needed)."
+msgstr "medict learns the words it got wrong from the dictations you corrected. Corrected examples: {} to learn from ({} needed) and {} to test the result ({} needed)."
+
+msgid "Train…"
+msgstr "Train…"
+
+msgid "Your dictations contain patient data (voices and reports). Train only if you are allowed to use them for this. Nothing leaves this computer, but the result is saved unencrypted and keeps what it learned even if you delete the dictations later."
+msgstr "Your dictations contain patient data (voices and reports). Train only if you are allowed to use them for this. Nothing leaves this computer, but the result is saved unencrypted and keeps what it learned even if you delete the dictations later."
+
+msgid "{} min of audio. It can take from minutes to several hours and slows this computer down. You can keep dictating."
+msgstr "{} min of audio. It can take from minutes to several hours and slows this computer down. You can keep dictating."
+
+msgid "Start training"
+msgstr "Start training"
+
+msgid "Reading your dictations…"
+msgstr "Reading your dictations…"
+
+msgid "Testing the model before training…"
+msgstr "Testing the model before training…"
+
+msgid "Training…"
+msgstr "Training…"
+
+msgid "Testing the result…"
+msgstr "Testing the result…"
+
+msgid "Less than a minute left."
+msgstr "Less than a minute left."
+
+msgid "About {} min left."
+msgstr "About {} min left."
+
+msgid "Training finished. The model now makes fewer mistakes, and your next dictation uses it."
+msgstr "Training finished. The model now makes fewer mistakes, and your next dictation uses it."
+
+msgid "Training finished, but the model makes no fewer mistakes, so it is not used."
+msgstr "Training finished, but the model makes no fewer mistakes, so it is not used."
+
+msgid "Training cancelled."
+msgstr "Training cancelled."
+
+msgid "Training failed. The model you use has not changed."
+msgstr "Training failed. The model you use has not changed."
+
+msgid "Wrong words in the test dictations: {} of {} without this training, {} with it."
+msgstr "Wrong words in the test dictations: {} of {} without this training, {} with it."
+
+msgid "Delete training?"
+msgstr "Delete training?"
+
+msgid "Use this training"
+msgstr "Use this training"
+
+msgid "The training action failed"
+msgstr "The training action failed"
+
+msgid "Dictating Without the Model's Training"
+msgstr "Dictating Without the Model's Training"
+
+msgid "Model Training Failed"
+msgstr "Model Training Failed"

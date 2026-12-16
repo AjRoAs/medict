@@ -4839,6 +4839,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "auto-launch",
+ "chrono",
  "clap",
  "crossbeam-channel",
  "flexi_logger",
