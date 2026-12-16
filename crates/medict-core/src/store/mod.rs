@@ -22,6 +22,7 @@
 mod crypto;
 mod export;
 pub mod review;
+mod training;
 
 use crate::settings::RecordingStoreSettings;
 use anyhow::{Context, Result};
@@ -38,6 +39,7 @@ use std::time::{Duration, Instant};
 pub use crate::text::SpanMap;
 pub use export::{default_export_parent, ExportFilter, ExportSummary, MAX_EXAMPLE_SECS};
 pub use review::{Correction, CorrectionKind};
+pub use training::{PlannedExample, TrainingCounts, TrainingExample, TrainingPlan};
 pub use uuid::Uuid;
 
 /// The store's audio format.

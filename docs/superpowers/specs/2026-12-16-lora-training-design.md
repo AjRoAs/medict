@@ -46,7 +46,7 @@ From the reviewed dictations in the store, cut like the export (`segments`, at m
 - Also left out: a correction cut in two by the segment limit, an empty reference, audio under 0.5 s or over 30 s (one
   bad sample would stop the whole run).
 - At most as many clean segments as corrected ones, and at most 60 minutes to train and 10 to check *(default)*.
-- The language is the dictation's, or its profile's when it has none (Canary would otherwise train as English).
+- The language is the one stored with the dictation (the one the model was told, or detected).
 
 **Held-out set:** about one dictation in five, chosen by its id. A dictation is always on the same side, in every run,
 and never split between both.

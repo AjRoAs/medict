@@ -132,7 +132,7 @@ pub(crate) fn segments(
 
 /// The corrections to train with and whether `rec` was reviewed (its
 /// final text known).
-fn reviewed(rec: &DictationRecord) -> Option<&[Correction]> {
+pub(super) fn reviewed(rec: &DictationRecord) -> Option<&[Correction]> {
     match &rec.status {
         RecordStatus::Reviewed {
             corrections,
@@ -141,6 +141,13 @@ fn reviewed(rec: &DictationRecord) -> Option<&[Correction]> {
         } => Some(corrections),
         _ => None,
     }
+}
+
+/// The samples of a recording of `len` samples that `ms` covers.
+pub(super) fn sample_range(ms: &Range<i64>, len: usize) -> Range<usize> {
+    let at = |ms: i64| ms.max(0) as usize * (SAMPLE_RATE as usize / 1000);
+    let from = at(ms.start).min(len);
+    from..at(ms.end).clamp(from, len)
 }
 
 fn selected(rec: &DictationRecord, f: &ExportFilter) -> bool {
@@ -269,15 +276,13 @@ impl DictationStore {
                     continue;
                 }
             };
-            let per_ms = SAMPLE_RATE as usize / 1000;
-            let total_ms = (samples.len() / per_ms) as i64;
+            let total_ms = (samples.len() / (SAMPLE_RATE as usize / 1000)) as i64;
             let segs = segments(rec, total_ms, filter.split_max_secs);
             let several = segs.len() > 1;
             let mut wrote = false;
             for (k, seg) in segs.iter().enumerate() {
-                let from = (seg.ms.start.max(0) as usize * per_ms).min(samples.len());
-                let to = (seg.ms.end.max(0) as usize * per_ms).clamp(from, samples.len());
-                if to == from {
+                let samples = &samples[sample_range(&seg.ms, samples.len())];
+                if samples.is_empty() {
                     continue;
                 }
                 let name = if several {
@@ -285,13 +290,13 @@ impl DictationStore {
                 } else {
                     format!("audio/{}.wav", rec.id)
                 };
-                let line = manifest_line(rec, seg, &name, to - from)?;
-                std::fs::write(dir.join(&name), wav_bytes(&samples[from..to])?)
+                let line = manifest_line(rec, seg, &name, samples.len())?;
+                std::fs::write(dir.join(&name), wav_bytes(samples)?)
                     .with_context(|| format!("writing {name}"))?;
                 manifest.push_str(&line);
                 manifest.push('\n');
                 summary.examples += 1;
-                summary.seconds += (to - from) as f64 / f64::from(SAMPLE_RATE);
+                summary.seconds += samples.len() as f64 / f64::from(SAMPLE_RATE);
                 wrote = true;
             }
             summary.dictations += usize::from(wrote);
