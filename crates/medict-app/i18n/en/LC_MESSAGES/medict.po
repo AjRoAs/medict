@@ -94,8 +94,8 @@ msgstr "Minimum pause to cut (ms)"
 msgid "Streaming output"
 msgstr "Streaming output"
 
-msgid "For streaming models: preview the text first, or type it as it is recognised."
-msgstr "For streaming models: preview the text first, or type it as it is recognised."
+msgid "Preview the text first, or type it as it is recognised."
+msgstr "Preview the text first, or type it as it is recognised."
 
 msgid "Preview, then paste"
 msgstr "Preview, then paste"

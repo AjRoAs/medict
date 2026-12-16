@@ -72,6 +72,14 @@ impl<'a> LiveSession<'a> {
         }
     }
 
+    /// No audio is waiting: a chunked decode refreshes its interim text (a
+    /// stream sends its own).
+    pub(super) fn idle(&mut self) {
+        if let LiveDecoder::Chunked(chunks) = &mut self.decoder {
+            chunks.interim();
+        }
+    }
+
     /// The live result; `None` to transcribe the recording in batch instead.
     /// `recorded_samples` is the whole recording's length.
     pub(super) fn finish(self, recorded_samples: usize) -> StreamFinalizeReply {

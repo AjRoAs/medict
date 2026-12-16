@@ -1,15 +1,49 @@
 //! Long-form chunked decoding, shared by a live recording and a batch clip:
 //! both cut the same audio at the same pauses and decode it the same way.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use log::{info, warn};
+use log::{debug, info, warn};
 use transcribe_cpp_types::Transcript;
 
 use super::{emit_stream_text, place_words, RunSetup, TranscriptionManager};
 use crate::audio::toolkit::chunking::{join_transcripts, Chunker};
 use crate::engine::{CancelMark, EngineError};
 use crate::settings::Settings;
+
+/// New audio needed before the interim text is decoded again.
+const INTERIM_STEP: Duration = Duration::from_secs(1);
+/// Most audio an interim run decodes: about what the preview can show, and it
+/// bounds how long a stop waits behind a run already going.
+const INTERIM_WINDOW: usize = 15 * 16_000;
+/// A model slower than this on an interim run gets no more of them in this
+/// recording: they would hold up the final text.
+const INTERIM_MAX_RUN: Duration = Duration::from_secs(3);
+
+/// Whether `new_samples` of audio since the last interim run, which took
+/// `last_run`, call for another: at most a third of the time goes to them.
+fn interim_due(new_samples: usize, last_run: Duration) -> bool {
+    samples_duration(new_samples) >= INTERIM_STEP.max(last_run * 2)
+}
+
+fn samples_duration(samples: usize) -> Duration {
+    Duration::from_secs_f64(samples as f64 / 16_000.0)
+}
+
+/// Interim text as `LiveText`'s `tentative`. `cut`: the audio started
+/// mid-speech, so its first word is unreliable and goes.
+fn interim_text(text: &str, cut: bool, after_committed: bool) -> String {
+    let text = text.trim();
+    let text = match text.split_once(char::is_whitespace) {
+        Some((_, rest)) if cut => format!("…{}", rest.trim_start()),
+        _ => text.to_string(),
+    };
+    if after_committed && !text.is_empty() {
+        format!(" {text}")
+    } else {
+        text
+    }
+}
 
 /// Cuts audio at pauses as it arrives and decodes each chunk once its cut is
 /// certain, so a recording has only its last chunk left when it stops.
@@ -33,6 +67,10 @@ pub(super) struct ChunkedDecode<'a> {
     /// Where the next chunk starts in the recording, in samples (chunks are
     /// contiguous), to put its word times on the recording's clock.
     offset: usize,
+    /// `samples()` at the last interim run.
+    interim_at: usize,
+    /// How long the last interim run took; `None` once they are off.
+    interim_run: Option<Duration>,
 }
 
 impl<'a> ChunkedDecode<'a> {
@@ -54,6 +92,8 @@ impl<'a> ChunkedDecode<'a> {
             live: false,
             committed: String::new(),
             offset: 0,
+            interim_at: 0,
+            interim_run: Some(Duration::ZERO),
         }
     }
 
@@ -65,8 +105,8 @@ impl<'a> ChunkedDecode<'a> {
     }
 
     /// `LiveText` contract: `committed` is the join of every chunk decoded so
-    /// far and is append-only within one recording; `tentative` is empty. It
-    /// is a preview: the authoritative text is the finalize/transcribe
+    /// far and is append-only within one recording; `tentative` is empty here
+    /// ([`interim`](Self::interim) fills it). It is a preview: the authoritative text is the finalize/transcribe
     /// result, which for a chunked decode is this same join.
     fn emit_live_text(&mut self) {
         if !self.live {
@@ -125,6 +165,44 @@ impl<'a> ChunkedDecode<'a> {
         self.decode(chunks);
     }
 
+    /// Decodes the audio not yet in a chunk and sends it as `tentative`. Only
+    /// a preview: that audio is decoded again, whole, once its chunk is cut.
+    /// Call it when no audio is waiting.
+    pub(super) fn interim(&mut self) {
+        let Some(last_run) = self.interim_run else {
+            return;
+        };
+        if self.failure.is_some() || !interim_due(self.samples() - self.interim_at, last_run) {
+            return;
+        }
+        let pending = self.chunker.pending();
+        let from = pending.len().saturating_sub(INTERIM_WINDOW);
+        let pcm = pending[from..].to_vec();
+        self.interim_at = self.samples();
+        let started = Instant::now();
+        match self
+            .tm
+            .run_batch(self.mark, pcm, &self.setup.run_options, &self.model_id)
+        {
+            Ok(transcript) => {
+                let tentative =
+                    interim_text(&transcript.text, from > 0, !self.committed.is_empty());
+                emit_stream_text(&self.tm.host, &self.committed, &tentative);
+                let took = started.elapsed();
+                debug!("Interim text decoded in {:.2}s", took.as_secs_f64());
+                self.interim_run = (took <= INTERIM_MAX_RUN).then_some(took);
+                if self.interim_run.is_none() {
+                    info!("The model is too slow for interim text; none in this recording");
+                }
+            }
+            // Not a failure of the decode: the chunk's own run reports one.
+            Err(e) => {
+                info!("Interim text stopped: {}", e);
+                self.interim_run = None;
+            }
+        }
+    }
+
     /// Decodes what is left. Every chunk's transcript in order and the setup
     /// they ran with, or the run that failed or was cancelled.
     pub(super) fn finish(mut self) -> Result<(Vec<Transcript>, RunSetup), EngineError> {
@@ -180,5 +258,27 @@ impl<'a> ChunkedDecode<'a> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interim_runs_are_spaced_by_their_cost() {
+        let secs = Duration::from_secs;
+        assert!(!interim_due(15_999, Duration::ZERO));
+        assert!(interim_due(16_000, Duration::ZERO));
+        assert!(!interim_due(3 * 16_000, secs(2)));
+        assert!(interim_due(4 * 16_000, secs(2)));
+    }
+
+    #[test]
+    fn interim_text_drops_a_cut_first_word() {
+        assert_eq!(interim_text(" uno dos ", false, false), "uno dos");
+        assert_eq!(interim_text("no dos", true, true), " …dos");
+        assert_eq!(interim_text("uno", true, false), "uno");
+        assert_eq!(interim_text("  ", false, true), "");
     }
 }

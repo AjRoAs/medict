@@ -718,7 +718,17 @@ impl TranscriptionManager {
         };
         self.touch_activity();
 
-        while let Ok(cmd) = rx.recv() {
+        loop {
+            let cmd = match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {
+                    session.idle();
+                    rx.recv().ok()
+                }
+                cmd => cmd.ok(),
+            };
+            let Some(cmd) = cmd else {
+                break;
+            };
             match cmd {
                 StreamCmd::Feed(pcm) => {
                     // Audio queued ahead of a cancel is dropped, not decoded.
