@@ -375,6 +375,18 @@ fn progressive_dictation_with_a_real_model() {
         .collect();
     println!("live committed: {committed:?}");
     assert!(!committed.is_empty(), "the live decode sent no LiveText");
+    let interim: Vec<&String> = events
+        .iter()
+        .filter_map(|e| match e {
+            CoreEvent::LiveText { tentative, .. } if !tentative.is_empty() => Some(tentative),
+            _ => None,
+        })
+        .collect();
+    println!("interim: {interim:?}");
+    assert!(
+        !interim.is_empty(),
+        "no interim text before the first chunk"
+    );
     for pair in committed.windows(2) {
         assert!(pair[1].starts_with(&pair[0]), "committed only grows");
     }

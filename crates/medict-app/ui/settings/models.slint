@@ -38,7 +38,7 @@ component ModelCard inherits Card {
     in property <ModelRow> m;
     private property <bool> confirm-delete: false;
     border-width: m.selected ? 1.5px : 1px;
-    border-color: m.selected ? Theme.accent : Theme.line;
+    border-color: m.selected ? Theme.outline : Theme.card-border;
     min-height: layout.preferred-height;
     layout := HorizontalLayout {
         padding: 18px;
@@ -66,12 +66,12 @@ component ModelCard inherits Card {
                 if m.selected && !m.loaded: Badge {
                     text: @tr("Selected");
                     tint: Theme.accent-soft;
-                    ink: Theme.accent-pressed;
+                    ink: Theme.accent-ink;
                 }
                 if m.streaming: Badge {
                     text: @tr("Live");
                     tint: Theme.accent-soft;
-                    ink: Theme.accent-pressed;
+                    ink: Theme.accent-ink;
                 }
                 if m.vocabulary: Badge {
                     text: @tr("Vocabulary");
@@ -152,9 +152,9 @@ component FilterPill inherits Rectangle {
     height: 36px;
     width: t.preferred-width + 28px;
     border-radius: 18px;
-    background: root.on ? Theme.text : ta.has-hover ? Theme.ground : Theme.surface;
+    background: root.on ? Theme.strong : ta.has-hover ? Theme.ground : Theme.surface;
     border-width: 1px;
-    border-color: root.on ? Theme.text : Theme.control-border;
+    border-color: root.on ? Theme.strong : Theme.control-border;
     accessible-role: button;
     accessible-label: root.text;
     accessible-checked: root.on;

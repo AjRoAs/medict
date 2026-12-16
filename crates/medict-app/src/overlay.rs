@@ -68,22 +68,28 @@ pub fn scale_level(raw: f32) -> f32 {
 }
 
 /// The end of the live text that fits the panel: at most `max_chars`
-/// characters between both parts, dropping from the front of `committed`
-/// (at a word boundary, marked with an ellipsis).
+/// characters between both parts, dropping `committed` first (from its front,
+/// at a word boundary, marked with an ellipsis).
 pub fn preview_tail(committed: &str, tentative: &str, max_chars: usize) -> (String, String) {
     let tentative_len = tentative.chars().count();
     if tentative_len >= max_chars {
-        let skip = tentative_len - max_chars;
-        return (String::new(), tentative.chars().skip(skip).collect());
+        return (String::new(), text_tail(tentative, max_chars));
     }
-    let budget = max_chars - tentative_len;
-    let total = committed.chars().count();
+    (
+        text_tail(committed, max_chars - tentative_len),
+        tentative.to_string(),
+    )
+}
+
+/// The last `budget` characters of `text`, from a word boundary.
+fn text_tail(text: &str, budget: usize) -> String {
+    let total = text.chars().count();
     if total <= budget {
-        return (committed.to_string(), tentative.to_string());
+        return text.to_string();
     }
-    let tail: String = committed.chars().skip(total - budget).collect();
+    let tail: String = text.chars().skip(total - budget).collect();
     // Drop a cut-off first word, unless the cut fell exactly between words.
-    let cut_between_words = committed
+    let cut_between_words = text
         .chars()
         .nth(total - budget - 1)
         .is_some_and(char::is_whitespace);
@@ -95,7 +101,7 @@ pub fn preview_tail(committed: &str, tentative: &str, max_chars: usize) -> (Stri
             None => tail,
         }
     };
-    (format!("…{}", tail.trim_start()), tentative.to_string())
+    format!("…{}", tail.trim_start())
 }
 
 /// Bottom-centre of `work`, `margin` above its bottom edge (all physical
@@ -599,7 +605,9 @@ mod tests {
         assert_eq!(c, "…tres");
         // The tentative part alone over budget keeps its end.
         let (c, t) = preview_tail("abc", "0123456789", 4);
-        assert_eq!((c.as_str(), t.as_str()), ("", "6789"));
+        assert_eq!((c.as_str(), t.as_str()), ("", "…6789"));
+        let (_, t) = preview_tail("", "uno dos tres", 6);
+        assert_eq!(t, "…tres");
         // Multibyte text isn't cut inside a character.
         let (c, _) = preview_tail("ñandú ñandú ñandú", "", 7);
         assert!(c.starts_with('…') && c.ends_with("ñandú"));

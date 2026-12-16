@@ -90,7 +90,7 @@ export component Keycap inherits Rectangle {
     border-radius: 6px;
     background: Theme.ground;
     border-width: 1px;
-    border-color: #D5DBE1;
+    border-color: Theme.soft-border;
     t := Text {
         text: root.text;
         font-size: root.font-size;
@@ -139,7 +139,7 @@ export component ErrorBar inherits Rectangle {
             }
             if SettingsState.error-detail != "": Text {
                 text: SettingsState.error-detail;
-                color: #6B2A22;
+                color: Theme.danger-text;
                 font-size: 13px;
                 wrap: word-wrap;
             }

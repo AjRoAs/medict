@@ -1,6 +1,6 @@
 // The settings window: a sidebar and one page at a time (spec §6.3).
 
-import { Palette, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
 import { ErrorBar, Keycap } from "widgets.slint";
 import { Theme, Icon } from "../theme.slint";
@@ -10,6 +10,8 @@ import { TextPage } from "text.slint";
 import { DevicesPage } from "devices.slint";
 import { AdvancedPage } from "advanced.slint";
 import { PrivacyPage } from "privacy.slint";
+import { GlassBackdrop, WindowButtons } from "../frame.slint";
+import { Glass } from "../glass.slint";
 
 export { SettingsState, SettingsError } from "state.slint";
 
@@ -63,7 +65,7 @@ component Sidebar inherits Rectangle {
             background: Theme.surface;
             border-radius: 12px;
             border-width: 1px;
-            border-color: Theme.line;
+            border-color: Theme.card-border;
             // No spacing here: the hidden (not loaded) rows would still get it.
             VerticalLayout {
                 padding: 12px;
@@ -120,7 +122,7 @@ component Sidebar inherits Rectangle {
             ]: Rectangle {
                 height: 40px;
                 border-radius: 8px;
-                background: root.page == i ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+                background: root.page == i ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
                 drop-shadow-blur: root.page == i ? 2px : 0px;
                 drop-shadow-offset-y: 1px;
                 drop-shadow-color: #10182814;
@@ -200,22 +202,21 @@ export component SettingsWindow inherits Window {
     preferred-height: 700px;
     min-width: 760px;
     min-height: 520px;
-    background: Theme.ground;
+    background: Theme.window;
+    no-frame: Glass.titlebar;
     default-font-size: 14px;
 
     in property <string> version;
     in-out property <int> page: 0;
 
     // The design is light only; keep the std widgets (lists, fields) light too.
-    init => {
-        Palette.color-scheme = ColorScheme.light;
-    }
-
     changed page => {
         if (root.page != 3) {
             SettingsState.leave-devices();
         }
     }
+
+    GlassBackdrop { }
 
     HorizontalLayout {
         Sidebar {
@@ -225,10 +226,10 @@ export component SettingsWindow inherits Window {
         }
         Rectangle {
             width: 1px;
-            background: #E1E5EA;
+            background: Theme.line;
         }
         VerticalLayout {
-            padding-top: 28px;
+            padding-top: max(28px, Glass.bar + 4px);
             padding-left: 40px;
             padding-right: 16px;
             spacing: 12px;
@@ -250,4 +251,6 @@ export component SettingsWindow inherits Window {
             }
         }
     }
+
+    WindowButtons { }
 }

@@ -59,7 +59,7 @@ export component GeneralPage inherits VerticalLayout {
                     if SettingsState.capturing: Text {
                         vertical-alignment: center;
                         text: @tr("Press the new shortcut...");
-                        color: Theme.accent;
+                        color: Theme.accent-ink;
                         font-weight: 600;
                     }
                     Btn {
@@ -139,6 +139,17 @@ export component GeneralPage inherits VerticalLayout {
                         checked <=> SettingsState.start-hidden;
                         toggled => {
                             SettingsState.set-start-hidden(self.checked);
+                        }
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Dark mode");
+                    Toggle {
+                        label: @tr("Dark mode");
+                        checked <=> SettingsState.dark-mode;
+                        toggled => {
+                            SettingsState.set-dark-mode(self.checked);
                         }
                     }
                 }

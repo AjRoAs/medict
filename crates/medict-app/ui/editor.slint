@@ -20,9 +20,9 @@ export component PlainButton inherits Rectangle {
     min-width: t.preferred-width + 20px;
     horizontal-stretch: 0;
     border-radius: 8px;
-    background: ta.pressed ? #E4E8EC : ta.has-hover ? Theme.ground : transparent;
+    background: ta.pressed ? Theme.hover : ta.has-hover ? Theme.ground : transparent;
     border-width: fs.has-focus ? 2px : 0px;
-    border-color: Theme.accent;
+    border-color: Theme.outline;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => {
@@ -32,7 +32,7 @@ export component PlainButton inherits Rectangle {
         text: root.text;
         font-size: 13px;
         font-weight: 600;
-        color: Theme.accent;
+        color: Theme.accent-ink;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -60,9 +60,9 @@ component ProfileButton inherits Rectangle {
     private property <string> language: root.profile.language == 1 ? "Español" : root.profile.language == 2 ? "English" : @tr("Automatic");
     min-height: 50px;
     border-radius: 10px;
-    background: root.checked ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+    background: root.checked ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
     border-width: fs.has-focus ? 2px : root.checked ? 1.5px : 0px;
-    border-color: Theme.accent;
+    border-color: Theme.outline;
     accessible-role: radio-button;
     accessible-checked: root.checked;
     accessible-label: root.profile.name;
@@ -116,7 +116,7 @@ export component EditorTab inherits Rectangle {
     preferred-width: 100px;
     min-height: 50px;
     border-radius: 7px;
-    background: root.checked ? Theme.surface : ta.has-hover ? #E4E8EC : transparent;
+    background: root.checked ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
     drop-shadow-blur: root.checked ? 2px : 0px;
     drop-shadow-offset-y: 1px;
     drop-shadow-color: #1018281A;

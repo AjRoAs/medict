@@ -50,10 +50,10 @@ export component Overlay inherits Window {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height;
         animate width, height { duration: 160ms; easing: ease-out; }
-        background: #15191eeb;
+        background: #15191ea6;
         border-radius: root.panel ? 14px : self.height / 2;
         border-width: 1px;
-        border-color: #ffffff26;
+        border-color: #ffffff40;
         opacity: root.notice-fading ? 0 : 1;
         animate opacity { duration: 500ms; easing: ease-in-out; }
 
@@ -139,7 +139,7 @@ export component Overlay inherits Window {
             }
             if root.tentative != "": Text {
                 text: root.tentative;
-                color: #ffffff8c;
+                color: #ffffffd9;
                 font-size: 15px;
                 font-italic: true;
                 wrap: word-wrap;

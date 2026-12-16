@@ -5,11 +5,13 @@
 // when "Next" is enabled and which model to recommend. The model rows are the
 // settings window's `ModelRow`.
 
-import { Palette, TextEdit, ScrollView } from "std-widgets.slint";
+import { TextEdit, ScrollView } from "std-widgets.slint";
 import { ModelRow } from "settings/state.slint";
 import { Hint, Card, Divider } from "settings/widgets.slint";
 import { Progress } from "settings/models.slint";
 import { Theme, Btn, Badge, Icon } from "theme.slint";
+import { GlassBackdrop, WindowButtons } from "frame.slint";
+import { Glass } from "glass.slint";
 
 export global WizardState {
     in-out property <int> step: 0;
@@ -54,7 +56,7 @@ component WizardModelCard inherits Rectangle {
     background: Theme.surface;
     border-radius: 12px;
     border-width: m.selected || featured ? 1.5px : 1px;
-    border-color: m.selected || featured ? Theme.accent : Theme.line;
+    border-color: m.selected || featured ? Theme.outline : Theme.card-border;
     min-height: layout.preferred-height;
 
     layout := VerticalLayout {
@@ -241,7 +243,7 @@ component StepItem inherits HorizontalLayout {
                 text: root.index + 1;
                 font-size: 12px;
                 font-weight: 700;
-                color: root.current ? #0E3B40 : #B8D3D6;
+                color: root.current ? #0E3B40 : (Glass.on ? #E6F2F3 : #B8D3D6);
             }
         }
     }
@@ -250,7 +252,7 @@ component StepItem inherits HorizontalLayout {
         text: root.label;
         font-size: 14px;
         font-weight: root.current ? 600 : 400;
-        color: root.current ? #FFFFFF : #B8D3D6;
+        color: root.current ? #FFFFFF : (Glass.on ? #E6F2F3 : #B8D3D6);
     }
 }
 
@@ -262,7 +264,7 @@ component StepTitle inherits VerticalLayout {
         font-size: 12px;
         font-weight: 600;
         letter-spacing: 0.6px;
-        color: Theme.accent;
+        color: Theme.accent-ink;
     }
     Text {
         text: root.title;
@@ -286,18 +288,17 @@ export component WizardWindow inherits Window {
     preferred-height: 620px;
     min-width: 680px;
     min-height: 520px;
-    background: Theme.surface;
+    background: Theme.popup;
+    no-frame: Glass.titlebar;
     default-font-size: 14px;
 
-    init => {
-        Palette.color-scheme = ColorScheme.light;
-    }
+    GlassBackdrop { }
 
     HorizontalLayout {
         // Left rail: the steps.
         Rectangle {
             width: 220px;
-            background: #0E3B40;
+            background: Glass.on ? #0E3B40BF : #0E3B40;
             VerticalLayout {
                 padding: 28px;
                 padding-left: 22px;
@@ -340,7 +341,7 @@ export component WizardWindow inherits Window {
                 Text {
                     text: @tr("Your audio never leaves this computer");
                     font-size: 12px;
-                    color: #B8D3D6;
+                    color: (Glass.on ? #E6F2F3 : #B8D3D6);
                     wrap: word-wrap;
                 }
             }
@@ -441,7 +442,7 @@ export component WizardWindow inherits Window {
                             }
                             toggle-text := Text {
                                 text: (WizardState.show-alternatives ? @tr("Hide other models") : @tr("Other models")) + (WizardState.show-alternatives ? "  ▴" : "  ▾");
-                                color: Theme.accent;
+                                color: Theme.accent-ink;
                                 font-weight: 500;
                                 vertical-alignment: center;
                             }
@@ -515,6 +516,7 @@ export component WizardWindow inherits Window {
             // Navigation
             Divider { }
             HorizontalLayout {
+                vertical-stretch: 0;
                 spacing: 8px;
                 if WizardState.step > 0: Btn {
                     text: @tr("Back");
@@ -536,4 +538,6 @@ export component WizardWindow inherits Window {
             }
         }
     }
+
+    WindowButtons { }
 }

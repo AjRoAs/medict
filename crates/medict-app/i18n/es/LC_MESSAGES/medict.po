@@ -94,8 +94,8 @@ msgstr "Pausa mínima para cortar (ms)"
 msgid "Streaming output"
 msgstr "Salida en streaming"
 
-msgid "For streaming models: preview the text first, or type it as it is recognised."
-msgstr "Para modelos de streaming: mostrar el texto antes de pegarlo, o escribirlo según se reconoce."
+msgid "Preview the text first, or type it as it is recognised."
+msgstr "Mostrar el texto antes de pegarlo, o escribirlo según se reconoce."
 
 msgid "Preview, then paste"
 msgstr "Vista previa y luego pegar"
@@ -1529,6 +1529,18 @@ msgstr[1] "{n} reemplazos"
 
 msgid "A profile sets the language, vocabulary and text format applied to each dictation."
 msgstr "Un perfil define el idioma, el vocabulario y el formato del texto que se aplican a cada dictado."
+
+msgid "Dark mode"
+msgstr "Modo oscuro"
+
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgid "Maximize"
+msgstr "Maximizar"
+
+msgid "Restore"
+msgstr "Restaurar"
 
 msgctxt "punctuation"
 msgid "Automatic"

@@ -88,7 +88,7 @@ export component AdvancedPage inherits VerticalLayout {
                             color: Theme.text;
                         }
                         Hint {
-                            text: @tr("For streaming models: preview the text first, or type it as it is recognised.");
+                            text: @tr("Preview the text first, or type it as it is recognised.");
                         }
                     }
                     HorizontalLayout {
@@ -166,7 +166,7 @@ export component AdvancedPage inherits VerticalLayout {
                 padding-right: 20px;
                 spacing: 16px;
                 Rectangle {
-                    background: #FFF8EB;
+                    background: Theme.warn-soft;
                     border-radius: 8px;
                     min-height: warn.preferred-height;
                     warn := HorizontalLayout {
@@ -187,7 +187,7 @@ export component AdvancedPage inherits VerticalLayout {
                             horizontal-stretch: 1;
                             text: @tr("Long audio is cut into pieces before transcription. Changing these values can reduce accuracy; the defaults suit most voices.");
                             font-size: 13px;
-                            color: #6B4300;
+                            color: Theme.warn-text;
                             wrap: word-wrap;
                         }
                     }

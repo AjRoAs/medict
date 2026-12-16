@@ -39,6 +39,17 @@ pub fn creating_overlay<T>(create: impl FnOnce() -> T) -> T {
 /// platform lets us say so here) out of the taskbar.
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     if !CREATING_OVERLAY.load(Ordering::SeqCst) {
+        // The other windows draw their own title bar (`glass`): keep the
+        // shadow and the round corners the system gives to a framed window.
+        #[cfg(windows)]
+        let attributes = {
+            use slint::winit_030::winit::platform::windows::{
+                CornerPreference, WindowAttributesExtWindows,
+            };
+            attributes
+                .with_undecorated_shadow(true)
+                .with_corner_preference(CornerPreference::Round)
+        };
         return attributes;
     }
     use slint::winit_030::winit::window::WindowLevel;
