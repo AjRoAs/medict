@@ -3,24 +3,125 @@ import { SettingsState, Chip, DiagByte } from "state.slint";
 import { PageHeader, SectionTitle, SettingRow, Hint, Card, Divider } from "widgets.slint";
 import { Theme, Btn, Toggle, Badge } from "../theme.slint";
 
-component ButtonChip inherits Rectangle {
-    in property <Chip> chip;
-    width: label.preferred-width + 24px;
-    height: 36px;
+// A functional diagram of the profile buttons. Unavailable controls are hidden.
+component Key inherits Rectangle {
+    in property <int> index;
+    in property <string> caption;
+    private property <Chip> chip: SettingsState.chips[index];
+    private property <bool> active: SettingsState.activation-button == chip.name;
+    visible: chip.supported || chip.down;
+    height: 30px;
     border-radius: 8px;
-    background: chip.down ? Theme.accent : Theme.surface;
-    border-width: 1px;
-    border-color: chip.down ? Theme.outline : Theme.control-border;
-    drop-shadow-blur: chip.down ? 6px : 0px;
-    drop-shadow-color: Theme.accent-soft;
+    background: chip.down ? Theme.accent : active ? Theme.accent-soft : Theme.surface;
+    border-width: active || chip.down ? 2px : 1px;
+    border-color: active || chip.down ? Theme.outline : Theme.control-border;
     animate background { duration: 80ms; }
     accessible-role: text;
     accessible-label: chip.name;
-    label := Text {
-        text: chip.name;
-        font-size: 13px;
-        color: chip.down ? #FFFFFF : Theme.text-2;
-        font-weight: chip.down ? 600 : 500;
+    Text {
+        text: root.caption == "" ? root.chip.name : root.caption;
+        font-size: 12px;
+        font-weight: root.active || root.chip.down ? 700 : 500;
+        color: root.chip.down ? #FFFFFF : root.active ? Theme.accent-ink : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Handset inherits Rectangle {
+    width: 164px;
+    height: 328px;
+    background: Theme.rail;
+    border-radius: 36px;
+    border-width: 1px;
+    border-color: Theme.control-border;
+    for i in 5: Rectangle {
+        x: 46px;
+        y: 16px + i * 6px;
+        width: 72px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.muted;
+    }
+    Key { x: 16px; y: 54px; width: 64px; index: 5; caption: "EOL"; }
+    Key { x: 84px; y: 54px; width: 64px; index: 6; }
+    Key { x: 42px; y: 90px; width: 80px; height: 36px; index: 0; }
+    Key { x: 12px; y: 132px; width: 38px; index: 3; caption: "REW"; }
+    Key { x: 54px; y: 132px; width: 56px; index: 2; }
+    Key { x: 114px; y: 132px; width: 38px; index: 4; caption: "FF"; }
+    Key { x: 54px; y: 168px; width: 56px; index: 1; }
+    for i in 4: Key {
+        index: 7 + i;
+        x: 12px + i * 36px;
+        y: 210px;
+        width: 32px;
+    }
+    Key { x: 42px; y: 246px; width: 80px; index: 11; }
+    for i in 3: Rectangle {
+        width: 40px;
+        height: 2px;
+        x: 62px;
+        y: 292px + i * 6px;
+        background: Theme.control-border;
+    }
+}
+
+component DeviceControls inherits HorizontalLayout {
+    spacing: 20px;
+    VerticalLayout {
+        alignment: start;
+        Handset { }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        spacing: 10px;
+        Text {
+            text: @tr("Live test");
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Hint { text: @tr("Press a button to highlight it. The outline marks the activation button."); }
+        if SettingsState.device-clients != "": Hint {
+            text: @tr("Also using the button interface: {}", SettingsState.device-clients);
+            color: Theme.text;
+        }
+        if SettingsState.possible-clients != "": Hint {
+            text: @tr("Possible conflict with {}. The app is running, but button access is unconfirmed.", SettingsState.possible-clients);
+            color: Theme.text;
+        }
+        if SettingsState.possible-clients == "" && SettingsState.device-clients == "": Hint {
+            text: SettingsState.usage-known ? @tr("No other apps reported by the device.") : @tr("The system could not verify which apps receive button events.");
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: @tr("Check again"); clicked => { SettingsState.inspect-devices(); } }
+        }
+        Text {
+            text: @tr("Activation in medict");
+            font-weight: 600;
+            color: Theme.text;
+        }
+        if SettingsState.activation-button != "": Hint { text: @tr("Current button: {}", SettingsState.activation-button); }
+        choice := ComboBox {
+            model: SettingsState.device-buttons;
+            current-index: -1;
+        }
+        for br in SettingsState.button-rows: Hint {
+            visible: br.name == choice.current-value && br.name != SettingsState.activation-button;
+            text: @tr("This replaces the action on {} ({}) and frees the previous activation button.", br.name, SettingsState.action-options[br.action]);
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: @tr("Change button");
+                primary: true;
+                enabled: choice.current-index >= 0 && choice.current-value != "" && choice.current-value != SettingsState.activation-button;
+                clicked => {
+                    SettingsState.move-activation(SettingsState.activation-button, choice.current-value);
+                }
+            }
+        }
     }
 }
 
@@ -43,10 +144,10 @@ component DiagRow inherits HorizontalLayout {
 }
 
 export component DevicesPage inherits VerticalLayout {
-    spacing: 22px;
+    spacing: 20px;
     PageHeader {
         title: @tr("Dictation microphones");
-        subtitle: @tr("The Record button starts and stops dictation (like Dragon). Reassign it here if you prefer to hold it down.");
+        subtitle: @tr("Test the buttons and choose which one activates dictation in medict.");
     }
 
     Card {
@@ -59,27 +160,24 @@ export component DevicesPage inherits VerticalLayout {
             if SettingsState.devices.length == 0: Hint {
                 text: @tr("No dictation microphone is connected.");
             }
-            for d in SettingsState.devices: HorizontalLayout {
+            for d in SettingsState.devices: VerticalLayout {
                 spacing: 8px;
-                alignment: start;
                 Text {
-                    vertical-alignment: center;
+                    overflow: elide;
                     text: d.name;
                     font-size: 18px;
                     font-weight: 600;
                     color: Theme.text;
                 }
-                VerticalLayout {
-                    alignment: center;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
                     Badge {
                         text: @tr("Connected");
                         tint: Theme.ok-soft;
                         ink: Theme.ok-text;
                     }
-                }
-                if !d.verified: VerticalLayout {
-                    alignment: center;
-                    Badge {
+                    if !d.verified: Badge {
                         text: @tr("Not verified");
                         tint: Theme.warn-soft;
                         ink: Theme.warn-text;
@@ -91,29 +189,7 @@ export component DevicesPage inherits VerticalLayout {
                 }
             }
 
-            VerticalLayout {
-                spacing: 2px;
-                Text {
-                    text: @tr("Live test");
-                    font-size: 14px;
-                    font-weight: 600;
-                    color: Theme.text;
-                }
-                Hint {
-                    text: @tr("Press a button on the microphone: its chip lights up.");
-                }
-            }
-            Flickable {
-                height: 40px;
-                content-width: chips.preferred-width;
-                chips := HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    for chip in SettingsState.chips: ButtonChip {
-                        chip: chip;
-                    }
-                }
-            }
+            if SettingsState.devices.length > 0: DeviceControls { }
             HorizontalLayout {
                 spacing: 8px;
                 alignment: start;

@@ -9,7 +9,7 @@ import { TextEdit, ScrollView } from "std-widgets.slint";
 import { ModelRow } from "settings/state.slint";
 import { Hint, Card, Divider } from "settings/widgets.slint";
 import { Progress } from "settings/models.slint";
-import { Theme, Btn, Badge, Icon } from "theme.slint";
+import { Theme, Btn, Badge, Icon, LogoMark } from "theme.slint";
 import { GlassBackdrop, WindowButtons } from "frame.slint";
 import { Glass } from "glass.slint";
 
@@ -307,19 +307,7 @@ export component WizardWindow inherits Window {
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: start;
-                    Rectangle {
-                        width: 30px;
-                        height: 30px;
-                        border-radius: 8px;
-                        background: #FFFFFF;
-                        Icon {
-                            width: 16px;
-                            height: 16px;
-                            tint: Theme.accent;
-                            stroke-width: 2.4px;
-                            commands: "M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2";
-                        }
-                    }
+                    LogoMark { width: 30px; height: 30px; }
                     Text {
                         vertical-alignment: center;
                         text: "medict";

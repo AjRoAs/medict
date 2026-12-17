@@ -10,6 +10,7 @@ export struct ModelRow {
     name: string,
     description: string,
     size-mb: int,
+    error-percent: string,
     streaming: bool,
     languages: string,
     /// Architecture ("" when unknown).
@@ -43,6 +44,7 @@ export struct ButtonRow {
 export struct Chip {
     name: string,
     down: bool,
+    supported: bool,
 }
 
 export struct DeviceRow {
@@ -175,6 +177,7 @@ export global SettingsState {
     in-out property <bool> model-trainable: false;
     out property <string> model-any: @tr("Any");
     callback model-query-changed();
+    callback move-model(int, int);
 
     // Text and profiles
     in property <[ProfileRow]> profiles: [];
@@ -206,6 +209,13 @@ export global SettingsState {
     // Dictation devices
     in property <[DeviceRow]> devices: [];
     in property <[Chip]> chips: [];
+    in property <string> device-clients;
+    in property <string> possible-clients;
+    in property <bool> usage-known;
+    in property <[string]> device-buttons;
+    in property <string> activation-button;
+    callback inspect-devices();
+    callback move-activation(string, string);
     in property <[ButtonRow]> button-rows: [];
     in property <[string]> action-options: [];
     in-out property <bool> diagnostic: false;

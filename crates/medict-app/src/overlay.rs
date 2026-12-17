@@ -1,17 +1,20 @@
-//! The floating pill (spec §6.2): what it shows, when, how big and where.
+//! The floating microphone (spec §6.2): what it shows, when, how big and where.
 //!
 //! [`OverlayModel`] is plain state (no Slint, no clock of its own) so the
 //! rules are unit-tested. [`Controller`] lives on the UI thread, owns the
 //! Slint [`Overlay`] window and applies the model to it; the wiring thread
 //! reaches it through the `Send` [`OverlayHandle`].
 //!
-//! The window is passive (never takes focus, clicks go through it): see
+//! The visual layer passes clicks through. A second, non-activating window
+//! receives clicks and drags only over the microphone itself. See
 //! `overlay_native`. On Wayland there is no window; the state is in the tray
 //! and notices become desktop notifications.
 
+pub mod corona;
+
 use crate::overlay_native::{self, Rect};
 use crate::tray::notice_kind;
-use crate::{NoticeKind, NoticeText, Overlay, OverlayMode};
+use crate::{NoticeKind, NoticeText, Overlay, OverlayInput, OverlayMode, Tray};
 use log::{debug, warn};
 use medict_core::{CoreEvent, DictationState, NoticeCode};
 use slint::{ComponentHandle, PhysicalPosition, PhysicalSize, Timer, TimerMode};
@@ -24,9 +27,8 @@ pub const NOTICE_DURATION: Duration = Duration::from_secs(4);
 pub const NOTICE_FADE: Duration = Duration::from_millis(500);
 /// Gap between the overlay and the bottom of the work area (logical px).
 pub const BOTTOM_MARGIN: f32 = 48.0;
-/// The overlay window's logical size: the largest of the views. Smaller
-/// views are drawn at its bottom centre.
-pub const WINDOW_SIZE: (f32, f32) = (420.0, 160.0);
+/// Logical bounds for both horizontal and vertical bubble placements.
+pub const WINDOW_SIZE: (f32, f32) = (540.0, 280.0);
 /// Most characters of live text the panel shows (its tail).
 const PREVIEW_MAX_CHARS: usize = 200;
 
@@ -34,7 +36,9 @@ const PREVIEW_MAX_CHARS: usize = 200;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Hidden,
-    /// Recording, no text yet: the level bar.
+    /// Enabled, waiting for dictation.
+    Standby,
+    /// Recording with the audio-reactive halo.
     Recording,
     /// Transcribing or pasting, no text to show: the dots.
     Transcribing,
@@ -48,17 +52,17 @@ impl View {
         *self != View::Hidden
     }
 
-    /// Window size in logical pixels.
+    /// Bounds of the icon or the bubble above it, in logical pixels.
     pub fn size(&self) -> (f32, f32) {
         match self {
-            View::Hidden | View::Recording | View::Transcribing => (160.0, 40.0),
+            View::Hidden | View::Standby | View::Recording | View::Transcribing => (104.0, 104.0),
             View::Preview => (420.0, 160.0),
             View::Notice(_) => (320.0, 40.0),
         }
     }
 }
 
-/// Mic level as the bar shows it. The core's level is the mean of the
+/// Mic level for the notepad. The core's level is the mean of the
 /// spectrum buckets, which reads low, so take the square root and add gain.
 pub fn scale_level(raw: f32) -> f32 {
     if !raw.is_finite() {
@@ -116,8 +120,9 @@ pub fn bottom_center(work: Rect, size: (i32, i32), margin: i32) -> (i32, i32) {
 /// Everything the overlay needs to decide what to show.
 #[derive(Debug, Clone)]
 pub struct OverlayModel {
+    enabled: bool,
+    notepad_open: bool,
     state: DictationState,
-    level: f32,
     committed: String,
     tentative: String,
     /// The newest notice and when its time on screen starts.
@@ -127,8 +132,9 @@ pub struct OverlayModel {
 impl Default for OverlayModel {
     fn default() -> Self {
         OverlayModel {
+            enabled: true,
+            notepad_open: false,
             state: DictationState::Idle,
-            level: 0.0,
             committed: String::new(),
             tentative: String::new(),
             notice: None,
@@ -139,6 +145,7 @@ impl Default for OverlayModel {
 impl OverlayModel {
     pub fn on_event(&mut self, event: &CoreEvent, now: Instant) {
         match event {
+            CoreEvent::EnabledChanged(enabled) => self.enabled = *enabled,
             CoreEvent::State(next) => {
                 let previous = self.state;
                 self.state = *next;
@@ -147,13 +154,11 @@ impl OverlayModel {
                         // A new dictation replaces what was on screen.
                         self.committed.clear();
                         self.tentative.clear();
-                        self.level = 0.0;
                         self.notice = None;
                     }
                     DictationState::Idle => {
                         self.committed.clear();
                         self.tentative.clear();
-                        self.level = 0.0;
                         // A notice raised while busy only shows once the
                         // overlay is free: its 4 s start now.
                         if let Some((_, since)) = &mut self.notice {
@@ -165,7 +170,6 @@ impl OverlayModel {
                     _ => {}
                 }
             }
-            CoreEvent::Level(raw) => self.level = scale_level(*raw),
             CoreEvent::LiveText {
                 committed,
                 tentative,
@@ -191,6 +195,9 @@ impl OverlayModel {
     }
 
     pub fn view(&self, now: Instant) -> View {
+        if self.notepad_open || !self.enabled {
+            return View::Hidden;
+        }
         match self.state {
             DictationState::Recording if self.has_text() => View::Preview,
             DictationState::Recording => View::Recording,
@@ -200,7 +207,7 @@ impl OverlayModel {
             DictationState::Transcribing | DictationState::Pasting => View::Transcribing,
             DictationState::Idle => match self.active_notice(now) {
                 Some((code, _)) => View::Notice(code),
-                None => View::Hidden,
+                None => View::Standby,
             },
         }
     }
@@ -216,7 +223,7 @@ impl OverlayModel {
     /// When the view next changes by itself (a notice starting to fade, then
     /// going away); `None` when it only changes with events.
     pub fn next_change(&self, now: Instant) -> Option<Duration> {
-        if self.state != DictationState::Idle {
+        if self.notepad_open || !self.enabled || self.state != DictationState::Idle {
             return None;
         }
         let (_, since) = self.active_notice(now)?;
@@ -227,10 +234,6 @@ impl OverlayModel {
         } else {
             NOTICE_DURATION - elapsed
         })
-    }
-
-    pub fn level(&self) -> f32 {
-        self.level
     }
 
     pub fn preview(&self) -> (String, String) {
@@ -247,7 +250,12 @@ fn wayland_session() -> bool {
 /// The UI-thread side: applies the model to the window.
 struct Controller {
     window: Overlay,
+    input: OverlayInput,
+    input_created: bool,
+    // Physical centre, work area and DPI of a manually placed microphone.
+    position: Option<((i32, i32), Rect, f32)>,
     model: OverlayModel,
+    corona: corona::Corona,
     timer: Timer,
     hide_timer: Timer,
     /// The Slint window was shown at least once (so it exists).
@@ -260,9 +268,75 @@ thread_local! {
     static CONTROLLER: RefCell<Option<Controller>> = const { RefCell::new(None) };
 }
 
-/// Creates the overlay controller on the UI thread. The window stays hidden
-/// until the first dictation. Returns the handle for other threads.
-pub fn install(window: Overlay) -> OverlayHandle {
+/// Reflect the actual notepad window, independently of its destination switch.
+/// Called from the UI thread after showing or hiding the notepad.
+pub fn set_notepad_open(open: bool) {
+    with_controller(|c| {
+        c.model.notepad_open = open;
+        if !c.wayland {
+            c.apply();
+        }
+    });
+}
+
+/// Creates the overlay controller and returns the handle for other threads.
+pub fn install(
+    window: Overlay,
+    input: OverlayInput,
+    tray: slint::Weak<Tray>,
+    core: std::sync::Weak<medict_core::Core>,
+) -> OverlayHandle {
+    let position = core
+        .upgrade()
+        .and_then(|c| c.settings().overlay_position)
+        .and_then(|center| {
+            let (work, dpi) = overlay_native::work_area_at(input.window(), Some(center))?;
+            Some((center, work, dpi))
+        });
+    let save = move |pos| {
+        let Some(core) = core.upgrade() else {
+            return;
+        };
+        if let Err(e) = core.update_settings(|s| s.overlay_position = pos) {
+            warn!("Saving microphone position: {e}");
+        }
+    };
+    let save_drag = save.clone();
+    input.on_save_position(move || with_controller(|c| save_drag(c.position.map(|p| p.0))));
+    let toggle = tray.clone();
+    input.on_toggle(move || {
+        if let Some(tray) = toggle.upgrade() {
+            tray.invoke_toggle_dictation();
+        }
+    });
+    input.on_settings(move || {
+        if let Some(tray) = tray.upgrade() {
+            tray.invoke_open_settings();
+        }
+    });
+    input.on_notepad(crate::notepad::toggle);
+    input.on_reset_position(move || {
+        with_controller(|c| {
+            c.position = None;
+            save(None);
+            c.place();
+        })
+    });
+    input.on_move_by(|x, y| {
+        with_controller(|c| {
+            let win = c.input.window();
+            let origin = win.position();
+            let scale = win.scale_factor();
+            let center = (
+                origin.x + ((24.0 + x) * scale).round() as i32,
+                origin.y + ((24.0 + y) * scale).round() as i32,
+            );
+            if let Some((work, dpi)) = overlay_native::cursor_work_area(win) {
+                c.position = Some((center, work, dpi));
+                c.place();
+            }
+        })
+    });
     let wayland = wayland_session();
     if wayland {
         debug!("Wayland session: no overlay window, notices go to the desktop");
@@ -270,7 +344,11 @@ pub fn install(window: Overlay) -> OverlayHandle {
     CONTROLLER.with(|c| {
         *c.borrow_mut() = Some(Controller {
             window,
+            input,
+            input_created: false,
+            position,
             model: OverlayModel::default(),
+            corona: corona::Corona::default(),
             timer: Timer::default(),
             hide_timer: Timer::default(),
             created: false,
@@ -291,7 +369,8 @@ impl OverlayHandle {
         let relevant = matches!(
             event,
             CoreEvent::State(_)
-                | CoreEvent::Level(_)
+                | CoreEvent::EnabledChanged(_)
+                | CoreEvent::Spectrum(_)
                 | CoreEvent::LiveText { .. }
                 | CoreEvent::Notice(_)
                 | CoreEvent::NoticeCleared(_)
@@ -320,8 +399,6 @@ fn with_controller(f: impl FnOnce(&mut Controller)) {
 impl Controller {
     fn on_event(&mut self, event: &CoreEvent) {
         if let CoreEvent::DestinationChanged(target) = event {
-            self.window
-                .set_notepad(*target == medict_core::target::Target::Notepad);
             let app = match target {
                 medict_core::target::Target::Anchored(a) => crate::tray::app_name(&a.app),
                 _ => "",
@@ -329,6 +406,8 @@ impl Controller {
             self.window.set_anchor_app(app.into());
             return;
         }
+        let starting = self.model.state != DictationState::Recording
+            && matches!(event, CoreEvent::State(DictationState::Recording));
         self.model.on_event(event, Instant::now());
         if self.wayland {
             if let CoreEvent::Notice(n) = event {
@@ -336,7 +415,26 @@ impl Controller {
             }
             return;
         }
+        // Standby keeps the window visible. Follow the cursor's monitor at
+        // the start of dictation, then keep the icon and bubble anchored.
+        if starting && self.shown {
+            self.place();
+        }
+        if starting {
+            self.corona = corona::Corona::default();
+        }
+        if let CoreEvent::Spectrum(bands) = event {
+            if self.shown && self.model.state == DictationState::Recording {
+                self.corona.update(bands);
+                self.draw_corona();
+            }
+            return;
+        }
         self.apply();
+    }
+
+    fn draw_corona(&self) {
+        self.window.set_corona(self.corona.image());
     }
 
     /// Wayland: a notice is a desktop notification.
@@ -362,6 +460,9 @@ impl Controller {
         if !view.visible() {
             if self.shown {
                 self.shown = false;
+                if self.input_created {
+                    overlay_native::dismiss(self.input.window());
+                }
                 // Blank the content first and hide the native window a
                 // moment later, once that frame is out: a hidden window must
                 // not keep the last frame to flash it at the next show.
@@ -380,15 +481,25 @@ impl Controller {
         }
 
         self.window.set_mode(match view {
-            View::Recording | View::Hidden => OverlayMode::Recording,
+            View::Standby | View::Hidden => OverlayMode::Standby,
+            View::Recording => OverlayMode::Recording,
             View::Transcribing => OverlayMode::Transcribing,
             View::Preview => OverlayMode::Preview,
             View::Notice(_) => OverlayMode::Notice,
         });
+        let listening = self.model.state == DictationState::Recording;
+        if listening && (!self.shown || !self.window.get_listening()) {
+            self.draw_corona();
+        }
+        self.window.set_listening(listening);
+        self.input.set_listening(listening);
+        self.input.set_busy(matches!(
+            self.model.state,
+            DictationState::Transcribing | DictationState::Pasting
+        ));
         let (width, height) = view.size();
         self.window.set_content_width(width);
         self.window.set_content_height(height);
-        self.window.set_level(self.model.level());
         let (committed, tentative) = self.model.preview();
         self.window.set_committed(committed.into());
         self.window.set_tentative(tentative.into());
@@ -402,10 +513,14 @@ impl Controller {
             self.place();
             self.window.set_on_screen(true);
             let first = !self.created;
-            match overlay_native::present(self.window.window(), first) {
+            match overlay_native::present(self.window.window(), first, false) {
                 Ok(()) => {
                     self.created = true;
                     self.shown = true;
+                    match overlay_native::present(self.input.window(), !self.input_created, true) {
+                        Ok(()) => self.input_created = true,
+                        Err(e) => warn!("Showing the microphone controls: {e}"),
+                    }
                     if first {
                         // Outside Windows the monitor is only known once the
                         // native window exists.
@@ -418,29 +533,94 @@ impl Controller {
         self.window.window().request_redraw();
     }
 
-    /// Bottom-centre of the work area of the monitor with the cursor. The
-    /// window has one size ([`WINDOW_SIZE`]); the pill is drawn at its
-    /// bottom.
     fn place(&self) {
         let win = self.window.window();
-        let (work, scale) = overlay_native::cursor_work_area(win).unwrap_or((
-            Rect {
-                x: 0,
-                y: 0,
-                width: 1920,
-                height: 1080,
-            },
-            1.0,
-        ));
-        let size = (
-            (WINDOW_SIZE.0 * scale).round() as i32,
-            (WINDOW_SIZE.1 * scale).round() as i32,
+        let (center, work, scale) = self.position.unwrap_or_else(|| {
+            let (work, scale) = overlay_native::cursor_work_area(win).unwrap_or((
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                1.0,
+            ));
+            let center = bottom_center(
+                work,
+                (0, 0),
+                ((BOTTOM_MARGIN + 52.0) * scale).round() as i32,
+            );
+            (center, work, scale)
+        });
+        let px = |v: f32| (v * scale).round() as i32;
+        let w = px(WINDOW_SIZE.0).min(work.width);
+        let h = px(WINDOW_SIZE.1).min(work.height);
+        let x = center
+            .0
+            .clamp(work.x + px(52.0), work.x + work.width - px(52.0));
+        let y = center
+            .1
+            .clamp(work.y + px(52.0), work.y + work.height - px(52.0));
+        let side = bubble_side(
+            (x - work.x) as f32 / scale,
+            (y - work.y) as f32 / scale,
+            work.width as f32 / scale,
+            work.height as f32 / scale,
         );
-        let margin = (BOTTOM_MARGIN * scale).round() as i32;
-        let (x, y) = bottom_center(work, size, margin);
-        win.set_position(PhysicalPosition::new(x, y));
-        win.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
-        win.set_position(PhysicalPosition::new(x, y));
+        let left = (x - match side {
+            2 => w - px(52.0),
+            3 => px(52.0),
+            _ => w / 2,
+        })
+        .clamp(work.x, work.x + work.width - w);
+        let top = (y - match side {
+            0 => h - px(52.0),
+            1 => px(52.0),
+            _ => h / 2,
+        })
+        .clamp(work.y, work.y + work.height - h);
+        self.window.set_center_x((x - left) as f32 / scale);
+        self.window.set_center_y((y - top) as f32 / scale);
+        self.window.set_side(side);
+        for (window, left, top, width, height) in [
+            (win, left, top, w, h),
+            (
+                self.input.window(),
+                x - px(24.0),
+                y - px(24.0),
+                px(48.0),
+                px(48.0),
+            ),
+        ] {
+            let size = PhysicalSize::new(width as u32, height as u32);
+            window.set_position(PhysicalPosition::new(left, top));
+            if window.size() != size {
+                window.set_size(size);
+                window.set_position(PhysicalPosition::new(left, top));
+            }
+        }
+    }
+}
+
+/// Pick a side that fits the largest bubble and its pointer. Along a
+/// vertical edge prefer pointing horizontally into the work area.
+fn bubble_side(x: f32, y: f32, w: f32, h: f32) -> i32 {
+    if x < 210.0 && w - x >= 488.0 {
+        3
+    } else if w - x < 210.0 && x >= 488.0 {
+        2
+    } else if y >= 228.0 && y >= h - y {
+        0
+    } else if h - y >= 228.0 {
+        1
+    } else if x >= 488.0 {
+        2
+    } else if w - x >= 488.0 {
+        3
+    } else if y >= h - y {
+        0
+    } else {
+        1
     }
 }
 
@@ -468,22 +648,22 @@ mod tests {
     fn state_to_view_and_size() {
         let t0 = Instant::now();
         let mut m = OverlayModel::default();
-        assert_eq!(m.view(t0), View::Hidden);
+        assert_eq!(m.view(t0), View::Standby);
         m.on_event(&ev_state(DictationState::Recording), t0);
         assert_eq!(m.view(t0), View::Recording);
-        assert_eq!(m.view(t0).size(), (160.0, 40.0));
+        assert_eq!(m.view(t0).size(), (104.0, 104.0));
         m.on_event(&ev_state(DictationState::Transcribing), t0);
         assert_eq!(m.view(t0), View::Transcribing);
         m.on_event(&ev_state(DictationState::Pasting), t0);
         assert_eq!(m.view(t0), View::Transcribing);
         m.on_event(&ev_state(DictationState::Idle), t0);
-        assert_eq!(m.view(t0), View::Hidden);
+        assert_eq!(m.view(t0), View::Standby);
         assert!(!View::Hidden.visible());
         assert!(View::Recording.visible());
     }
 
     #[test]
-    fn live_text_grows_the_pill_into_the_panel() {
+    fn live_text_opens_the_bubble() {
         let t0 = Instant::now();
         let mut m = OverlayModel::default();
         m.on_event(&ev_state(DictationState::Recording), t0);
@@ -497,9 +677,31 @@ mod tests {
         assert_eq!(m.view(t0), View::Preview);
         // Idle clears it, and the next dictation starts without old text.
         m.on_event(&ev_state(DictationState::Idle), t0);
-        assert_eq!(m.view(t0), View::Hidden);
+        assert_eq!(m.view(t0), View::Standby);
         m.on_event(&ev_state(DictationState::Recording), t0);
         assert_eq!(m.view(t0), View::Recording);
+    }
+
+    #[test]
+    fn notepad_and_disable_hide_even_live_text() {
+        let now = Instant::now();
+        let mut m = OverlayModel {
+            notepad_open: true,
+            ..Default::default()
+        };
+        assert_eq!(m.view(now), View::Hidden);
+        m.on_event(&ev_state(DictationState::Recording), now);
+        m.on_event(&text("test", "pending"), now);
+        assert_eq!(m.view(now), View::Hidden);
+        m.notepad_open = false;
+        assert_eq!(m.view(now), View::Preview);
+        m.on_event(&CoreEvent::EnabledChanged(false), now);
+        assert_eq!(m.view(now), View::Hidden);
+        m.on_event(&ev_state(DictationState::Idle), now);
+        assert_eq!(m.view(now), View::Hidden);
+        m.on_event(&CoreEvent::EnabledChanged(true), now);
+        assert_eq!(m.view(now), View::Standby);
+        assert_eq!(m.preview(), (String::new(), String::new()));
     }
 
     #[test]
@@ -512,7 +714,7 @@ mod tests {
         assert!(!m.fading(at(3000)));
         assert!(m.fading(at(3600)));
         assert_eq!(m.view(at(3999)), View::Notice(NoticeCode::PasteFailed));
-        assert_eq!(m.view(at(4000)), View::Hidden);
+        assert_eq!(m.view(at(4000)), View::Standby);
         assert!(!m.fading(at(4000)));
         // Timer: first the fade start, then the end.
         assert_eq!(m.next_change(t0), Some(Duration::from_millis(3500)));
@@ -536,7 +738,7 @@ mod tests {
             m.view(at(9100)),
             View::Notice(NoticeCode::TranscriptionFailed)
         );
-        assert_eq!(m.view(at(13100)), View::Hidden);
+        assert_eq!(m.view(at(13100)), View::Standby);
     }
 
     #[test]
@@ -546,14 +748,14 @@ mod tests {
         m.on_event(&notice(NoticeCode::MicrophoneSilent), t0);
         m.on_event(&ev_state(DictationState::Recording), t0);
         m.on_event(&ev_state(DictationState::Idle), t0);
-        assert_eq!(m.view(t0), View::Hidden);
+        assert_eq!(m.view(t0), View::Standby);
 
         m.on_event(&notice(NoticeCode::PasteFailed), t0);
         // Another code's clear doesn't touch it.
         m.on_event(&CoreEvent::NoticeCleared(NoticeCode::NoModelSelected), t0);
         assert_eq!(m.view(t0), View::Notice(NoticeCode::PasteFailed));
         m.on_event(&CoreEvent::NoticeCleared(NoticeCode::PasteFailed), t0);
-        assert_eq!(m.view(t0), View::Hidden);
+        assert_eq!(m.view(t0), View::Standby);
         assert_eq!(View::Notice(NoticeCode::PasteFailed).size(), (320.0, 40.0));
     }
 
@@ -585,9 +787,6 @@ mod tests {
             assert!(v >= last && v <= 1.0);
             last = v;
         }
-        let mut m = OverlayModel::default();
-        m.on_event(&CoreEvent::Level(0.04), Instant::now());
-        assert!((m.level() - scale_level(0.04)).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -611,6 +810,20 @@ mod tests {
         // Multibyte text isn't cut inside a character.
         let (c, _) = preview_tail("ñandú ñandú ñandú", "", 7);
         assert!(c.starts_with('…') && c.ends_with("ñandú"));
+    }
+
+    #[test]
+    fn bubble_faces_inward_on_every_edge() {
+        for (x, y, expected) in [
+            (52., 52., 3),
+            (1868., 900., 2),
+            (900., 52., 1),
+            (900., 980., 0),
+            (52., 60., 1),
+        ] {
+            let w = if y == 60. { 500. } else { 1920. };
+            assert_eq!(bubble_side(x, y, w, 1040.), expected);
+        }
     }
 
     #[test]

@@ -77,6 +77,7 @@ struct Ui {
     listed: Rc<VecModel<ModelRow>>,
     /// The rows behind `models`, for re-filtering without the core.
     model_data: RefCell<Vec<bridge::ModelRowData>>,
+    model_order: RefCell<Vec<String>>,
     /// The Models page's language and family filter choices.
     model_languages: Rc<VecModel<SharedString>>,
     model_families: Rc<VecModel<SharedString>>,
@@ -137,6 +138,7 @@ pub fn install(
         models: Rc::new(VecModel::default()),
         listed: Rc::new(VecModel::default()),
         model_data: RefCell::new(Vec::new()),
+        model_order: RefCell::default(),
         model_languages: Rc::new(VecModel::default()),
         model_families: Rc::new(VecModel::default()),
         profile_rows: Rc::new(VecModel::default()),
@@ -147,6 +149,7 @@ pub fn install(
                 .map(|n| Chip {
                     name: (*n).into(),
                     down: false,
+                    supported: false,
                 })
                 .collect::<Vec<_>>(),
         )),
@@ -328,17 +331,23 @@ impl Ctl {
         match event {
             DeviceEvent::Connected(info) => {
                 let row = device_row(info);
-                self.on_ui(move |_| {
+                self.on_ui(move |w| {
                     with_ui(|ui| {
                         remove_device(ui, &row.id);
                         ui.devices.push(row);
                     });
+                    if w.get_page() == 3 {
+                        w.global::<SettingsState>().invoke_inspect_devices();
+                    }
                 });
             }
             DeviceEvent::Disconnected(id) => {
                 let id = id.clone();
-                self.on_ui(move |_| {
+                self.on_ui(move |w| {
                     with_ui(|ui| remove_device(ui, &id));
+                    if w.get_page() == 3 {
+                        w.global::<SettingsState>().invoke_inspect_devices();
+                    }
                 });
             }
             DeviceEvent::Button {
@@ -471,10 +480,17 @@ impl Ctl {
                 (n, i)
             })
             .collect();
+        let activation = rows
+            .iter()
+            .find(|(_, action)| *action == 0)
+            .or_else(|| rows.iter().find(|(_, action)| *action == 1))
+            .map(|(name, _)| name.clone())
+            .unwrap_or_default();
         let data = SettingsData::from_settings(&settings);
         let bounds = bridge::chunk_bounds(&settings.chunking);
         self.on_ui(move |w| {
             let s = w.global::<SettingsState>();
+            s.set_activation_button(activation.into());
             s.set_shortcut(data.shortcut.as_str().into());
             s.set_activation(data.activation);
             s.set_language(bridge::language_index(&data.language));
@@ -574,7 +590,8 @@ impl Ctl {
     fn push_models(self: &Arc<Self>) {
         let Some(core) = self.core() else { return };
         let models = core.models();
-        let selected = core.settings().model;
+        let settings = core.settings();
+        let selected = settings.model;
         let loaded = core.loaded_model();
         drop(core);
         let progress = {
@@ -587,6 +604,10 @@ impl Ctl {
             with_ui(|ui| {
                 ui.models
                     .set_vec(rows.iter().cloned().map(model_row).collect::<Vec<_>>());
+                if ui.model_data.borrow().is_empty() && !settings.model_order.is_empty() {
+                    w.global::<SettingsState>().set_model_sort(8);
+                }
+                *ui.model_order.borrow_mut() = settings.model_order;
                 *ui.model_data.borrow_mut() = rows;
                 relist(w, ui);
             });
@@ -654,6 +675,7 @@ fn relist(w: &SettingsWindow, ui: &Ui) {
     let (index, family) = refill(&ui.model_families, &any, families, state.get_model_family());
     state.set_model_family(index);
     let query = bridge::ModelQuery {
+        order: ui.model_order.borrow().clone(),
         sort: bridge::ModelSort::from_index(state.get_model_sort()),
         language,
         family,
@@ -700,6 +722,11 @@ pub fn model_row(r: bridge::ModelRowData) -> ModelRow {
         id: r.id.into(),
         name: r.name.into(),
         description: r.description.into(),
+        error_percent: r
+            .error_percent
+            .map(|e| format!("{e:.2}"))
+            .unwrap_or_default()
+            .into(),
         size_mb: r.size_mb,
         streaming: r.streaming,
         languages: r.languages.into(),
@@ -785,6 +812,7 @@ fn light_chip(ui: &Ui, name: &str, down: bool) {
     ui.chips.push(Chip {
         name: name.into(),
         down,
+        supported: true,
     });
 }
 
@@ -925,6 +953,37 @@ fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
 }
 
 fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
+    state.on_move_model({
+        let ctl = Arc::clone(ctl);
+        move |index, delta| {
+            let Some(w) = ctl.ui.upgrade() else { return };
+            with_ui(|ui| {
+                let Some(a) = ui.listed.row_data(index as usize) else {
+                    return;
+                };
+                let Some(b) = ui.listed.row_data((index + delta) as usize) else {
+                    return;
+                };
+                if a.downloaded != b.downloaded {
+                    return;
+                }
+                // Swap only the visible neighbors, retaining hidden models' positions.
+                let mut order = ui.model_order.borrow().clone();
+                for row in ui.model_data.borrow().iter() {
+                    if !order.contains(&row.id) {
+                        order.push(row.id.clone());
+                    }
+                }
+                let pos = |id: &SharedString| order.iter().position(|s| s == id.as_str());
+                if let (Some(i), Some(j)) = (pos(&a.id), pos(&b.id)) {
+                    order.swap(i, j);
+                    *ui.model_order.borrow_mut() = order.clone();
+                    relist(&w, ui);
+                    ctl.change(move |s| s.model_order = order);
+                }
+            });
+        }
+    });
     state.on_model_query_changed({
         let ui = ctl.ui.clone();
         move || {
@@ -1127,6 +1186,54 @@ fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
 }
 
 fn connect_devices(ctl: &Handle, state: &SettingsState<'_>) {
+    state.on_inspect_devices({
+        let ctl = Arc::clone(ctl);
+        move || {
+            ctl.job(|c| {
+                let Some(monitor) = c.monitor.upgrade() else {
+                    return;
+                };
+                let (paths, buttons): (Vec<_>, Vec<_>) = monitor.interfaces().into_iter().unzip();
+                let mut names: Vec<String> = buttons
+                    .into_iter()
+                    .flatten()
+                    .map(|b| b.to_string())
+                    .collect();
+                names.sort();
+                names.dedup();
+                let usage = crate::device_usage::inspect(&paths);
+                c.on_ui(move |w| {
+                    let state = w.global::<SettingsState>();
+                    state.set_device_clients(usage.clients.join(", ").into());
+                    state.set_possible_clients(usage.candidates.join(", ").into());
+                    state.set_usage_known(usage.known);
+                    with_ui(|ui| {
+                        for i in 0..ui.chips.row_count() {
+                            if let Some(mut chip) = ui.chips.row_data(i) {
+                                chip.supported = names.iter().any(|n| n == chip.name.as_str());
+                                chip.down &= chip.supported;
+                                ui.chips.set_row_data(i, chip);
+                            }
+                        }
+                    });
+                    state.set_device_buttons(ModelRc::new(VecModel::from(
+                        names
+                            .into_iter()
+                            .map(SharedString::from)
+                            .collect::<Vec<_>>(),
+                    )));
+                });
+            })
+        }
+    });
+    state.on_move_activation({
+        let ctl = Arc::clone(ctl);
+        move |old, new| {
+            ctl.change(move |s| {
+                bridge::move_activation(&mut s.button_map, old.as_str(), new.as_str())
+            });
+        }
+    });
     state.on_set_diagnostic({
         let ctl = Arc::clone(ctl);
         move |on| {

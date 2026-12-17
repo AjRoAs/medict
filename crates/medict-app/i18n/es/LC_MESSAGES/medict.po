@@ -1243,8 +1243,8 @@ msgstr "{} puntúa por su cuenta y medict cumple tus órdenes."
 msgid "Capitals"
 msgstr "Mayúsculas"
 
-msgid "medict starts every sentence with a capital and leaves the others as they are."
-msgstr "medict pone mayúscula al empezar cada frase y respeta las demás."
+msgid "medict starts with a capital after a period or a line break and continues in lowercase after a comma."
+msgstr "medict usa mayúscula tras un punto o un salto de línea y sigue en minúscula tras una coma."
 
 msgid "For reports that are delivered in capitals."
 msgstr "Para informes que se entregan en mayúsculas."
@@ -1671,3 +1671,63 @@ msgstr "Dictando sin el entrenamiento del modelo"
 
 msgid "Model Training Failed"
 msgstr "Error al entrenar el modelo"
+
+msgid "Move up"
+msgstr "Subir"
+
+msgid "Move down"
+msgstr "Bajar"
+
+msgid "Personal order"
+msgstr "Orden personal"
+
+msgid "Lowest error"
+msgstr "Menor error"
+
+msgid "Available to download"
+msgstr "Disponibles para descargar"
+
+msgid "FLEURS error ({}): {}%"
+msgstr "Error en FLEURS ({}): {} %"
+
+msgid "FLEURS test: lower error is better. Choose a language to compare results. The default is English. Models without results come last in each group."
+msgstr "En FLEURS, cuanto menor sea el error, mejor. Elige un idioma para comparar resultados. Por defecto se usa el inglés. Los modelos sin resultados aparecen al final de cada grupo."
+
+msgid "Use the arrows to reorder each group. Changes are saved automatically."
+msgstr "Usa las flechas para ordenar cada grupo. Los cambios se guardan automáticamente."
+
+msgid "Reset microphone position"
+msgstr "Restablecer posición del micrófono"
+
+msgid "Test the buttons and choose which one activates dictation in medict."
+msgstr "Prueba los botones y elige con cuál activar el dictado en medict."
+
+msgid "Press a button to highlight it. The outline marks the activation button."
+msgstr "Pulsa un botón para resaltarlo. El contorno indica el botón de activación."
+
+msgid "Also using the button interface: {}"
+msgstr "También tienen abierta la interfaz de botones: {}"
+
+msgid "Possible conflict with {}. The app is running, but button access is unconfirmed."
+msgstr "Posible conflicto con {}. La aplicación está abierta, pero no se pudo confirmar si recibe las pulsaciones."
+
+msgid "No other apps reported by the device."
+msgstr "El dispositivo no informa de otras aplicaciones."
+
+msgid "The system could not verify which apps receive button events."
+msgstr "El sistema no pudo verificar qué aplicaciones reciben las pulsaciones."
+
+msgid "Check again"
+msgstr "Volver a comprobar"
+
+msgid "Activation in medict"
+msgstr "Activación en medict"
+
+msgid "Current button: {}"
+msgstr "Botón actual: {}"
+
+msgid "This replaces the action on {} ({}) and frees the previous activation button."
+msgstr "Se sustituirá la acción de {} ({}) y se liberará el botón anterior."
+
+msgid "Change button"
+msgstr "Cambiar botón"

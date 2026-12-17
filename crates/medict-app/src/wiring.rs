@@ -206,7 +206,7 @@ fn core_event_loop(
             CoreEvent::NoticeCleared(code) => debug!("Notice cleared: {code:?}"),
             CoreEvent::Pasted { text } => info!("Pasted {} characters", text.chars().count()),
             // Only the overlay uses these (it got them above).
-            CoreEvent::Level(_) | CoreEvent::LiveText { .. } => {}
+            CoreEvent::Level(_) | CoreEvent::Spectrum(_) | CoreEvent::LiveText { .. } => {}
             CoreEvent::SettingsChanged | CoreEvent::ProfilesChanged => {
                 if let Some(core) = core.upgrade() {
                     let items = tray::profile_items(&core.profiles(), &core.active_profile().id);

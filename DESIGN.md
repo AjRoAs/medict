@@ -143,12 +143,12 @@ Rounder means bigger container. Pills and circles use half their height.
 
 ## Icons
 
-- Use `Icon`: SVG path data on a 24 × 24 grid, stroke only, round caps. No icon fonts, no emoji, no bitmaps in the windows.
+- Use `Icon`: SVG path data on a 24 × 24 grid, stroke only, round caps. No icon fonts, no emoji, no bitmaps for controls.
 - 18px with a 1.8px stroke by default; 16px or 14px with 2px when small.
 - An icon is decorative (`accessible-role: none`). Its button carries the name in `accessible-label`.
 - An icon-only button needs a `Tooltip` too, unless it is a universal transport control (play, pause, stop, seek).
 - The same meaning keeps the same path. Copy it from where it is already used.
-- The medict mark is the five-bar waveform in white on an `accent` tile; on the wizard's dark rail the colours swap.
+- Use `LogoMark` for the blue medict microphone with its medical cross and waveform. Keep its original colours on both themes.
 
 ## Components
 
@@ -210,8 +210,8 @@ Motion shows a state change or a live signal, nothing else.
 
 | What | Timing |
 |---|---|
-| Live level, pressed device button | 60 to 90ms |
-| Toggle, dictate button colour, pill resize | 150 to 160ms, `ease-out` when something moves |
+| Live level, pressed device button, microphone border | 60 to 90ms |
+| Toggle, pill resize | 150 to 160ms, `ease-out` when something moves |
 | Progress bar | 200ms |
 | Notice fading out | 500ms |
 
@@ -257,7 +257,7 @@ A page is a `PageHeader` (title and one-line subtitle), then sections: `SectionT
 4. Doubtful words, when there are any.
 5. Bottom bar on `rail`: counts, draft state, playback, always on top.
 
-The dictate button is a 40px circle: a microphone on `accent` at rest, a square on `record` with a halo that follows the level while recording, `accent-disabled` while busy.
+The dictate button is the floating microphone (`DictationFace`): the same 40px dark circle, green halo at rest, spectrum glow while recording and three dots while busy.
 
 ### Vocabulary and prompts
 
@@ -280,15 +280,16 @@ The dictate button is a 40px circle: a microphone on `accent` at rest, a square 
 
 ### Overlay
 
-A passive pill, bottom centre, 48px above the edge of the work area. It never takes the focus and clicks go through it, so it holds no controls. On Wayland there is no pill (the tray shows the state and notices become desktop notifications), so never put information only here.
+The floating microphone starts at bottom centre. A 48px target handles click to toggle, drag to move and right-click for the menu, without taking focus. The halo and bubble pass clicks through to the document. On Wayland there is no floating microphone (the tray shows the state and notices become desktop notifications), so never put information only here.
 
-- Recording and transcribing: 160 × 40px. Notice: 320 × 40px. Live text: a 420 × 160px panel with a 14px radius.
-- It floats over any application, so it has its own dark palette: `#15191ea6` background, `#ffffff40` hairline, white text, `#ffffffd9` italic for text that may still change, `#ff4d4d` and `#ff6b6b` for recording, `#f5b83d` for notices. These values stay in `overlay.slint`.
+- Visible while enabled with the dictation notepad closed. A 40px microphone has a 48px green standby halo. During recording the red and amber glow follows the microphone spectrum within a 104px square. Its intensity and shape update with each audio frame. Processing replaces the microphone with three dots.
+- The 540 × 280px window reserves space on the side facing into the work area for a speech bubble with a 14px radius. Notices use 320 × 40px and live text grows to 420 × 160px.
+- It floats over any application, so it has its own dark palette: `#15191ef5` background, `#ffffff40` hairline, white text, `#ffffffd9` italic for text that may still change, `#49df98` for standby and `#ff5344` for recording, `#f5b83d` for notices. The static colours stay in `overlay.slint`. The live glow comes from `src/overlay/corona.rs`.
 - A notice stays for 4s, including its 500ms fade.
 
 ### Tray
 
-- One icon per state: idle, recording, transcribing. Light glyphs on a dark taskbar, dark glyphs on a light one, so a new state needs both files.
+- The idle icon uses the full-colour medict mark. Recording, transcribing and warnings use light glyphs on a dark taskbar and dark glyphs on a light one.
 - The warning badge only marks the idle icon. The tooltip carries the notice title.
 - Order: the dictation action, then profile, notepad and anchor, a separator, Settings, Disable/Enable medict, Quit.
 - While disabled the icon stays idle and the tooltip says so.
@@ -311,7 +312,6 @@ The current code breaks these rules. Do not copy them. Fixing one is a change of
 - `Progress` (`settings/models.slint`), `Hint`, `Card` and `Divider` (through `settings/widgets.slint`) are imported by the wizard from the settings folder.
 - `FilterPill` fills with `text` when selected, unlike every other selected state, and `ButtonChip` (`settings/devices.slint`) has a glow when pressed.
 - `IconButton` in `settings/text.slint` duplicates `IconBtn`, and has no tooltip.
-- `about.slint` and `wizard.slint` redraw the mark instead of using `LogoMark`.
 - `settings/devices.slint` puts 22px between sections instead of 20px or 24px.
 
 **Text**

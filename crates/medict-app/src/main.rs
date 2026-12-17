@@ -4,6 +4,7 @@
 //! `medict`: the desktop app. Starts the core and the dictation-device
 //! monitor, wires them to the tray, and runs the Slint event loop.
 
+mod device_usage;
 mod format_ui;
 mod glass;
 mod jobs;
@@ -293,7 +294,8 @@ fn run(
     glass::install(&format_window);
     let overlay =
         overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
-    let overlay = overlay::install(overlay);
+    let input = overlay_native::creating_overlay(OverlayInput::new)
+        .context("creating the microphone controls")?;
 
     let (core, core_events) = Core::start(CoreConfig {
         paths: paths.clone(),
@@ -302,6 +304,7 @@ fn run(
     })?;
     let core = Arc::new(core);
     glass::set_dark(core.settings().dark_mode);
+    let overlay = overlay::install(overlay, input, tray.as_weak(), Arc::downgrade(&core));
 
     let devices_dir = paths.data_dir.join("devices");
     let (profiles, bad_profiles) = load_profiles(&devices_dir);
@@ -416,6 +419,8 @@ fn run(
         });
     }
 
+    // Show standby even when no dictation event has arrived yet.
+    overlay.event(&medict_core::CoreEvent::EnabledChanged(core.enabled()));
     wiring::run(
         Arc::downgrade(&core),
         core_events,

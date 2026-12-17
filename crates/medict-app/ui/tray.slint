@@ -44,15 +44,14 @@ export component Tray inherits SystemTrayIcon {
         + (notice == NoticeKind.none ? "" : " — " + NoticeText.title(notice));
     title: "medict";
 
-    // Light glyphs on a dark taskbar, dark glyphs on a light one. The warning
-    // badge only marks the idle icon; busy states keep their own icon.
+    // Keep the taskbar-specific glyphs for recording, processing and warnings.
     icon: state == TrayState.recording
         ? (light-taskbar ? @image-url("../assets/tray_recording_dark.png") : @image-url("../assets/tray_recording.png"))
         : state == TrayState.transcribing
         ? (light-taskbar ? @image-url("../assets/tray_transcribing_dark.png") : @image-url("../assets/tray_transcribing.png"))
         : notice != NoticeKind.none
         ? (light-taskbar ? @image-url("../assets/tray_idle_warning_dark.png") : @image-url("../assets/tray_idle_warning.png"))
-        : (light-taskbar ? @image-url("../assets/tray_idle_dark.png") : @image-url("../assets/tray_idle.png"));
+        : @image-url("../assets/64x64.png");
 
     clicked => { root.open-settings(); }
 

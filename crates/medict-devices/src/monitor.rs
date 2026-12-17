@@ -129,6 +129,8 @@ fn match_profile<'a>(profiles: &'a [DeviceProfile], d: &RawDevice) -> Option<&'a
 
 struct Entry {
     info: DeviceInfo,
+    path: String,
+    buttons: Vec<crate::DictationButton>,
     led_tx: Sender<LedSpec>,
     leds: Vec<LedSpec>,
 }
@@ -226,6 +228,14 @@ impl DeviceMonitor {
         v
     }
 
+    /// HID interfaces and supported controls for the settings diagnostic.
+    pub fn interfaces(&self) -> Vec<(String, Vec<crate::DictationButton>)> {
+        lock(&self.shared.devices)
+            .values()
+            .map(|e| (e.path.clone(), e.buttons.clone()))
+            .collect()
+    }
+
     /// Turn every LED off, stop all threads and wait for them (about one read
     /// timeout at most). Later LED changes do nothing. May be called again.
     pub fn stop(&self) {
@@ -294,6 +304,8 @@ fn poll_once(
             id.clone(),
             Entry {
                 info: info.clone(),
+                path: raw.path.clone(),
+                buttons: profile.buttons.iter().map(|b| b.button).collect(),
                 led_tx,
                 leds: profile.leds.clone(),
             },

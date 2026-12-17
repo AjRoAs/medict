@@ -1,138 +1,118 @@
-// The floating pill (spec §6.2): a small passive window that shows the
-// dictation state. Rust (`src/overlay.rs`) feeds it and sizes/places the
-// window; this file only draws.
-//
-// * recording: a level bar
-// * transcribing: three bouncing dots
-// * preview: the live text, `committed` normal and `tentative` dimmed
-// * notice: the translated title of the latest notice, fading out
-
+// Passive microphone and speech bubble. The native window never takes focus.
 import { NoticeKind, NoticeText } from "notice.slint";
-import { Icon } from "theme.slint";
+import { Icon, DictationFace } from "theme.slint";
 
-export enum OverlayMode { recording, transcribing, preview, notice }
+export enum OverlayMode { standby, recording, transcribing, preview, notice }
 
 export component Overlay inherits Window {
-    in property <OverlayMode> mode: OverlayMode.recording;
-    /// Mic level, already scaled to 0..1 for display.
-    in property <float> level: 0;
+    in property <OverlayMode> mode: OverlayMode.standby;
+    in property <bool> listening;
+    in property <image> corona;
     in property <string> committed;
     in property <string> tentative;
     in property <NoticeKind> notice: NoticeKind.none;
-    /// The notice is on its way out.
-    in property <bool> notice-fading: false;
-    /// The window is on screen (animations only run then). Off, nothing is
-    /// drawn, so a hidden window never keeps a stale frame.
-    in property <bool> on-screen: false;
-    /// Dictation goes into the notepad: the recording pill says so.
-    in property <bool> notepad: false;
-    /// Dictation goes into a field of this application (anchored); empty: no anchor.
+    in property <bool> notice-fading;
+    in property <bool> on-screen;
     in property <string> anchor-app;
-    /// Size of the pill/panel inside the window, which is always as big as
-    /// the largest of them: resizing a transparent window is where platforms
-    /// leave stale frames behind. The window is click-through, so the empty
-    /// part never gets in the way.
-    in property <length> content-width: 160px;
-    in property <length> content-height: 40px;
+    in property <length> center-x;
+    in property <length> center-y;
+    // 0 above, 1 below, 2 on the left, 3 on the right.
+    in property <int> side;
+    in property <length> content-width;
+    in property <length> content-height;
 
     title: "medict overlay";
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    preferred-width: 420px;
-    preferred-height: 160px;
+    default-font-size: 14px;
+    preferred-width: 540px;
+    preferred-height: 280px;
 
-    out property <bool> panel: mode == OverlayMode.preview;
+    private property <bool> busy: mode == OverlayMode.transcribing || (mode == OverlayMode.preview && !listening);
+    private property <color> surface: #15191ef5;
 
+    // Reserve the full halo diameter so the microphone never moves with speech.
     if root.on-screen: Rectangle {
-        width: root.content-width;
-        height: root.content-height;
-        x: (parent.width - self.width) / 2;
-        y: parent.height - self.height;
-        animate width, height { duration: 160ms; easing: ease-out; }
-        background: #15191ea6;
-        border-radius: root.panel ? 14px : self.height / 2;
+        width: 104px;
+        height: 104px;
+        x: root.center-x - self.width / 2;
+        y: root.center-y - self.height / 2;
+        DictationFace {
+            x: 32px;
+            y: 32px;
+            recording: root.listening;
+            corona: root.corona;
+            busy: root.busy;
+        }
+        if root.listening && root.anchor-app != "": Rectangle {
+            x: root.side == 3 || root.center-x + 56px + self.width > root.width
+                ? -self.width - 4px : parent.width + 4px;
+            y: 38px;
+            height: 28px;
+            width: min(150px, anchor-label.preferred-width + 40px);
+            border-radius: 14px;
+            background: root.surface;
+            Icon {
+                x: 10px;
+                y: 7px;
+                width: 14px;
+                height: 14px;
+                tint: #FFFFFF;
+                commands: "M12 3a2 2 0 1 0 0.01 0 M12 7v14 M8 10h8 M5 14a7 7 0 0 0 14 0";
+            }
+            anchor-label := Text {
+                x: 30px;
+                width: parent.width - 40px;
+                height: parent.height;
+                text: root.anchor-app;
+                font-size: 12px;
+                color: #FFFFFF;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if root.on-screen && (root.mode == OverlayMode.preview || root.mode == OverlayMode.notice): Rectangle {
+        width: min(root.width, root.content-width);
+        height: root.mode == OverlayMode.preview ? min(root.content-height, live.preferred-height) : root.content-height;
+        x: root.side == 2 ? root.center-x - 68px - self.width
+            : root.side == 3 ? root.center-x + 68px
+            : clamp(root.center-x - self.width / 2, 0px, parent.width - self.width);
+        y: root.side == 0 ? root.center-y - 68px - self.height
+            : root.side == 1 ? root.center-y + 68px
+            : clamp(root.center-y - self.height / 2, 0px, parent.height - self.height);
+        background: root.surface;
+        border-radius: 14px;
         border-width: 1px;
         border-color: #ffffff40;
         opacity: root.notice-fading ? 0 : 1;
         animate opacity { duration: 500ms; easing: ease-in-out; }
-
-        // Recording: red dot + level bar.
-        if root.mode == OverlayMode.recording: HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            spacing: 10px;
-            alignment: stretch;
-            Rectangle {
-                width: 10px;
-                height: 10px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 5px;
-                background: #ff4d4d;
-            }
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                height: 8px;
-                border-radius: 4px;
-                background: #ffffff26;
-                Rectangle {
-                    x: 0;
-                    width: max(8px, parent.width * clamp(root.level, 0, 1));
-                    height: parent.height;
-                    border-radius: 4px;
-                    background: #ff6b6b;
-                    animate width { duration: 90ms; easing: ease-out; }
-                }
-            }
-            if root.notepad: Icon {
-                y: (parent.height - self.height) / 2;
-                width: 16px;
-                height: 16px;
-                tint: #ffffffcc;
-                commands: "M6 3h9l4 4v14h-13z M9 11h7 M9 15h7 M9 19h4";
-            }
-            if !root.notepad && root.anchor-app != "": HorizontalLayout {
-                spacing: 4px;
-                Icon {
-                    y: (parent.height - self.height) / 2;
-                    width: 14px;
-                    height: 14px;
-                    tint: #ffffffcc;
-                    commands: "M12 3a2 2 0 1 0 0.01 0 M12 7v14 M8 10h8 M5 14a7 7 0 0 0 14 0";
-                }
-                Text {
-                    max-width: 52px;
-                    text: root.anchor-app;
-                    font-size: 11px;
-                    color: #ffffffcc;
-                    overflow: elide;
-                    vertical-alignment: center;
-                }
-            }
+        Path {
+            width: root.side < 2 ? 20px : 10px;
+            height: root.side < 2 ? 10px : 20px;
+            x: root.side == 2 ? parent.width - 1px : root.side == 3 ? -9px
+                : clamp(root.center-x - parent.x - 10px, 14px, parent.width - 34px);
+            y: root.side == 0 ? parent.height - 1px : root.side == 1 ? -9px
+                : clamp(root.center-y - parent.y - 10px, 6px, parent.height - 26px);
+            viewbox-width: root.side < 2 ? 20 : 10;
+            viewbox-height: root.side < 2 ? 10 : 20;
+            commands: root.side == 0 ? "M0 0 L8 8 Q10 10 12 8 L20 0 Z"
+                : root.side == 1 ? "M0 10 L8 2 Q10 0 12 2 L20 10 Z"
+                : root.side == 2 ? "M0 0 L8 8 Q10 10 8 12 L0 20 Z"
+                : "M10 0 L2 8 Q0 10 2 12 L10 20 Z";
+            fill: root.surface;
+            accessible-role: none;
         }
-
-        // Transcribing: three bouncing dots.
-        if root.mode == OverlayMode.transcribing: Rectangle {
-            for i in 3: Rectangle {
-                width: 10px;
-                height: 10px;
-                border-radius: 5px;
-                background: #ffffff;
-                x: (parent.width - 50px) / 2 + i * 20px;
-                y: (parent.height - self.height) / 2
-                    + (root.on-screen ? -5px * sin((animation-tick() / 1ms * 0.4deg) - i * 70deg) : 0px);
-                opacity: 0.55 + 0.45 * (root.on-screen ? (sin((animation-tick() / 1ms * 0.4deg) - i * 70deg) + 1) / 2 : 0.5);
-            }
-        }
-
-        // Preview: live text, committed then tentative.
-        if root.mode == OverlayMode.preview: VerticalLayout {
+        live := VerticalLayout {
+            visible: root.mode == OverlayMode.preview;
             padding: 14px;
             spacing: 6px;
             alignment: end;
             if root.committed != "": Text {
                 text: root.committed;
-                color: #ffffff;
+                color: #FFFFFF;
                 font-size: 15px;
                 wrap: word-wrap;
                 overflow: elide;
@@ -146,7 +126,6 @@ export component Overlay inherits Window {
                 overflow: elide;
             }
         }
-
         // Notice: dot + translated title.
         if root.mode == OverlayMode.notice: HorizontalLayout {
             padding-left: 16px;
@@ -167,6 +146,59 @@ export component Overlay inherits Window {
                 vertical-alignment: center;
                 overflow: elide;
             }
+        }
+    }
+}
+
+// Only this target receives mouse events. The larger visual window stays
+// click-through over the document, including the live text and the glow.
+export component OverlayInput inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    preferred-width: 48px;
+    preferred-height: 48px;
+    background: #00000001;
+    in property <bool> listening;
+    in property <bool> busy;
+    callback toggle();
+    callback settings();
+    callback notepad();
+    callback reset-position();
+    callback save-position();
+    callback move-by(float, float);
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: root.listening ? @tr("Stop Dictation") : @tr("Start Dictation");
+                enabled: !root.busy;
+                activated => { root.toggle(); }
+            }
+            MenuItem { title: @tr("Dictation notepad"); activated => { root.notepad(); } }
+            MenuItem { title: @tr("Settings"); activated => { root.settings(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Reset microphone position"); activated => { root.reset-position(); } }
+        }
+        touch := TouchArea {
+            private property <bool> dragging;
+            mouse-cursor: self.dragging && self.pressed ? grabbing : grab;
+            accessible-role: button;
+            accessible-label: root.listening ? @tr("Stop Dictation") : @tr("Start Dictation");
+            accessible-enabled: !root.busy;
+            accessible-action-default => { if !root.busy { root.toggle(); } }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    self.dragging = false;
+                } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && self.dragging {
+                    root.save-position();
+                }
+            }
+            moved => {
+                if self.pressed && (self.dragging || abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                    self.dragging = true;
+                    root.move-by((self.mouse-x - self.pressed-x) / 1px, (self.mouse-y - self.pressed-y) / 1px);
+                }
+            }
+            clicked => { if !self.dragging && !root.busy { root.toggle(); } }
         }
     }
 }

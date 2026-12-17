@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
 import { ErrorBar, Keycap } from "widgets.slint";
-import { Theme, Icon } from "../theme.slint";
+import { Theme, Icon, LogoMark } from "../theme.slint";
 import { GeneralPage } from "general.slint";
 import { ModelsPage } from "models.slint";
 import { TextPage } from "text.slint";
@@ -14,19 +14,6 @@ import { GlassBackdrop, WindowButtons } from "../frame.slint";
 import { Glass } from "../glass.slint";
 
 export { SettingsState, SettingsError } from "state.slint";
-
-/// The medict mark: a waveform on an accent tile.
-export component LogoMark inherits Rectangle {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    background: Theme.accent;
-    Icon {
-        tint: #FFFFFF;
-        stroke-width: 2.2px;
-        commands: "M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2";
-    }
-}
 
 component Sidebar inherits Rectangle {
     in property <string> version;
@@ -213,6 +200,8 @@ export component SettingsWindow inherits Window {
     changed page => {
         if (root.page != 3) {
             SettingsState.leave-devices();
+        } else {
+            SettingsState.inspect-devices();
         }
     }
 

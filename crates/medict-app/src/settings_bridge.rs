@@ -298,6 +298,23 @@ pub fn set_button_action(
     map.insert(button.to_string(), action);
 }
 
+/// Move the chosen activation without changing the device firmware or the
+/// press/hold behaviour. Explicit None prevents the old default returning.
+pub fn move_activation(map: &mut BTreeMap<String, ButtonAction>, old: &str, new: &str) {
+    if old == new || new.is_empty() {
+        return;
+    }
+    let action = match map.get(old) {
+        Some(a @ (ButtonAction::ToggleRecording | ButtonAction::HoldToRecord)) => a.clone(),
+        None if old.is_empty() => ButtonAction::ToggleRecording,
+        _ => return,
+    };
+    if !old.is_empty() {
+        map.insert(old.into(), ButtonAction::None);
+    }
+    map.insert(new.into(), action);
+}
+
 // Chunking.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,6 +409,7 @@ pub struct ModelRowData {
     pub trainable: bool,
     /// 0..1, higher is faster; 0 when not measured.
     pub speed: f32,
+    pub error_percent: Option<f64>,
     pub downloaded: bool,
     pub downloading: bool,
     pub selected: bool,
@@ -420,6 +438,7 @@ pub fn model_rows(
             vocabulary: m.supports_vocabulary(),
             trainable: m.supports_lora_training(),
             speed: m.speed_score,
+            error_percent: None,
             downloaded: m.is_downloaded,
             downloading: m.is_downloading,
             selected: selected == Some(m.id.as_str()),
@@ -450,6 +469,9 @@ pub enum ModelSort {
     FastestFirst,
     MostLanguages,
     Family,
+    LowestError,
+    Name,
+    Custom,
 }
 
 impl ModelSort {
@@ -460,6 +482,9 @@ impl ModelSort {
             3 => Self::FastestFirst,
             4 => Self::MostLanguages,
             5 => Self::Family,
+            6 => Self::LowestError,
+            7 => Self::Name,
+            8 => Self::Custom,
             _ => Self::Recommended,
         }
     }
@@ -469,6 +494,7 @@ impl ModelSort {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModelQuery {
     pub sort: ModelSort,
+    pub order: Vec<String>,
     /// A language code the model must hear ("" for any).
     pub language: String,
     /// The architecture the model must have ("" for any).
@@ -493,7 +519,28 @@ pub fn query_models(rows: &[ModelRowData], query: &ModelQuery) -> Vec<ModelRowDa
         })
         .cloned()
         .collect();
+    let language = if query.language.is_empty() {
+        "en"
+    } else {
+        &query.language
+    };
+    for row in &mut out {
+        row.error_percent = medict_core::models::catalog::fleurs_error(&row.id, language);
+    }
     match query.sort {
+        ModelSort::LowestError => out.sort_by(|a, b| {
+            a.error_percent
+                .unwrap_or(f64::INFINITY)
+                .total_cmp(&b.error_percent.unwrap_or(f64::INFINITY))
+        }),
+        ModelSort::Name => out.sort_by_cached_key(|r| r.name.to_lowercase()),
+        ModelSort::Custom => out.sort_by_key(|r| {
+            query
+                .order
+                .iter()
+                .position(|id| id == &r.id)
+                .unwrap_or(usize::MAX)
+        }),
         ModelSort::Recommended => {}
         ModelSort::SmallestFirst => out.sort_by_key(|r| r.size_mb),
         ModelSort::LargestFirst => out.sort_by_key(|r| std::cmp::Reverse(r.size_mb)),
@@ -504,6 +551,8 @@ pub fn query_models(rows: &[ModelRowData], query: &ModelQuery) -> Vec<ModelRowDa
         }
         ModelSort::Family => out.sort_by(|a, b| a.family.cmp(&b.family)),
     }
+    // Stable partition keeps the chosen ordering inside each group.
+    out.sort_by_key(|r| !r.downloaded);
     out
 }
 
@@ -607,11 +656,14 @@ mod tests {
             shortcut: "ctrl+shift+f9".into(),
             activation: Activation::Hold,
             model: Some("some/model".into()),
+            model_order: Vec::new(),
             language: "es".into(),
             active_profile: "cardio".into(),
             autostart: true,
             start_hidden: true,
             dark_mode: true,
+            // Not on the settings window: dragging the microphone saves it.
+            overlay_position: None,
             mute_while_recording: true,
             chunking: ChunkingSettings {
                 target_secs: 12.0,
@@ -725,6 +777,18 @@ mod tests {
         let names = button_names(&map);
         assert_eq!(names.len(), 13);
         assert_eq!(names.last().map(String::as_str), Some("Other(7)"));
+    }
+
+    #[test]
+    fn moving_activation_preserves_mode_and_unmaps_old_key() {
+        let mut map = Settings::default().button_map;
+        move_activation(&mut map, "Record", "F2");
+        assert_eq!(map["F2"], ButtonAction::ToggleRecording);
+        assert_eq!(map["Record"], ButtonAction::None);
+        move_activation(&mut map, "Trigger", "F3");
+        assert_eq!(map["F3"], ButtonAction::HoldToRecord);
+        assert_eq!(map["Trigger"], ButtonAction::None);
+        assert_eq!(map["Play"], ButtonAction::PlayDictationAudio);
     }
 
     #[test]
@@ -959,6 +1023,7 @@ mod tests {
             vocabulary: family != "moonshine",
             trainable: family == "whisper",
             speed,
+            error_percent: None,
             downloaded: id == "b",
             downloading: false,
             selected: false,
@@ -974,18 +1039,33 @@ mod tests {
             query_models(&rows, q).into_iter().map(|r| r.id).collect()
         };
         let mut q = ModelQuery::default();
-        assert_eq!(ids(&q), ["a", "b", "c"]);
+        assert_eq!(ids(&q), ["b", "a", "c"]);
+        q.sort = ModelSort::Custom;
+        q.order = vec!["c".into(), "b".into(), "a".into()];
+        assert_eq!(ids(&q), ["b", "c", "a"]);
+        q.sort = ModelSort::Name;
+        assert_eq!(ids(&q), ["b", "a", "c"]);
         q.sort = ModelSort::from_index(1);
         assert_eq!(ids(&q), ["b", "c", "a"]);
         q.sort = ModelSort::LargestFirst;
-        assert_eq!(ids(&q), ["a", "c", "b"]);
+        assert_eq!(ids(&q), ["b", "a", "c"]);
         q.sort = ModelSort::FastestFirst;
         assert_eq!(ids(&q), ["b", "c", "a"]);
         q.sort = ModelSort::MostLanguages;
-        assert_eq!(ids(&q), ["c", "b", "a"]);
+        assert_eq!(ids(&q), ["b", "c", "a"]);
         q.sort = ModelSort::Family;
-        assert_eq!(ids(&q), ["c", "b", "a"]);
+        assert_eq!(ids(&q), ["b", "c", "a"]);
+        let measured = "handy-computer/cohere-transcribe-2.0-gguf/cohere-transcribe-2.0-Q8_0.gguf";
+        let candidates = [
+            row("unknown", 200, 0.0, &["es"], "custom"),
+            row(measured, 300, 0.0, &["es", "en"], "cohere"),
+        ];
+        q.sort = ModelSort::LowestError;
+        let ranked = query_models(&candidates, &q);
+        assert_eq!(ranked[0].error_percent, Some(3.27));
+        assert_eq!(ranked[1].error_percent, None);
         q.language = "es".into();
+        assert_eq!(query_models(&candidates, &q)[0].error_percent, Some(2.92));
         q.vocabulary = true;
         assert_eq!(ids(&q), ["b"]);
         q.downloaded = true;

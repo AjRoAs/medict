@@ -614,6 +614,7 @@ impl AudioRecordingManager {
                 }
                 let mean = levels.iter().sum::<f32>() / levels.len() as f32;
                 host.emit(CoreEvent::Level(mean.clamp(0.0, 1.0)));
+                host.emit(CoreEvent::Spectrum(levels));
             })
         };
         let on_audio: AudioFrameCallback = Arc::new(move |frame| stream.feed(frame));

@@ -1,6 +1,6 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Hint, Card } from "widgets.slint";
-import { Theme, Icon } from "../theme.slint";
+import { Theme, LogoMark } from "../theme.slint";
 
 /// Name, version, licence and credits, at the end of the Advanced page.
 export component AboutCard inherits Card {
@@ -13,19 +13,7 @@ export component AboutCard inherits Card {
         spacing: 16px;
         VerticalLayout {
             alignment: start;
-            Rectangle {
-                width: 44px;
-                height: 44px;
-                border-radius: 12px;
-                background: Theme.accent;
-                Icon {
-                    width: 24px;
-                    height: 24px;
-                    tint: #FFFFFF;
-                    stroke-width: 2.2px;
-                    commands: "M4 10v4 M8 7v10 M12 4v16 M16 8v8 M20 11v2";
-                }
-            }
+            LogoMark { width: 44px; height: 44px; }
         }
         VerticalLayout {
             horizontal-stretch: 1;

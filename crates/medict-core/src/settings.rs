@@ -238,6 +238,8 @@ pub struct Settings {
     pub shortcut: String,
     pub activation: Activation,
     pub model: Option<String>,
+    /// Registry ids in the user's preferred order on the Models page.
+    pub model_order: Vec<String>,
     /// "auto" | "es" | "en"
     pub language: String,
     pub active_profile: String,
@@ -245,6 +247,8 @@ pub struct Settings {
     pub start_hidden: bool,
     /// Dark colours in every window.
     pub dark_mode: bool,
+    /// Floating microphone centre in physical desktop coordinates.
+    pub overlay_position: Option<(i32, i32)>,
     pub mute_while_recording: bool,
     pub chunking: ChunkingSettings,
     pub streaming_output: StreamingOutput,
@@ -290,11 +294,13 @@ impl Default for Settings {
             .to_string(),
             activation: Activation::default(),
             model: None,
+            model_order: Vec::new(),
             language: "auto".to_string(),
             active_profile: "general".to_string(),
             autostart: false,
             start_hidden: false,
             dark_mode: false,
+            overlay_position: None,
             mute_while_recording: false,
             chunking: ChunkingSettings::default(),
             streaming_output: StreamingOutput::default(),
@@ -344,11 +350,13 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         shortcut,
         activation,
         model,
+        model_order,
         language,
         active_profile,
         autostart,
         start_hidden,
         dark_mode,
+        overlay_position,
         mute_while_recording,
         chunking,
         streaming_output,
@@ -373,11 +381,13 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         shortcut,
         activation,
         model,
+        model_order,
         language,
         active_profile,
         autostart,
         start_hidden,
         dark_mode,
+        overlay_position,
         mute_while_recording,
         chunking,
         streaming_output,
@@ -536,6 +546,25 @@ impl SettingsStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn floating_position_survives_restart_and_independent_edits() {
+        let base: Settings = serde_json::from_str("{}").expect("legacy settings");
+        assert_eq!(base.overlay_position, None);
+        let mut current = base.clone();
+        let mut dragged = base.clone();
+        dragged.overlay_position = Some((-750, 948));
+        apply_changes(&base, &dragged, &mut current);
+        let mut edited = base.clone();
+        edited.dark_mode = true;
+        apply_changes(&base, &edited, &mut current);
+        let json = serde_json::to_string(&current).expect("save");
+        let mut restored: Settings = serde_json::from_str(&json).expect("load");
+        assert_eq!(restored.overlay_position, dragged.overlay_position);
+        apply_changes(&dragged, &base, &mut restored);
+        assert_eq!(restored.overlay_position, None);
+        assert!(restored.dark_mode);
+    }
+
     use super::*;
 
     #[test]

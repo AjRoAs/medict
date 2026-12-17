@@ -337,7 +337,7 @@ component PunctuationTab inherits VerticalLayout {
     }
     ChoiceCard {
         title: @tr("Capitals");
-        hint: FormatState.capitals == 0 ? @tr("medict starts every sentence with a capital and leaves the others as they are.")
+        hint: FormatState.capitals == 0 ? @tr("medict starts with a capital after a period or a line break and continues in lowercase after a comma.")
             : FormatState.capitals == 2 ? @tr("For reports that are delivered in capitals.")
             : root.plain ? @tr("{} gives everything in lower case.", FormatState.model-name)
             : @tr("medict doesn't touch the capitals.");

@@ -1243,8 +1243,8 @@ msgstr "{} punctuates on its own, and medict follows your commands."
 msgid "Capitals"
 msgstr "Capitals"
 
-msgid "medict starts every sentence with a capital and leaves the others as they are."
-msgstr "medict starts every sentence with a capital and leaves the others as they are."
+msgid "medict starts with a capital after a period or a line break and continues in lowercase after a comma."
+msgstr "medict starts with a capital after a period or a line break and continues in lowercase after a comma."
 
 msgid "For reports that are delivered in capitals."
 msgstr "For reports that are delivered in capitals."
@@ -1671,3 +1671,63 @@ msgstr "Dictating Without the Model's Training"
 
 msgid "Model Training Failed"
 msgstr "Model Training Failed"
+
+msgid "Move up"
+msgstr "Move up"
+
+msgid "Move down"
+msgstr "Move down"
+
+msgid "Personal order"
+msgstr "Personal order"
+
+msgid "Lowest error"
+msgstr "Lowest error"
+
+msgid "Available to download"
+msgstr "Available to download"
+
+msgid "FLEURS error ({}): {}%"
+msgstr "FLEURS error ({}): {}%"
+
+msgid "FLEURS test: lower error is better. Choose a language to compare results. The default is English. Models without results come last in each group."
+msgstr "FLEURS test: lower error is better. Choose a language to compare results. The default is English. Models without results come last in each group."
+
+msgid "Use the arrows to reorder each group. Changes are saved automatically."
+msgstr "Use the arrows to reorder each group. Changes are saved automatically."
+
+msgid "Reset microphone position"
+msgstr "Reset microphone position"
+
+msgid "Test the buttons and choose which one activates dictation in medict."
+msgstr "Test the buttons and choose which one activates dictation in medict."
+
+msgid "Press a button to highlight it. The outline marks the activation button."
+msgstr "Press a button to highlight it. The outline marks the activation button."
+
+msgid "Also using the button interface: {}"
+msgstr "Also using the button interface: {}"
+
+msgid "Possible conflict with {}. The app is running, but button access is unconfirmed."
+msgstr "Possible conflict with {}. The app is running, but button access is unconfirmed."
+
+msgid "No other apps reported by the device."
+msgstr "No other apps reported by the device."
+
+msgid "The system could not verify which apps receive button events."
+msgstr "The system could not verify which apps receive button events."
+
+msgid "Check again"
+msgstr "Check again"
+
+msgid "Activation in medict"
+msgstr "Activation in medict"
+
+msgid "Current button: {}"
+msgstr "Current button: {}"
+
+msgid "This replaces the action on {} ({}) and frees the previous activation button."
+msgstr "This replaces the action on {} ({}) and frees the previous activation button."
+
+msgid "Change button"
+msgstr "Change button"

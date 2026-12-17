@@ -10,6 +10,7 @@
 //! `slint::invoke_from_event_loop`.
 
 use crate::markdown::{self, Prefix};
+use crate::overlay::corona::Corona;
 use crate::spelling::{self, Speller};
 use crate::{
     DoubtfulWord, NotepadConfirm, NotepadCopy, NotepadDictation, NotepadFormat, NotepadWindow,
@@ -146,8 +147,10 @@ impl Doc {
         let glued = self.text[..at]
             .chars()
             .next_back()
-            .is_some_and(|c| !c.is_whitespace())
-            && text.chars().next().is_some_and(|c| !c.is_whitespace());
+            .is_some_and(|c| !c.is_whitespace() && c != '(')
+            && text.chars().next().is_some_and(|c| {
+                !c.is_whitespace() && !matches!(c, ',' | '.' | ';' | ':' | '?' | '!' | ')')
+            });
         let sep = if glued { " " } else { "" };
         self.replace(at..at, &format!("{sep}{text}"));
         let range = at + sep.len()..at + sep.len() + text.len();
@@ -333,6 +336,7 @@ struct Snapshot {
 
 struct Notepad {
     window: NotepadWindow,
+    corona: Corona,
     core: Weak<Core>,
     doc: Doc,
     undo: Vec<Snapshot>,
@@ -441,6 +445,13 @@ impl TextTarget for NotepadTarget {
         ask(move |n| n.insert_dictated(&text))
     }
 
+    fn insertion_context(&self) -> Result<(String, usize), TargetError> {
+        ask(|n| {
+            let anchor = usize::try_from(n.window.get_anchor()).unwrap_or(0);
+            Ok((n.window.get_text().to_string(), n.cursor().min(anchor)))
+        })
+    }
+
     fn read_text(&self) -> Result<String, TargetError> {
         ask(|n| Ok(n.doc.text.clone()))
     }
@@ -477,6 +488,7 @@ pub fn install(window: NotepadWindow, core: Weak<Core>, data_dir: PathBuf) {
     });
     let notepad = Notepad {
         window,
+        corona: Corona::default(),
         core,
         doc: Doc::default(),
         undo: Vec::new(),
@@ -538,6 +550,17 @@ pub fn core_event(event: &CoreEvent) {
         later(move |n| {
             n.window.set_dictation(dictation);
             n.window.set_level(0.0);
+            n.corona = Corona::default();
+            n.window.set_corona(n.corona.image());
+        });
+    }
+    if let CoreEvent::Spectrum(bands) = event {
+        let bands = bands.clone();
+        later(move |n| {
+            if n.is_open() && n.window.get_dictation() == NotepadDictation::Recording {
+                n.corona.update(&bands);
+                n.window.set_corona(n.corona.image());
+            }
         });
     }
     if let CoreEvent::Level(raw) = event {
@@ -715,6 +738,8 @@ impl Notepad {
         }
         if let Err(e) = self.window.show() {
             warn!("Showing the notepad: {e}");
+        } else {
+            crate::overlay::set_notepad_open(true);
         }
         self.window.invoke_focus_editor();
     }
@@ -774,6 +799,8 @@ impl Notepad {
         self.window.set_confirm(NotepadConfirm::None);
         if let Err(e) = self.window.hide() {
             warn!("Hiding the notepad: {e}");
+        } else {
+            crate::overlay::set_notepad_open(false);
         }
         info!("Dictation notepad closed");
     }

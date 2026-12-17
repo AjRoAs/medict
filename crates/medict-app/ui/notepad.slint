@@ -5,7 +5,7 @@
 // subset of `src/markdown.rs`: the toolbar writes it, the preview renders it.
 
 import { ComboBox } from "std-widgets.slint";
-import { Theme, Btn, IconBtn, TipIconBtn, Toggle, Badge, Icon } from "theme.slint";
+import { Theme, DictationFace, Btn, IconBtn, TipIconBtn, Toggle, Badge, Icon } from "theme.slint";
 import { GlassBackdrop, WindowButtons } from "frame.slint";
 import { Glass } from "glass.slint";
 
@@ -45,11 +45,11 @@ export enum NotepadFormat { bold, italic, heading, bullet, numbered }
 /// What "copy as" puts on the clipboard.
 export enum NotepadCopy { plain, rich, html, markdown }
 
-/// The round dictate button: a halo that follows the mic level while
-/// recording.
+/// The round dictate button: the floating microphone, here with focus and
+/// hover.
 component DictateButton inherits Rectangle {
     in property <NotepadDictation> state;
-    in property <float> level;
+    in property <image> corona;
     in property <string> label;
     callback clicked();
     width: 40px;
@@ -62,30 +62,12 @@ component DictateButton inherits Rectangle {
             root.clicked();
         }
     }
-    Rectangle {
-        property <length> size: root.state == NotepadDictation.recording ? 44px + 16px * clamp(root.level, 0, 1) : 40px;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: self.size;
-        height: self.size;
-        border-radius: self.size / 2;
-        background: root.state == NotepadDictation.recording ? Theme.record.with-alpha(0.22) : transparent;
-        animate width, height { duration: 90ms; easing: ease-out; }
-    }
-    Rectangle {
-        border-radius: 20px;
-        background: root.state == NotepadDictation.busy ? Theme.accent-disabled
-            : root.state == NotepadDictation.recording ? (ta.pressed ? #A82522 : ta.has-hover ? #BC2C28 : Theme.record)
-            : (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent);
-        animate background { duration: 150ms; }
-        Icon {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            commands: root.state == NotepadDictation.recording ? "M8 8h8v8h-8z"
-                : "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0v-6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3";
-            stroke-width: 2px;
-            tint: #FFFFFF;
-        }
+    DictationFace {
+        recording: root.state == NotepadDictation.recording;
+        busy: root.state == NotepadDictation.busy;
+        pressed: ta.pressed;
+        hovered: ta.has-hover;
+        corona: root.corona;
     }
     fs := FocusScope {
         enabled: root.state != NotepadDictation.busy;
@@ -105,11 +87,11 @@ component DictateButton inherits Rectangle {
         }
     }
     Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: 23px;
+        x: -6px;
+        y: -6px;
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        border-radius: 26px;
         border-width: fs.has-focus ? 2px : 0px;
         border-color: Theme.outline;
     }
@@ -309,6 +291,8 @@ export component NotepadWindow inherits Window {
     in property <bool> paused;
     in-out property <NotepadConfirm> confirm: NotepadConfirm.none;
     in property <NotepadDictation> dictation: NotepadDictation.idle;
+    /// The glow around the dictate button while recording.
+    in property <image> corona;
     /// Mic level while recording, 0..1.
     in property <float> level;
     /// The profile entry that means "the active profile" (for Rust).
@@ -425,8 +409,10 @@ export component NotepadWindow inherits Window {
                 overflow: elide;
             }
         }
-        // Header: dictation, destination, profile, send.
+        // Header: dictation, destination, profile, send. Above the editor, so
+        // the microphone's glow is not cut at its lower edge.
         Rectangle {
+            z: 1;
             background: Theme.surface;
             HorizontalLayout {
                 padding: 10px;
@@ -436,7 +422,7 @@ export component NotepadWindow inherits Window {
                 DictateButton {
                     y: (parent.height - self.height) / 2;
                     state: root.dictation;
-                    level: root.level;
+                    corona: root.corona;
                     label: root.dictation == NotepadDictation.recording ? @tr("Stop dictation")
                         : root.dictation == NotepadDictation.busy ? @tr("Transcribing...")
                         : @tr("Start dictation");

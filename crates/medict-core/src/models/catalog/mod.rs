@@ -316,6 +316,22 @@ fn transcription_models() -> impl Iterator<Item = &'static CatalogModel> {
     ROOT.models.iter().filter(|m| m.role == "asr")
 }
 
+/// FLEURS test error percentage for the exact catalog download and language.
+/// Different quantizations and unmeasured languages have no comparable result.
+pub fn fleurs_error(id: &str, language: &str) -> Option<f64> {
+    let (repo, filename) = id.rsplit_once('/')?;
+    let model = transcription_models().find(|m| {
+        m.repository == repo
+            && m.quant == "Q8_0"
+            && m.default_file().is_some_and(|f| f.filename == filename)
+    })?;
+    ROOT.results
+        .get(&model.id)?
+        .accuracy
+        .get(&language_identity(language))
+        .map(|cell| cell.error)
+}
+
 /// Every language a transcription model in the catalog hears, as identities:
 /// the languages the frontend's picker offers (its `LANGUAGES`).
 static LANGUAGES: Lazy<HashSet<String>> = Lazy::new(|| {

@@ -1,5 +1,5 @@
-//! Platform side of the overlay: making the window passive (it never takes
-//! focus and clicks go through it), showing and hiding it without activating
+//! Both overlay windows stay unfocused. Only the microphone target accepts
+//! mouse input. Show and hide both without activating
 //! anything, and finding the work area of the monitor under the cursor.
 //!
 //! The overlay must NEVER take focus: the paste goes to whatever window has
@@ -73,20 +73,20 @@ pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     attributes
 }
 
-/// Makes the window passive. Safe to call again: it only adds flags.
+/// Keep the window non-activating and pass clicks through the visual layer.
 ///
-/// * Windows: `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT |
+/// * Windows: `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
 ///   WS_EX_LAYERED`, then topmost without activating.
-/// * macOS: non-activating, status-level, click-through, on every space.
-/// * X11: always on top and click-through (the notification window type was
+/// * macOS: non-activating, status-level, on every space.
+/// * X11: always on top (the notification window type was
 ///   set at creation).
-pub fn make_passive(window: &slint::Window) {
+fn configure(window: &slint::Window, interactive: bool) {
     #[cfg(windows)]
-    windows::make_passive(window);
+    windows::configure(window, interactive);
     #[cfg(target_os = "macos")]
-    macos::make_passive(window);
+    macos::configure(window, interactive);
     #[cfg(all(unix, not(target_vendor = "apple")))]
-    x11::make_passive(window);
+    x11::configure(window, interactive);
     #[cfg(not(any(windows, unix)))]
     let _ = window;
 }
@@ -95,13 +95,17 @@ pub fn make_passive(window: &slint::Window) {
 /// Slint window is created then. After that, Windows only un-hides the
 /// native window (Slint's own hide/show would rewrite the extended styles
 /// and let the window take focus).
-pub fn present(window: &slint::Window, first: bool) -> Result<(), slint::PlatformError> {
+pub fn present(
+    window: &slint::Window,
+    first: bool,
+    interactive: bool,
+) -> Result<(), slint::PlatformError> {
     #[cfg(windows)]
     {
         if first {
             window.show()?;
         }
-        make_passive(window);
+        configure(window, interactive);
         windows::reveal(window);
         Ok(())
     }
@@ -109,7 +113,7 @@ pub fn present(window: &slint::Window, first: bool) -> Result<(), slint::Platfor
     {
         let _ = first;
         window.show()?;
-        make_passive(window);
+        configure(window, interactive);
         Ok(())
     }
 }
@@ -127,10 +131,15 @@ pub fn dismiss(window: &slint::Window) {
 /// Work area and scale factor of the monitor that has the mouse cursor.
 /// `None` when it can't be found; the caller picks a default.
 pub fn cursor_work_area(window: &slint::Window) -> Option<(Rect, f32)> {
+    work_area_at(window, None)
+}
+
+/// Resolve a saved desktop point against the current display layout.
+pub fn work_area_at(window: &slint::Window, point: Option<(i32, i32)>) -> Option<(Rect, f32)> {
     #[cfg(windows)]
     {
         let _ = window;
-        windows::cursor_work_area()
+        windows::cursor_work_area(point)
     }
     #[cfg(not(windows))]
     {
@@ -138,7 +147,17 @@ pub fn cursor_work_area(window: &slint::Window) -> Option<(Rect, f32)> {
         // window is on, else the primary one (no panel/dock exclusion).
         window
             .with_winit_window(|w| {
-                let m = w.current_monitor().or_else(|| w.primary_monitor())?;
+                let m = point
+                    .and_then(|(x, y)| {
+                        w.available_monitors().find(|m| {
+                            let p = m.position();
+                            let s = m.size();
+                            (p.x..p.x + s.width as i32).contains(&x)
+                                && (p.y..p.y + s.height as i32).contains(&y)
+                        })
+                    })
+                    .or_else(|| w.current_monitor())
+                    .or_else(|| w.primary_monitor())?;
                 let (p, s) = (m.position(), m.size());
                 Some((
                     Rect {
@@ -204,7 +223,7 @@ pub mod windows {
             .flatten()
     }
 
-    pub fn make_passive(window: &slint::Window) {
+    pub fn configure(window: &slint::Window, interactive: bool) {
         let Some(hwnd) = hwnd(window) else {
             warn!("Overlay: no native window to make passive");
             return;
@@ -215,6 +234,11 @@ pub mod windows {
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
             // WS_EX_APPWINDOW would put a taskbar button back.
             let ex = (ex | PASSIVE_EX_STYLE) & !WS_EX_APPWINDOW;
+            let ex = if interactive {
+                ex & !WS_EX_TRANSPARENT
+            } else {
+                ex
+            };
             SetWindowLongW(hwnd, GWL_EXSTYLE, ex as i32);
             // A layered window draws nothing until it has its attributes.
             SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
@@ -244,11 +268,13 @@ pub mod windows {
         }
     }
 
-    pub fn cursor_work_area() -> Option<(Rect, f32)> {
+    pub fn cursor_work_area(point: Option<(i32, i32)>) -> Option<(Rect, f32)> {
         // SAFETY: plain queries with out-parameters we own.
         unsafe {
             let mut pt = POINT { x: 0, y: 0 };
-            if GetCursorPos(&mut pt) == 0 {
+            if let Some((x, y)) = point {
+                pt = POINT { x, y };
+            } else if GetCursorPos(&mut pt) == 0 {
                 return None;
             }
             let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -292,7 +318,7 @@ mod macos {
     /// run on a Mac yet. winit's `with_active(false)` (see
     /// [`window_attributes`]) makes it show with `orderFront`, not
     /// `makeKeyAndOrderFront`.
-    pub fn make_passive(window: &slint::Window) {
+    pub fn configure(window: &slint::Window, interactive: bool) {
         let ns_window = window
             .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
                 RawWindowHandle::AppKit(h) => {
@@ -311,7 +337,7 @@ mod macos {
         };
         ns_window.setStyleMask(ns_window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
         ns_window.setLevel(NSStatusWindowLevel);
-        ns_window.setIgnoresMouseEvents(true);
+        ns_window.setIgnoresMouseEvents(!interactive);
         ns_window.setHidesOnDeactivate(false);
         ns_window.setCanHide(false);
         ns_window.setCollectionBehavior(
@@ -327,10 +353,10 @@ mod x11 {
     use super::*;
     use slint::winit_030::winit::window::WindowLevel;
 
-    pub fn make_passive(window: &slint::Window) {
+    pub fn configure(window: &slint::Window, interactive: bool) {
         let done = window.with_winit_window(|w| {
             w.set_window_level(WindowLevel::AlwaysOnTop);
-            if let Err(e) = w.set_cursor_hittest(false) {
+            if let Err(e) = w.set_cursor_hittest(interactive) {
                 debug!("Overlay: click-through unavailable: {e}");
             }
         });

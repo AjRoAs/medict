@@ -120,6 +120,8 @@ pub type ModelId = String;
 pub enum CoreEvent {
     State(DictationState),
     Level(f32),
+    /// Normalized frequency bands, low to high, from the microphone visualizer.
+    Spectrum(Vec<f32>),
     LiveText {
         committed: String,
         tentative: String,

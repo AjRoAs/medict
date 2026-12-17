@@ -1,7 +1,7 @@
 import { ComboBox } from "std-widgets.slint";
 import { SettingsState, ModelRow } from "state.slint";
-import { PageHeader, Hint } from "widgets.slint";
-import { Theme, Btn, Badge, Card } from "../theme.slint";
+import { PageHeader, Hint, SectionTitle } from "widgets.slint";
+import { Theme, Btn, Badge, Card, TipIconBtn } from "../theme.slint";
 
 /// A download bar with its percentage.
 export component Progress inherits HorizontalLayout {
@@ -36,15 +36,20 @@ export component Progress inherits HorizontalLayout {
 
 component ModelCard inherits Card {
     in property <ModelRow> m;
-    private property <bool> confirm-delete: false;
+    in property <int> row-index;
+    in property <bool> first;
+    in property <bool> last;
+    private property <string> deleting;
+    private property <bool> confirm-delete: deleting == m.id && deleting != "";
+    changed m => { if deleting != m.id { deleting = ""; } }
     border-width: m.selected ? 1.5px : 1px;
     border-color: m.selected ? Theme.outline : Theme.card-border;
     min-height: layout.preferred-height;
-    layout := HorizontalLayout {
+    layout := VerticalLayout {
         padding: 18px;
         padding-left: 20px;
         padding-right: 20px;
-        spacing: 20px;
+        spacing: 12px;
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: 6px;
@@ -68,6 +73,10 @@ component ModelCard inherits Card {
                     tint: Theme.accent-soft;
                     ink: Theme.accent-ink;
                 }
+            }
+            if m.streaming || m.vocabulary || m.trainable: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
                 if m.streaming: Badge {
                     text: @tr("Live");
                     tint: Theme.accent-soft;
@@ -92,6 +101,12 @@ component ModelCard inherits Card {
                 color: Theme.muted;
                 wrap: word-wrap;
             }
+            if m.error-percent != "": Text {
+                text: @tr("FLEURS error ({}): {}%", SettingsState.model-language == 0 ? "en" : SettingsState.model-languages[SettingsState.model-language], m.error-percent);
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text-2;
+            }
             if m.downloading: Progress {
                 progress: m.progress;
             }
@@ -100,6 +115,19 @@ component ModelCard inherits Card {
             alignment: center;
             HorizontalLayout {
                 spacing: 8px;
+                if SettingsState.model-sort == 8: TipIconBtn {
+                    label: @tr("Move up");
+                    commands: "M12 20V4 M5 11L12 4L19 11";
+                    enabled: !root.first && !root.confirm-delete;
+                    clicked => { SettingsState.move-model(root.row-index, -1); }
+                }
+                if SettingsState.model-sort == 8: TipIconBtn {
+                    label: @tr("Move down");
+                    commands: "M12 4V20 M5 13L12 20L19 13";
+                    enabled: !root.last && !root.confirm-delete;
+                    clicked => { SettingsState.move-model(root.row-index, 1); }
+                }
+                Rectangle { horizontal-stretch: 1; }
                 if m.downloading: Btn {
                     text: @tr("Cancel");
                     clicked => {
@@ -122,21 +150,21 @@ component ModelCard inherits Card {
                 if !m.downloading && m.downloaded && !confirm-delete: Btn {
                     text: @tr("Delete");
                     clicked => {
-                        confirm-delete = true;
+                        deleting = m.id;
                     }
                 }
                 if !m.downloading && m.downloaded && confirm-delete: Btn {
                     text: @tr("Delete files?");
                     danger: true;
                     clicked => {
-                        confirm-delete = false;
+                        deleting = "";
                         SettingsState.delete-model(m.id);
                     }
                 }
                 if !m.downloading && m.downloaded && confirm-delete: Btn {
                     text: @tr("Keep");
                     clicked => {
-                        confirm-delete = false;
+                        deleting = "";
                     }
                 }
             }
@@ -188,7 +216,7 @@ component QueryCombo inherits VerticalLayout {
         color: Theme.muted;
     }
     ComboBox {
-        min-width: 150px;
+        min-width: 120px;
         model: root.options;
         current-index <=> root.current;
         selected => {
@@ -211,7 +239,7 @@ export component ModelsPage inherits VerticalLayout {
             alignment: start;
             QueryCombo {
                 label: @tr("Sort by");
-                options: [@tr("Recommended"), @tr("Smallest first"), @tr("Largest first"), @tr("Fastest first"), @tr("Most languages"), @tr("Type")];
+                options: [@tr("Recommended"), @tr("Smallest first"), @tr("Largest first"), @tr("Fastest first"), @tr("Most languages"), @tr("Type"), @tr("Lowest error"), @tr("Name"), @tr("Personal order")];
                 current <=> SettingsState.model-sort;
                 changed => {
                     SettingsState.model-query-changed();
@@ -259,6 +287,10 @@ export component ModelsPage inherits VerticalLayout {
                     SettingsState.model-query-changed();
                 }
             }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
             FilterPill {
                 text: @tr("Live");
                 on: SettingsState.model-streaming;
@@ -285,13 +317,29 @@ export component ModelsPage inherits VerticalLayout {
             }
         }
     }
+    if SettingsState.model-sort == 6: Hint {
+        text: @tr("FLEURS test: lower error is better. Choose a language to compare results. The default is English. Models without results come last in each group.");
+    }
+    if SettingsState.model-sort == 8: Hint {
+        text: @tr("Use the arrows to reorder each group. Changes are saved automatically.");
+    }
     if SettingsState.listed-models.length == 0: Hint {
         text: @tr("No model matches these filters.");
     }
     VerticalLayout {
         spacing: 10px;
-        for mr in SettingsState.listed-models: ModelCard {
-            m: mr;
+        for mr[i] in SettingsState.listed-models: VerticalLayout {
+            spacing: 10px;
+            private property <bool> start-group: i == 0 || SettingsState.listed-models[i - 1].downloaded != mr.downloaded;
+            if start-group: SectionTitle {
+                text: mr.downloaded ? @tr("Downloaded") : @tr("Available to download");
+            }
+            ModelCard {
+                m: mr;
+                row-index: i;
+                first: start-group;
+                last: i + 1 == SettingsState.listed-models.length || SettingsState.listed-models[i + 1].downloaded != mr.downloaded;
+            }
         }
     }
 }
