@@ -18,6 +18,7 @@ const RAW: &str = "la dosis es de tres coma cinco miligramos";
 #[derive(Default)]
 struct Fake {
     raw: Mutex<String>,
+    previous: Mutex<Option<(char, bool)>>,
     start_error: Mutex<Option<DictationError>>,
     stop_error: Mutex<Option<DictationError>>,
     panic_in_stop: AtomicBool,
@@ -64,6 +65,10 @@ impl Pipeline for Fake {
             self.slow_cancel_ms.load(Ordering::SeqCst) as u64,
         ));
         self.cancelled.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn preceding_character(&self) -> Option<(char, bool)> {
+        *self.previous.lock().unwrap()
     }
 
     fn paste(&self, text: &str) -> anyhow::Result<()> {
@@ -665,4 +670,40 @@ fn unmatched_final_reaches_the_clipboard_even_when_nothing_was_pasted() {
         *rig.fake.clipboard.lock().unwrap(),
         [rig.processed("otra cosa distinta")]
     );
+}
+
+#[test]
+fn continuation_uses_the_cursor_once_in_both_output_modes() {
+    for progressive in [false, true] {
+        for (previous, raw, expected) in [
+            ((',', false), "Sin fiebre punto", " sin fiebre."),
+            ((',', true), "Y sin dolor", "y sin dolor"),
+            (('.', false), "sin fiebre", " Sin fiebre"),
+            (('\n', false), "sin fiebre", "Sin fiebre"),
+            ((',', false), "TAC normal", " TAC normal"),
+            (('o', false), "nueva linea", "\n"),
+            (('o', false), "coma", ","),
+            (('o', false), "punto", "."),
+        ] {
+            let rig = if progressive {
+                progressive_rig(|_| {})
+            } else {
+                Rig::new()
+            };
+            let mut profile = medict_core::Profile::general();
+            profile.punctuation = medict_core::PunctuationMode::Dictated;
+            rig.profiles.save(profile).unwrap();
+            *rig.fake.previous.lock().unwrap() = Some(previous);
+            *rig.fake.raw.lock().unwrap() = raw.to_owned();
+            rig.input(DictationInput::Toggle(InputSource::Keyboard));
+            rig.live(raw.split_whitespace().next().unwrap());
+            rig.input(DictationInput::Toggle(InputSource::Keyboard));
+            let events = rig.events_until_done();
+            assert_eq!(
+                pasted(&events),
+                [expected],
+                "{raw}, progressive={progressive}"
+            );
+        }
+    }
 }

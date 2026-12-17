@@ -214,3 +214,95 @@ fn own_commands_run_next_to_the_built_in_ones() {
     p.punctuation = PunctuationMode::Auto;
     assert_eq!(process("uno pausa dos", &p), "Uno pausa dos");
 }
+
+#[test]
+fn spoken_layout_and_replacements_survive_fragment_boundaries() {
+    let mut p = profile("es", PunctuationMode::Dictated);
+    p.replacements = vec![
+        Replacement {
+            from: "dolor".into(),
+            to: "molestia".into(),
+            case_sensitive: false,
+        },
+        Replacement {
+            from: "dolor tor\u{e1}cico".into(),
+            to: "DT".into(),
+            case_sensitive: false,
+        },
+    ];
+    for (said, expected) in [
+        (",", ","),
+        (".", "."),
+        ("nueva linea", "\n"),
+        ("estable nueva linea", "Estable\n"),
+        ("nueva linea plan punto final", "\nPlan."),
+        (
+            "estable, coma. Sin dolor toracico punto seguido plan",
+            "Estable, sin DT. Plan",
+        ),
+        (
+            "control salto de linea sin cambios punto aparte",
+            "Control\nSin cambios.\n",
+        ),
+        (
+            "estable coma TAC sin cambios punto",
+            "Estable, TAC sin cambios.",
+        ),
+        ("dolor toracico coma Y estable", "DT, y estable"),
+    ] {
+        assert_eq!(process(said, &p), expected, "{said}");
+        assert_all_splits(&p, &[said]);
+    }
+    p.punctuation = PunctuationMode::Hybrid;
+    for said in [
+        "estable nueva, linea. plan",
+        "estable, punto, y aparte. plan",
+    ] {
+        assert_all_splits(&p, &[said]);
+    }
+}
+
+#[test]
+fn radiology_measurements_and_parentheses() {
+    let p = profile("es", PunctuationMode::Dictated);
+    for (said, expected) in [
+        ("UH", "UH"),
+        ("u hache", "UH"),
+        ("U H", "UH"),
+        ("unidades Houndsfield", "UH"),
+        ("densidad 45 U H punto", "Densidad 45 UH."),
+        ("densidad 45 U. H. punto", "Densidad 45 UH."),
+        ("densidad cuarenta unidades Houndsfield", "Densidad 40 UH"),
+        ("unidades Hounsfield", "UH"),
+        ("abre parentesis", "("),
+        ("cierra par\u{e9}ntesis", ")"),
+        (
+            "lesion abre parentesis treinta por cincuenta cent\u{ed}metros cierra parentesis punto",
+            "Lesion (30 x 50 cm).",
+        ),
+        ("mide 30 por 50 cm", "Mide 30 x 50 cm"),
+        ("mide 30x50cm", "Mide 30 x 50 cm"),
+        ("mide 30 \u{d7} 50 mm", "Mide 30 x 50 mm"),
+        (
+            "mide dos coma cinco por tres por cuatro milimetros",
+            "Mide 2,5 x 3 x 4 mm",
+        ),
+        ("mide 12.5 por 8.2 cm", "Mide 12,5 x 8,2 cm"),
+        (
+            "densidad cuarenta unidades Hounsfield punto",
+            "Densidad 40 UH.",
+        ),
+        (
+            "densidad 45 unidades de Houndsfield coma estable",
+            "Densidad 45 UH, estable",
+        ),
+        ("densidad 30 UH punto", "Densidad 30 UH."),
+        ("densidad 60 u hache", "Densidad 60 UH"),
+        ("noventa por ciento", "90%"),
+        ("tres por semana", "Tres por semana"),
+        ("setenta latidos por minuto", "70 lpm"),
+    ] {
+        assert_eq!(process(said, &p), expected, "{said}");
+        assert_all_splits(&p, &[said]);
+    }
+}

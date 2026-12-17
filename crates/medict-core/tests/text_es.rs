@@ -152,7 +152,7 @@ fn carry_bare_number_and_ratio_and_conjunction() {
 fn loads_commands_for_task_4() {
     let r = rules();
     assert_eq!(r.decimal_separator, ',');
-    assert_eq!(r.commands.len(), 48);
+    assert_eq!(r.commands.len(), 60);
     let c = r
         .commands
         .iter()
@@ -258,7 +258,7 @@ fn capitalization_and_cleanup() {
     let p = profile("es", PunctuationMode::Auto);
     assert_eq!(
         process("¿cómo está? bien. ¡excelente!  ok", &p),
-        "¿Cómo está? Bien. ¡Excelente! Ok"
+        "¿Cómo está? bien. ¡Excelente! ok"
     );
     assert_eq!(process("hola ehh  mundo", &p), "Hola mundo");
 }

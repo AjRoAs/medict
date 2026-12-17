@@ -42,6 +42,54 @@ space_after = false
 capitalize_next = true
 
 [[commands]]
+phrase = "salto de línea"
+output = "\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "línea nueva"
+output = "\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "siguiente línea"
+output = "\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "punto aparte"
+output = ".\n"
+hybrid = true
+space_before = false
+space_after = false
+capitalize_next = true
+
+[[commands]]
+phrase = "punto seguido"
+output = "."
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
+phrase = "punto final"
+output = "."
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = true
+
+[[commands]]
 phrase = "nuevo párrafo"
 output = "\n\n"
 hybrid = true
@@ -78,6 +126,54 @@ phrase = "cerrar paréntesis"
 output = ")"
 hybrid = true
 space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "abre paréntesis"
+output = "("
+hybrid = true
+space_before = true
+space_after = false
+capitalize_next = false
+
+[[commands]]
+phrase = "cierra paréntesis"
+output = ")"
+hybrid = true
+space_before = false
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "unidades Hounsfield"
+output = "UH"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "unidades Houndsfield"
+output = "UH"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "u h"
+output = "UH"
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+
+[[commands]]
+phrase = "u hache"
+output = "UH"
+hybrid = true
+space_before = true
 space_after = true
 capitalize_next = false
 
@@ -518,6 +614,12 @@ singular = "latido por minuto"
 phrases = ["respiraciones por minuto", "respiración por minuto", "respiracion por minuto"]
 symbol = "rpm"
 singular = "respiración por minuto"
+feminine = true
+
+[[units]]
+phrases = ["unidades hounsfield", "unidad hounsfield", "unidades de hounsfield", "unidad de hounsfield", "unidades houndsfield", "unidad houndsfield", "unidades de houndsfield", "unidad de houndsfield", "u hache", "u h", "uh"]
+symbol = "UH"
+singular = "unidad Hounsfield"
 feminine = true
 
 [[units]]

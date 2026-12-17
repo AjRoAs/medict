@@ -71,6 +71,11 @@ pub trait Pipeline: Send + Sync + 'static {
     /// Pastes into the focused window. On failure the text is left on the
     /// clipboard.
     fn paste(&self, text: &str) -> anyhow::Result<()>;
+    /// Last non-space character before insertion (including line breaks),
+    /// and whether there is already horizontal space after it.
+    fn preceding_character(&self) -> Option<(char, bool)> {
+        None
+    }
     /// Puts text on the clipboard without pasting.
     fn copy_to_clipboard(&self, text: &str) -> anyhow::Result<()>;
     /// The focused window (`None` where unknown, e.g. Linux).
@@ -434,10 +439,15 @@ impl Inner {
     fn finish_preview(&self, raw: &str, generation: u64) {
         let profile = self.active_profile();
         let text = text::process(raw, &profile);
-        if text.trim().is_empty() {
+        if text.is_empty() {
             self.nothing_came_out();
             return;
         }
+        let text = if profile.capitals == crate::profiles::Capitals::Sentence {
+            text::cleanup::at_cursor(&text, self.pipeline.preceding_character())
+        } else {
+            text
+        };
         self.emit_state(DictationState::Pasting);
         // A cancel landing between this check and the paste can't stop it:
         // an unavoidable, tiny race window.
@@ -470,16 +480,20 @@ impl Inner {
         // Otherwise what couldn't be pasted does.
         let for_clipboard = match &report.unmatched_final {
             Some(text) => text.as_str(),
-            None => report.diverted.trim_start(),
+            None => report.diverted.trim_start_matches(' '),
         };
-        if report.pasted.is_empty() && for_clipboard.trim().is_empty() {
+        if report.pasted.is_empty() && for_clipboard.is_empty() {
             self.nothing_came_out();
             return;
         }
         // The whole final text, as `finish_preview` would have pasted it.
-        self.pipeline
-            .record(raw, &text::process(raw, &live.profile), &live.profile);
-        if !for_clipboard.trim().is_empty() {
+        if report.unmatched_final.is_none() && report.diverted.is_empty() {
+            self.pipeline.record(raw, &report.pasted, &live.profile);
+        } else {
+            self.pipeline
+                .record(raw, &text::process(raw, &live.profile), &live.profile);
+        }
+        if !for_clipboard.is_empty() {
             if let Err(e) = self.pipeline.copy_to_clipboard(for_clipboard) {
                 error!("Could not put the rest of the dictation on the clipboard: {e:#}");
             }
@@ -620,6 +634,7 @@ impl Progressive {
         current: Arc<AtomicU64>,
     ) -> Arc<Progressive> {
         let window = pipeline.active_window_id();
+        let sentence = profile.capitals == crate::profiles::Capitals::Sentence;
         let (tx, rx) = mpsc::channel::<String>();
         let worker = thread::Builder::new()
             .name("progressive-paste".into())
@@ -634,6 +649,14 @@ impl Progressive {
                     }
                     if report.focus_changed || report.paste_error.is_some() {
                         report.diverted.push_str(&text);
+                        continue;
+                    }
+                    let text = if sentence && report.pasted.is_empty() {
+                        text::cleanup::at_cursor(&text, pipeline.preceding_character())
+                    } else {
+                        text
+                    };
+                    if current.load(Ordering::Acquire) != generation {
                         continue;
                     }
                     let now = pipeline.active_window_id();
@@ -730,7 +753,7 @@ impl Progressive {
             },
             None => PasteReport::default(),
         };
-        report.unmatched_final = unmatched_final.filter(|t| !t.trim().is_empty());
+        report.unmatched_final = unmatched_final.filter(|t| !t.is_empty());
         report
     }
 

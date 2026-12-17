@@ -171,6 +171,14 @@ impl TextTarget for ControlTarget {
         Ok(report)
     }
 
+    fn insertion_context(&self) -> Result<(String, usize), TargetError> {
+        let (text, caret) = self.reader.read(&self.info())?;
+        let at = caret
+            .or(*lock(&self.caret))
+            .ok_or(TargetError::Unsupported)?;
+        Ok((text, at))
+    }
+
     fn read_text(&self) -> Result<String, TargetError> {
         self.reader.read(&self.info()).map(|(text, _)| text)
     }

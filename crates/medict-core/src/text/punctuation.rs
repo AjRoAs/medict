@@ -203,18 +203,14 @@ fn act_on(action: WordAction, word: &str, numbers: &NumberWords) -> Option<Strin
 
 fn apply_line(line: &str, cmds: &[(Vec<String>, Cow<Command>)], numbers: &NumberWords) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
-    let keys: Vec<String> = words.iter().map(|w| fold(w)).collect();
+    let keys: Vec<String> = words
+        .iter()
+        .map(|w| fold(w.trim_matches(MODEL_PUNCTUATION)))
+        .collect();
     let mut toks: Vec<Tok> = Vec::new();
     let mut i = 0;
     while i < words.len() {
-        let hit = cmds.iter().find(|(p, c)| {
-            let Some((said, (last, start))) = keys.get(i..i + p.len()).zip(p.split_last()) else {
-                return false;
-            };
-            let end = &said[p.len() - 1];
-            said[..p.len() - 1] == *start
-                && (end == last || (c.action.is_none() && end.trim_end_matches(TRAILING) == last))
-        });
+        let hit = cmds.iter().find(|(p, _)| keys[i..].starts_with(p));
         if let Some((p, c)) = hit {
             if let Some(action) = c.action {
                 // Changes the next word; without one that fits, the phrase
@@ -279,6 +275,11 @@ pub fn apply(text: &str, rules: &LangRules, mode: PunctuationMode, own: &[OwnCom
     if mode == PunctuationMode::Auto {
         return text.to_string();
     }
+    // Some engines return just the sign for a recording of "coma" or
+    // "punto". There is no surrounding prose to strip punctuation from.
+    if mode == PunctuationMode::Dictated && matches!(text.trim(), "," | "." | ";" | ":") {
+        return text.trim().to_owned();
+    }
     let cmds = applicable(rules, mode, own);
     prepare(text, mode)
         .split('\n')
@@ -315,7 +316,10 @@ fn pending_command(
     }
     let prepared = prepare(text, mode);
     let last = prepared.rsplit('\n').next().unwrap_or("");
-    let keys: Vec<String> = last.split_whitespace().map(fold).collect();
+    let keys: Vec<String> = last
+        .split_whitespace()
+        .map(|w| fold(w.trim_matches(MODEL_PUNCTUATION)))
+        .collect();
     // A whole action phrase at the end waits for the word it changes.
     let action_hold = cmds
         .iter()

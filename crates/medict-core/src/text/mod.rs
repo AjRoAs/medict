@@ -74,10 +74,14 @@ fn numbered(text: &str, profile: &Profile, is_final: bool) -> String {
                 r,
                 options,
             );
+            let mut resolved = out.text;
             if is_final {
-                format!("{}{}", out.text, numbers::flush(&out.carry, r, options))
+                resolved.push_str(&numbers::flush(&out.carry, r, options));
+            }
+            if options.units && r.lang == "es" {
+                numbers::dimensions(&resolved, r, options, is_final)
             } else {
-                out.text
+                resolved
             }
         }
         _ => text.to_string(),

@@ -464,6 +464,61 @@ fn with_separator(figure: &str, separator: char) -> String {
     }
 }
 
+/// Format two or three axes once the length unit disambiguates "por".
+/// Multiword numbers and decimals have already become figures. A lone
+/// number word before "por" is still literal at this point.
+pub(super) fn dimensions(
+    text: &str,
+    rules: &LangRules,
+    options: &Options,
+    is_final: bool,
+) -> String {
+    use regex::{Captures, Regex};
+    use std::sync::OnceLock;
+
+    static PATTERNS: OnceLock<Option<(Regex, Regex)>> = OnceLock::new();
+    let Some((complete, pending)) = PATTERNS.get_or_init(|| {
+        let words = rules.numbers.words.keys().map(|w| regex::escape(w)).collect::<Vec<_>>().join("|");
+        let axis = format!(r"(?:[0-9]+(?:[.,][0-9]+)?|{words})");
+        let by = r"(?:[ \t]+por[ \t]+|[ \t]*[x×][ \t]*)";
+        let complete = Regex::new(&format!(
+            r"(?i)\b({axis}){by}({axis})(?:{by}({axis}))?[ \t]*(cm|mm|cent[ií]metros?|mil[ií]metros?)\b"
+        )).ok()?;
+        let pending = Regex::new(&format!(
+            r"(?i)\b{axis}(?:{by}{axis}){{0,2}}(?:[ \t]+por|[ \t]*[x×])?[ \t]*\z"
+        )).ok()?;
+        Some((complete, pending))
+    }) else { return text.to_owned() };
+
+    // Never publish a partial axis whose spelling could still change.
+    let stable = if is_final {
+        text
+    } else {
+        pending.find(text).map_or(text, |m| &text[..m.start()])
+    };
+    complete
+        .replace_all(stable, |caps: &Captures<'_>| {
+            let axis = |s: &str| {
+                rules.numbers.words.get(&s.to_lowercase()).map_or_else(
+                    || with_separator(s, options.separator(rules)),
+                    u32::to_string,
+                )
+            };
+            let mut size = format!("{} x {}", axis(&caps[1]), axis(&caps[2]));
+            if let Some(depth) = caps.get(3) {
+                size.push_str(" x ");
+                size.push_str(&axis(depth.as_str()));
+            }
+            size.push_str(if caps[4].to_lowercase().starts_with('c') {
+                " cm"
+            } else {
+                " mm"
+            });
+            size
+        })
+        .into_owned()
+}
+
 /// "120 sobre 80" with the figures the model wrote, at the ratio word `i`.
 /// `None` when there is no whole figure on each side.
 fn ratio_of_figures(cx: &Ctx, i: usize, is_final: bool) -> Option<(usize, Step)> {

@@ -270,31 +270,72 @@ fn extract_punctuation(word: &str) -> (&str, &str) {
 pub const CUSTOM_WORD_THRESHOLD: f64 = 0.18;
 
 /// Whole-word replacement of `from` by `to` (inserted verbatim). Matching is
-/// case-insensitive unless `case_sensitive`.
+/// insensitive to case and acute accents unless `case_sensitive`.
 pub fn apply_replacement(text: &str, from: &str, to: &str, case_sensitive: bool) -> String {
-    let from = from.trim();
-    if from.is_empty() {
-        return text.to_string();
+    replace_phrases(text, [(from, to, case_sensitive)])
+}
+
+fn phrase_pattern(from: &str, case_sensitive: bool) -> Option<regex::Regex> {
+    if from.trim().is_empty() {
+        return None;
     }
-    let pattern = if case_sensitive {
-        regex::escape(from)
-    } else {
-        format!("(?i){}", regex::escape(from))
-    };
-    let Ok(re) = regex::Regex::new(&pattern) else {
-        return text.to_string();
-    };
+    let mut pattern = String::new();
+    for word in from.split_whitespace() {
+        if !pattern.is_empty() {
+            pattern.push_str(r"[ \t]+");
+        }
+        for c in word.chars() {
+            let vowels = match c.to_ascii_lowercase() {
+                'a' | 'á' | 'Á' => "[aá]",
+                'e' | 'é' | 'É' => "[eé]",
+                'i' | 'í' | 'Í' => "[ií]",
+                'o' | 'ó' | 'Ó' => "[oó]",
+                'u' | 'ú' | 'Ú' => "[uú]",
+                _ => "",
+            };
+            if case_sensitive || vowels.is_empty() {
+                pattern.push_str(&regex::escape(&c.to_string()));
+            } else {
+                pattern.push_str(vowels);
+            }
+        }
+    }
+    if !case_sensitive {
+        pattern.insert_str(0, "(?i)");
+    }
+    regex::Regex::new(&pattern).ok()
+}
+
+/// Match the original input only. Earlier matches win, then longer phrases,
+/// then the profile order. Never feed a replacement back through other rules.
+fn replace_phrases<'a>(
+    text: &str,
+    rules: impl IntoIterator<Item = (&'a str, &'a str, bool)>,
+) -> String {
+    let mut hits = Vec::new();
+    for (from, to, sensitive) in rules {
+        let Some(pattern) = phrase_pattern(from, sensitive) else {
+            continue;
+        };
+        for m in pattern.find_iter(text) {
+            let before = text[..m.start()].chars().next_back();
+            let after = text[m.end()..].chars().next();
+            if !before.is_some_and(char::is_alphanumeric)
+                && !after.is_some_and(char::is_alphanumeric)
+            {
+                hits.push((m.range(), to));
+            }
+        }
+    }
+    hits.sort_by_key(|(range, _)| (range.start, std::cmp::Reverse(range.end)));
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    for m in re.find_iter(text) {
-        let before = text[..m.start()].chars().next_back();
-        let after = text[m.end()..].chars().next();
-        if before.is_some_and(char::is_alphanumeric) || after.is_some_and(char::is_alphanumeric) {
-            continue;
+    for (range, to) in hits {
+        if range.start >= last {
+            out.push_str(&text[last..range.start]);
+            out.push_str(to);
+            last = range.end;
         }
-        out.push_str(&text[last..m.start()]);
-        out.push_str(to);
-        last = m.end();
     }
     out.push_str(&text[last..]);
     out
@@ -302,10 +343,12 @@ pub fn apply_replacement(text: &str, from: &str, to: &str, case_sensitive: bool)
 
 /// Profile vocabulary: replacements first, then fuzzy custom words.
 pub fn apply(text: &str, replacements: &[Replacement], custom_words: &[String]) -> String {
-    let mut t = text.to_string();
-    for r in replacements {
-        t = apply_replacement(&t, &r.from, &r.to, r.case_sensitive);
-    }
+    let t = replace_phrases(
+        text,
+        replacements
+            .iter()
+            .map(|r| (r.from.as_str(), r.to.as_str(), r.case_sensitive)),
+    );
     // `apply_custom_words` joins words with spaces: dictated line breaks and
     // tabs must not go through it.
     let is_break = |c: char| matches!(c, '\n' | '\t');
@@ -332,6 +375,24 @@ pub fn pending_tail(replacements: &[Replacement], custom_words: &[String]) -> us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacements_match_once_and_keep_word_and_line_boundaries() {
+        let rules = [
+            ("dolor", "molestia", false),
+            ("dolor tor\u{e1}cico", "DT", false),
+            ("DT", "other", false),
+        ];
+        assert_eq!(replace_phrases("DOLOR   toracico, DT", rules), "DT, other");
+        assert_eq!(
+            replace_phrases("indoloro dolor\ntoracico", rules),
+            "indoloro molestia\ntoracico"
+        );
+        assert_eq!(
+            apply_replacement("F\u{e1} fa FA", "fa", "X", true),
+            "F\u{e1} X FA"
+        );
+    }
 
     #[test]
     fn test_apply_custom_words_exact_match() {

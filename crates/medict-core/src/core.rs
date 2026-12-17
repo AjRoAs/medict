@@ -335,6 +335,20 @@ impl Pipeline for CorePipeline {
         self.paste_active(text)
     }
 
+    fn preceding_character(&self) -> Option<(char, bool)> {
+        let (text, caret) = if let Some(notepad) = self.destination.notepad() {
+            notepad.insertion_context().ok()?
+        } else if let Some(anchor) = self.destination.anchor() {
+            anchor.target.insertion_context().ok()?
+        } else {
+            let snap = self.focus.focused(true).ok()?;
+            (snap.text?, snap.caret?)
+        };
+        let before = text.get(..caret)?;
+        let trimmed = before.trim_end_matches([' ', '\t', '\u{a0}']);
+        Some((trimmed.chars().next_back()?, trimmed.len() != before.len()))
+    }
+
     fn copy_to_clipboard(&self, text: &str) -> Result<()> {
         clipboard::write_text(text).map_err(|e| anyhow!(e))
     }

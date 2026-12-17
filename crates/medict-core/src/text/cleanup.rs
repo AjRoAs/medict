@@ -71,7 +71,11 @@ static UNIVERSAL_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
 /// Whether `word` (possibly with trailing `,`/`.`) is a built-in filler for
 /// the given language evidence.
 pub fn is_filler_word(word: &str, language: &OutputLanguageEvidence) -> bool {
-    let w = word.trim_end_matches([',', '.']).to_lowercase();
+    let bare = word.trim_end_matches([',', '.']);
+    if bare == "UH" && language.language().is_some_and(|l| l.starts_with("es")) {
+        return false;
+    }
+    let w = bare.to_lowercase();
     UNIVERSAL_FILLER_WORDS.contains(&w.as_str())
         || language
             .language()
@@ -146,12 +150,21 @@ fn push_restoring_capital(kept: &mut String, segment: &str, capital_owed: &mut b
 /// Deletes every match of one filler pattern. A capitalized filler that opened
 /// a sentence hands its capital to the word that takes its place, so
 /// "Um, so I think" becomes "So I think" rather than "so I think".
-fn remove_filler_matches(text: &str, pattern: &Regex) -> String {
+fn remove_filler_matches(text: &str, pattern: &Regex, keep_uh: bool) -> String {
     let mut kept = String::with_capacity(text.len());
     let mut resume = 0;
     let mut capital_owed = false;
 
     for filler in pattern.find_iter(text) {
+        // A measured attenuation is not a hesitation. Keep its punctuation too.
+        if filler.as_str().trim_end_matches([',', '.']) == "UH"
+            && (keep_uh
+                || text[..filler.start()]
+                    .trim_end_matches([' ', '\t'])
+                    .ends_with(|c: char| c.is_ascii_digit()))
+        {
+            continue;
+        }
         push_restoring_capital(&mut kept, &text[resume..filler.start()], &mut capital_owed);
         let capitalized = filler.as_str().starts_with(char::is_uppercase);
         capital_owed |= capitalized && opens_sentence(&kept);
@@ -215,8 +228,10 @@ pub fn remove_filler_words(
 
     // Remove filler words
     let mut filtered = text.to_string();
+    let keep_uh =
+        custom_filler_words.is_none() && language.language().is_some_and(|l| l.starts_with("es"));
     for pattern in &patterns {
-        filtered = remove_filler_matches(&filtered, pattern);
+        filtered = remove_filler_matches(&filtered, pattern, keep_uh);
     }
 
     filtered
@@ -242,7 +257,7 @@ pub fn normalize_transcription_output(text: &str, collapse_repeats: bool) -> Str
                 .to_string()
         })
         .collect();
-    lines.join("\n").trim().to_string()
+    lines.join("\n")
 }
 
 fn is_closer(c: char) -> bool {
@@ -277,24 +292,69 @@ fn fix_sign_spacing(text: &str) -> String {
     out
 }
 
-/// Uppercases the first letter of the text and of every sentence (after
-/// `.`, `?`, `!`, a newline, or the `¿`/`¡` openers). Never lowercases.
+/// Uppercases only the beginning of the text, a line or a sentence after a period.
 pub fn capitalize_sentences(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut cap = true;
-    for c in text.chars() {
-        if cap && c.is_alphabetic() {
-            out.extend(c.to_uppercase());
-            cap = false;
+    let mut capitalize = true;
+    let mut continuation = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_alphanumeric() {
+            if capitalize {
+                out.extend(c.to_uppercase());
+            } else if continuation
+                && c.is_uppercase()
+                && (chars.peek().is_some_and(|n| n.is_lowercase())
+                    || matches!(c, 'Y' | 'A' | 'O' | 'E')
+                        && chars.peek().is_none_or(|n| !n.is_alphanumeric()))
+            {
+                out.extend(c.to_lowercase());
+            } else {
+                out.push(c);
+            }
+            capitalize = false;
+            continuation = false;
         } else {
-            if c.is_alphanumeric() {
-                cap = false;
-            } else if matches!(c, '.' | '?' | '!' | '\n' | '¿' | '¡') {
-                cap = true;
+            if matches!(c, '.' | '\n') {
+                capitalize = true;
+                continuation = false;
+            } else if matches!(c, ',' | ';' | ':' | '?' | '!') {
+                capitalize = false;
+                continuation = true;
             }
             out.push(c);
         }
     }
+    out
+}
+
+/// Adjust only the first word of a new recording to the insertion point.
+/// Unknown context retains the independent dictation's formatting.
+pub(crate) fn at_cursor(text: &str, previous: Option<(char, bool)>) -> String {
+    let Some((last, spaced)) = previous else {
+        return text.to_owned();
+    };
+    if text.is_empty() || text.starts_with(char::is_whitespace) || text.starts_with(is_closer) {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    if !spaced && !matches!(last, '\n' | '\r' | '(' | '\u{bf}' | '\u{a1}') {
+        out.push(' ');
+    }
+    if !matches!(last, '.' | '\n' | '\r') {
+        if let Some(first) = text.chars().next().filter(|c| c.is_uppercase()) {
+            let rest = &text[first.len_utf8()..];
+            if rest.starts_with(char::is_lowercase)
+                || matches!(first, 'Y' | 'A' | 'O' | 'E')
+                    && !rest.starts_with(char::is_alphanumeric)
+            {
+                out.extend(first.to_lowercase());
+                out.push_str(rest);
+                return out;
+            }
+        }
+    }
+    out.push_str(text);
     out
 }
 
@@ -313,7 +373,7 @@ fn remove_own_fillers(text: &str, fillers: &[String]) -> String {
     }
     phrases.sort_by_key(|f| std::cmp::Reverse(f.len()));
     match Regex::new(&format!(r"(?i)\b(?:{})\b[,.]?", phrases.join("|"))) {
-        Ok(pattern) => remove_filler_matches(text, &pattern),
+        Ok(pattern) => remove_filler_matches(text, &pattern, false),
         Err(_) => text.to_string(),
     }
 }

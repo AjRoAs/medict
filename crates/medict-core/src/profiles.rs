@@ -82,7 +82,7 @@ impl Default for DigitKinds {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Capitals {
-    /// Every sentence starts with one; the others stay as they are.
+    /// Capitalize after periods and line breaks, continuing in lowercase after commas.
     #[default]
     Sentence,
     /// As the model wrote them.

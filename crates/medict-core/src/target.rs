@@ -125,6 +125,11 @@ impl std::error::Error for TargetError {}
 pub trait TextTarget: Send + Sync {
     /// Inserts `text` at the target's own caret (replacing its selection).
     fn insert_at_caret(&self, text: &str) -> Result<InsertReport, TargetError>;
+    /// Current document and insertion offset, when both are known.
+    fn insertion_context(&self) -> Result<(String, usize), TargetError> {
+        let caret = self.caret()?.ok_or(TargetError::Unsupported)?;
+        Ok((self.read_text()?, caret))
+    }
     /// The whole text (for corrections, §6).
     fn read_text(&self) -> Result<String, TargetError>;
     /// The caret's byte offset in [`read_text`](Self::read_text), if known.
