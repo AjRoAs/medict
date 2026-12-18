@@ -173,6 +173,16 @@ impl Doc {
         self.pending = 0;
     }
 
+    fn can_undo_dictation(
+        &self,
+        end: Option<usize>,
+        shown: &str,
+        cursor: usize,
+        anchor: Option<usize>,
+    ) -> bool {
+        self.pending == 0 && end == Some(cursor) && anchor == end && self.text == shown
+    }
+
     /// The user changed the text to `new`.
     pub fn user_edit(&mut self, new: String) {
         let (a, b, n) = diff(&self.text, &new);
@@ -340,6 +350,7 @@ struct Notepad {
     core: Weak<Core>,
     doc: Doc,
     undo: Vec<Snapshot>,
+    voice_undo_end: Option<usize>,
     redo: Vec<Snapshot>,
     entries: HashMap<Uuid, Entry>,
     /// The strip's words: notepad offset, start time and dictation.
@@ -445,6 +456,28 @@ impl TextTarget for NotepadTarget {
         ask(move |n| n.insert_dictated(&text))
     }
 
+    fn undo_dictation(&self) -> bool {
+        let requested = std::time::Instant::now();
+        ask(move |n| {
+            if requested.elapsed() >= Duration::from_secs(2)
+                || !n.is_open()
+                || !n.window.get_destination()
+                || n.undo.is_empty()
+                || !n.doc.can_undo_dictation(
+                    n.voice_undo_end,
+                    n.window.get_text().as_str(),
+                    n.cursor(),
+                    usize::try_from(n.window.get_anchor()).ok(),
+                )
+            {
+                return Ok(false);
+            }
+            n.step(true);
+            Ok(true)
+        })
+        .unwrap_or(false)
+    }
+
     fn insertion_context(&self) -> Result<(String, usize), TargetError> {
         ask(|n| {
             let anchor = usize::try_from(n.window.get_anchor()).unwrap_or(0);
@@ -492,6 +525,7 @@ pub fn install(window: NotepadWindow, core: Weak<Core>, data_dir: PathBuf) {
         core,
         doc: Doc::default(),
         undo: Vec::new(),
+        voice_undo_end: None,
         redo: Vec::new(),
         entries: HashMap::new(),
         doubtful: Vec::new(),
@@ -604,6 +638,7 @@ fn connect(w: &NotepadWindow) {
     w.on_destination_toggled(|on| {
         on_ui(move |n| {
             if let Some(core) = n.core.upgrade() {
+                n.voice_undo_end = None;
                 core.set_notepad_destination(on);
             }
         });
@@ -778,6 +813,7 @@ impl Notepad {
     }
 
     fn close(&mut self) {
+        self.voice_undo_end = None;
         self.review();
         if let Some(core) = self.core.upgrade() {
             core.playback().stop();
@@ -989,6 +1025,7 @@ impl Notepad {
     }
 
     fn snapshot(&mut self) {
+        self.voice_undo_end = None;
         self.undo.push(Snapshot {
             doc: self.doc.clone(),
             cursor: self.cursor(),
@@ -1008,12 +1045,12 @@ impl Notepad {
     }
 
     fn insert_dictated(&mut self, text: &str) -> Result<InsertReport, TargetError> {
-        self.snapshot();
         // Typed text the window hasn't reported yet is taken as an edit first.
         let shown = self.window.get_text();
         if shown.as_str() != self.doc.text {
             self.doc.user_edit(shown.to_string());
         }
+        self.snapshot();
         let (cursor, anchor) = (
             self.cursor(),
             floor_boundary(
@@ -1025,7 +1062,11 @@ impl Notepad {
         if !selection.is_empty() {
             self.doc.replace(selection.clone(), "");
         }
+        // A progressive paste with multiple fragments spans multiple undo
+        // steps. Never roll back just its last fragment.
+        let single = self.doc.pending == 0;
         let range = self.doc.insert_dictated(selection.start, text);
+        self.voice_undo_end = single.then_some(range.end);
         self.window.set_text(self.doc.text.as_str().into());
         self.set_cursor(range.end);
         self.changed();
@@ -1059,6 +1100,7 @@ impl Notepad {
 
     /// Undo (`back`) or redo.
     fn step(&mut self, back: bool) {
+        self.voice_undo_end = None;
         let (from, to) = if back {
             (&mut self.undo, &mut self.redo)
         } else {
@@ -1689,6 +1731,20 @@ mod tests {
 
     fn ranges(spans: &[Span]) -> Vec<Range<usize>> {
         spans.iter().map(|s| s.range.clone()).collect()
+    }
+
+    #[test]
+    fn voice_undo_requires_an_unchanged_completed_insert_and_collapsed_caret() {
+        let mut doc = Doc::default();
+        let end = doc.insert_dictated(0, "tórax").end;
+        let valid = |doc: &Doc| doc.can_undo_dictation(Some(end), "tórax", end, Some(end));
+        assert!(!valid(&doc));
+        doc.finish_dictation(Uuid::new_v4(), end);
+        assert!(valid(&doc));
+        assert!(!doc.can_undo_dictation(None, "tórax", end, Some(end)));
+        assert!(!doc.can_undo_dictation(Some(end), "tórax!", end, Some(end)));
+        assert!(!doc.can_undo_dictation(Some(end), "tórax", end, Some(0)));
+        assert!(!doc.can_undo_dictation(Some(end), "tórax", 0, Some(0)));
     }
 
     #[test]

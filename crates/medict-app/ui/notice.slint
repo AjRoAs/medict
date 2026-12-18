@@ -13,6 +13,7 @@ export enum NoticeKind {
     paste-failed,
     download-failed,
     device-disconnected,
+    undo-unavailable,
     focus-changed-during-progressive,
     invalid-config,
     shortcut-unavailable,
@@ -38,6 +39,7 @@ export global NoticeText {
         if kind == NoticeKind.paste-failed { return @tr("Paste Failed"); }
         if kind == NoticeKind.download-failed { return @tr("Download Failed"); }
         if kind == NoticeKind.device-disconnected { return @tr("Dictation Microphone Disconnected"); }
+        if kind == NoticeKind.undo-unavailable { return @tr("Cannot undo the last dictation"); }
         if kind == NoticeKind.focus-changed-during-progressive { return @tr("Window Changed While Typing"); }
         if kind == NoticeKind.invalid-config { return @tr("Invalid Configuration File"); }
         if kind == NoticeKind.shortcut-unavailable { return @tr("Shortcut Unavailable"); }

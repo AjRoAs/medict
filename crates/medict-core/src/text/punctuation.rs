@@ -1,8 +1,9 @@
 //! Spoken punctuation and layout commands ("coma", "nueva línea", ...).
 //!
-//! `dictated` strips the punctuation the model produced (keeping digit
-//! separators such as `3,5`) and applies every command; `hybrid` keeps the
-//! model punctuation and applies only commands flagged `hybrid`; `auto`
+//! `dictated` applies every command and keeps the model's `.,;:`, because
+//! models write a spoken "coma" now as the word, now as the sign; `hybrid`
+//! keeps all the model punctuation and applies only commands flagged
+//! `hybrid`, which leaves out everyday words such as "coma"; `auto`
 //! leaves the text alone. The profile's own commands are followed in both
 //! and win over a built-in one with the same phrase.
 
@@ -105,27 +106,49 @@ fn applicable<'a>(
     v
 }
 
-/// Removes model-produced punctuation, except `.`/`,` between digits.
-fn strip_model_punctuation(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    for (i, &c) in chars.iter().enumerate() {
-        if !MODEL_PUNCTUATION.contains(&c) {
-            out.push(c);
-            continue;
-        }
-        let between_digits = (c == '.' || c == ',')
-            && i > 0
-            && chars[i - 1].is_ascii_digit()
-            && chars.get(i + 1).is_some_and(char::is_ascii_digit);
-        out.push(if between_digits { c } else { ' ' });
-    }
-    out
+/// Commands with the words of their phrases.
+type Commands<'a> = [(Vec<String>, Cow<'a, Command>)];
+
+/// Whether `words` start with a command that writes a sign or a line break.
+fn sign_follows(rest: &str, cmds: &Commands) -> bool {
+    // Match the same winning command as apply_line, folding each word once.
+    let limit = cmds.first().map_or(0, |(phrase, _)| phrase.len());
+    let keys: Vec<_> = rest
+        .split('\n')
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .take(limit)
+        .map(|w| fold(w.trim_matches(MODEL_PUNCTUATION)))
+        .collect();
+    cmds.iter()
+        .find(|(phrase, _)| keys.starts_with(phrase))
+        .is_some_and(|(_, c)| c.action.is_none() && !c.output.contains(char::is_alphanumeric))
 }
 
-fn prepare(text: &str, mode: PunctuationMode) -> String {
+/// Removes the model punctuation nobody dictated: `?!¿¡`, whose commands are
+/// always written as words, and the comma of the pause before a command.
+/// A dictated `.,;:` can't be told from one the model added, so those stay.
+fn strip_model_punctuation(text: &str, cmds: &Commands) -> String {
+    text.char_indices()
+        .map(|(i, c)| {
+            let drop = if TRAILING.contains(&c) {
+                c == ',' && sign_follows(&text[i + 1..], cmds)
+            } else {
+                MODEL_PUNCTUATION.contains(&c)
+            };
+            if drop {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn prepare(text: &str, mode: PunctuationMode, cmds: &Commands) -> String {
     if mode == PunctuationMode::Dictated {
-        strip_model_punctuation(text)
+        strip_model_punctuation(text, cmds)
     } else {
         text.to_string()
     }
@@ -186,6 +209,7 @@ fn act_on(action: WordAction, word: &str, numbers: &NumberWords) -> Option<Strin
             first.to_uppercase().chain(chars).collect()
         }
         WordAction::Uppercase => core.to_uppercase(),
+        WordAction::Lowercase => core.to_lowercase(),
         WordAction::Roman => {
             let n = core.parse::<u32>().ok().or_else(|| {
                 let key = fold(core);
@@ -201,7 +225,7 @@ fn act_on(action: WordAction, word: &str, numbers: &NumberWords) -> Option<Strin
     Some(changed + tail)
 }
 
-fn apply_line(line: &str, cmds: &[(Vec<String>, Cow<Command>)], numbers: &NumberWords) -> String {
+fn apply_line(line: &str, cmds: &Commands, numbers: &NumberWords) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
     let keys: Vec<String> = words
         .iter()
@@ -240,9 +264,13 @@ fn apply_line(line: &str, cmds: &[(Vec<String>, Cow<Command>)], numbers: &Number
                 }
             }
             let mut text = c.output.clone();
-            // A text, unlike a sign, keeps the one the model put after it.
-            if text.contains(char::is_alphanumeric) && !text.ends_with(MODEL_PUNCTUATION) {
-                let last = words[i + p.len() - 1];
+            // A text, unlike a sign, keeps the one the model put after it. A
+            // closing sign keeps a period: "(normal)."
+            let last = words[i + p.len() - 1];
+            let closes = last.ends_with('.') && !c.space_before && c.space_after;
+            if (text.contains(char::is_alphanumeric) || closes)
+                && !text.ends_with(MODEL_PUNCTUATION)
+            {
                 text.push_str(&last[last.trim_end_matches(TRAILING).len()..]);
             }
             toks.push(Tok {
@@ -275,13 +303,8 @@ pub fn apply(text: &str, rules: &LangRules, mode: PunctuationMode, own: &[OwnCom
     if mode == PunctuationMode::Auto {
         return text.to_string();
     }
-    // Some engines return just the sign for a recording of "coma" or
-    // "punto". There is no surrounding prose to strip punctuation from.
-    if mode == PunctuationMode::Dictated && matches!(text.trim(), "," | "." | ";" | ":") {
-        return text.trim().to_owned();
-    }
     let cmds = applicable(rules, mode, own);
-    prepare(text, mode)
+    prepare(text, mode, &cmds)
         .split('\n')
         .map(|l| apply_line(l, &cmds, &rules.numbers))
         .collect::<Vec<_>>()
@@ -314,7 +337,7 @@ fn pending_command(
     if cmds.is_empty() {
         return 0;
     }
-    let prepared = prepare(text, mode);
+    let prepared = prepare(text, mode, &cmds);
     let last = prepared.rsplit('\n').next().unwrap_or("");
     let keys: Vec<String> = last
         .split_whitespace()

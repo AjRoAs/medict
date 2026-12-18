@@ -34,6 +34,6 @@ pub use profiles::{
 pub use prompts::{PromptLibrary, PromptText};
 pub use settings::{
     Activation, AnchorSettings, ButtonAction, ChunkingSettings, ClearAfterSend, NotepadFont,
-    NotepadSettings, PasteMethod, PlaybackSettings, RecordingStoreSettings, Settings,
+    NotepadSettings, OverlaySize, PasteMethod, PlaybackSettings, RecordingStoreSettings, Settings,
     SettingsStore, StreamingOutput,
 };

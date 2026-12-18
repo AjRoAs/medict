@@ -1207,8 +1207,8 @@ msgstr "Formato del texto"
 msgid "The signs stay as the model gives them."
 msgstr "Los signos quedan como los da el modelo."
 
-msgid "Only the signs you dictate are written: “comma”, “new paragraph”."
-msgstr "Solo se escriben los signos que dictas: «coma», «punto y aparte»."
+msgid "Dictate the signs: “comma”, “new paragraph”. The commas and periods the model writes stay too, because many are the ones you dictated."
+msgstr "Dicta los signos: «coma», «punto y aparte». También quedan las comas y los puntos que escribe el modelo, porque muchos son los que dictaste."
 
 msgid "The model punctuates, and the commands you dictate are followed too."
 msgstr "El modelo puntúa y además se cumplen las órdenes que dictas."
@@ -1228,8 +1228,8 @@ msgstr "{} entrega el texto sin signos y medict pone los tuyos."
 msgid "{} is asked for text without signs, and medict puts yours."
 msgstr "A {} se le pide el texto sin signos y medict pone los tuyos."
 
-msgid "The punctuation of {} can't be turned off, so medict removes it and puts yours."
-msgstr "La puntuación de {} no se puede apagar, así que medict la borra y pone la tuya."
+msgid "The punctuation of {} can't be turned off: if it adds a sign you didn't dictate, medict can't tell."
+msgstr "La puntuación de {} no se puede apagar: si agrega un signo que no dictaste, medict no puede distinguirlo."
 
 msgid "{} puts no signs: there will only be the ones you dictate."
 msgstr "{} no pone signos: solo habrá los que dictes."
@@ -1731,3 +1731,30 @@ msgstr "Se sustituirá la acción de {} ({}) y se liberará el botón anterior."
 
 msgid "Change button"
 msgstr "Cambiar botón"
+
+msgid "Floating microphone"
+msgstr "Micrófono flotante"
+
+msgid "Show the floating microphone"
+msgstr "Mostrar el micrófono flotante"
+
+msgid "Without it, dictate with the shortcut, your device or the tray icon."
+msgstr "Sin él, dicta con el atajo, tu dispositivo o el ícono de la bandeja."
+
+msgid "Icon size"
+msgstr "Tamaño del ícono"
+
+msgid "Small"
+msgstr "Pequeño"
+
+msgid "Medium"
+msgstr "Mediano"
+
+msgid "Large"
+msgstr "Grande"
+
+msgid "Close the floating microphone"
+msgstr "Cerrar el micrófono flotante"
+
+msgid "Cannot undo the last dictation"
+msgstr "No se puede deshacer el último dictado"

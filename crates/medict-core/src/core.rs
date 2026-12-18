@@ -335,6 +335,13 @@ impl Pipeline for CorePipeline {
         self.paste_active(text)
     }
 
+    fn undo_notepad_dictation(&self) -> bool {
+        lock(&self.captured).take();
+        self.destination
+            .notepad()
+            .is_some_and(|target| target.undo_dictation())
+    }
+
     fn preceding_character(&self) -> Option<(char, bool)> {
         let (text, caret) = if let Some(notepad) = self.destination.notepad() {
             notepad.insertion_context().ok()?

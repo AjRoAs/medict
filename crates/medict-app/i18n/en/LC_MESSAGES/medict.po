@@ -1207,8 +1207,8 @@ msgstr "Text format"
 msgid "The signs stay as the model gives them."
 msgstr "The signs stay as the model gives them."
 
-msgid "Only the signs you dictate are written: “comma”, “new paragraph”."
-msgstr "Only the signs you dictate are written: “comma”, “new paragraph”."
+msgid "Dictate the signs: “comma”, “new paragraph”. The commas and periods the model writes stay too, because many are the ones you dictated."
+msgstr "Dictate the signs: “comma”, “new paragraph”. The commas and periods the model writes stay too, because many are the ones you dictated."
 
 msgid "The model punctuates, and the commands you dictate are followed too."
 msgstr "The model punctuates, and the commands you dictate are followed too."
@@ -1228,8 +1228,8 @@ msgstr "{} gives the text without signs, and medict puts yours."
 msgid "{} is asked for text without signs, and medict puts yours."
 msgstr "{} is asked for text without signs, and medict puts yours."
 
-msgid "The punctuation of {} can't be turned off, so medict removes it and puts yours."
-msgstr "The punctuation of {} can't be turned off, so medict removes it and puts yours."
+msgid "The punctuation of {} can't be turned off: if it adds a sign you didn't dictate, medict can't tell."
+msgstr "The punctuation of {} can't be turned off: if it adds a sign you didn't dictate, medict can't tell."
 
 msgid "{} puts no signs: there will only be the ones you dictate."
 msgstr "{} puts no signs: there will only be the ones you dictate."
@@ -1731,3 +1731,30 @@ msgstr "This replaces the action on {} ({}) and frees the previous activation bu
 
 msgid "Change button"
 msgstr "Change button"
+
+msgid "Floating microphone"
+msgstr "Floating microphone"
+
+msgid "Show the floating microphone"
+msgstr "Show the floating microphone"
+
+msgid "Without it, dictate with the shortcut, your device or the tray icon."
+msgstr "Without it, dictate with the shortcut, your device or the tray icon."
+
+msgid "Icon size"
+msgstr "Icon size"
+
+msgid "Small"
+msgstr "Small"
+
+msgid "Medium"
+msgstr "Medium"
+
+msgid "Large"
+msgstr "Large"
+
+msgid "Close the floating microphone"
+msgstr "Close the floating microphone"
+
+msgid "Cannot undo the last dictation"
+msgstr "Cannot undo the last dictation"

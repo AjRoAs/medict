@@ -152,7 +152,7 @@ fn carry_bare_number_and_ratio_and_conjunction() {
 fn loads_commands_for_task_4() {
     let r = rules();
     assert_eq!(r.decimal_separator, ',');
-    assert_eq!(r.commands.len(), 60);
+    assert_eq!(r.commands.len(), 62);
     let c = r
         .commands
         .iter()
@@ -199,10 +199,10 @@ fn dictated_punctuation() {
         process("dosis de tres coma cinco miligramos punto", &p),
         "Dosis de 3,5 mg."
     );
-    // model punctuation is dropped in dictated mode, digits are kept
+    // The model's commas and periods may be dictated ones; `?!` never are.
     assert_eq!(
-        process("Hola, mundo. tres coma cinco", &p),
-        "Hola mundo 3,5"
+        process("¡Hola, mundo! Bien. tres coma cinco", &p),
+        "Hola, mundo Bien. 3,5"
     );
 }
 

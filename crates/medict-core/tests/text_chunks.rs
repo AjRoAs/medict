@@ -168,6 +168,17 @@ fn own(phrase: &str, action: CommandAction, text: &str) -> OwnCommand {
 }
 
 #[test]
+fn dictated_comma_respects_the_winning_command() {
+    let mut p = profile("es", PunctuationMode::Dictated);
+    p.commands = vec![own("punto", CommandAction::Write, "estable")];
+    assert_eq!(process("normal, punto", &p), "Normal, estable");
+    assert_eq!(
+        process("normal, punto y aparte sigue", &p),
+        "Normal.\nSigue"
+    );
+}
+
+#[test]
 fn own_commands_run_next_to_the_built_in_ones() {
     use CommandAction::*;
     let mut p = profile("es", PunctuationMode::Hybrid);
@@ -249,6 +260,35 @@ fn spoken_layout_and_replacements_survive_fragment_boundaries() {
             "Estable, TAC sin cambios.",
         ),
         ("dolor toracico coma Y estable", "DT, y estable"),
+        // The model wrote the dictated "punto" as a sign.
+        (". Nueva linea", ".\n"),
+        ("punto. Nueva linea.", ".\n"),
+        ("sin cambios. Nueva linea. plan", "Sin cambios.\nPlan"),
+        ("sin cambios. Nuevo parrafo plan", "Sin cambios.\n\nPlan"),
+        ("mide 3,5 cm. Nueva linea plan", "Mide 3,5 cm.\nPlan"),
+        (
+            "abrir parentesis normal cerrar parentesis. Nueva linea plan",
+            "(Normal).\nPlan",
+        ),
+        ("sin cambios, nueva linea plan", "Sin cambios\nPlan"),
+        (
+            "Quiste, abrir parentesis, simple, cerrar parentesis. Estable",
+            "Quiste (simple). Estable",
+        ),
+        // What the models wrote for signs said aloud: some as words, some as
+        // signs, in the same sentence.
+        (
+            "normal coma contornos regulares, sin lesiones. Vesicula normal punto.",
+            "Normal, contornos regulares, sin lesiones. Vesicula normal.",
+        ),
+        (
+            "Paciente estable, coma sin fiebre. Punto seguido se indica control. Punto final.",
+            "Paciente estable, sin fiebre. Se indica control.",
+        ),
+        (
+            "control a las 10:30, sin cambios",
+            "Control a las 10:30, sin cambios",
+        ),
     ] {
         assert_eq!(process(said, &p), expected, "{said}");
         assert_all_splits(&p, &[said]);
@@ -260,6 +300,104 @@ fn spoken_layout_and_replacements_survive_fragment_boundaries() {
     ] {
         assert_all_splits(&p, &[said]);
     }
+}
+
+#[test]
+fn radiology_pack_notation_is_explicit_and_streamable() {
+    let mut p = profile("es", PunctuationMode::Dictated);
+    assert_eq!(process("ele cinco ese uno", &p), "Ele cinco ese uno");
+    p.packs.push("radiology".into());
+    for (said, written) in [
+        ("nivel ce cinco ce seis", "Nivel C5-C6"),
+        ("ce siete te uno", "C7-T1"),
+        ("te once te doce", "T11-T12"),
+        ("te doce ele uno", "T12-L1"),
+        ("te cinco te siete", "Te cinco te siete"),
+        ("nivel ele cinco ese uno punto", "Nivel L5-S1."),
+        ("ele cuatro ele cinco y ele cinco ese uno", "L4-L5 y L5-S1"),
+        ("birads cuatro a", "BI-RADS 4A"),
+        ("BI-RADS cuatro be punto", "BI-RADS 4B."),
+        ("birads cuatro ce", "BI-RADS 4C"),
+        (
+            "birads cuatro a los seis meses",
+            "BI-RADS 4 a los seis meses",
+        ),
+        ("birads tres", "BI-RADS 3"),
+        ("birads cuatro a coma control", "BI-RADS 4A, control"),
+        ("tirads cuatro", "TI-RADS 4"),
+        ("pirads cinco punto", "PI-RADS 5."),
+        ("lirads tres", "LI-RADS 3"),
+        ("lirads eme", "LI-RADS M"),
+        ("tirads cuatro a", "TI-RADS 4 a"),
+        // As the model writes them.
+        ("hernia en L4L5 y en CE5CE6.", "Hernia en L4-L5 y en C5-C6."),
+        (
+            "fractura en T12L1, birads 3.",
+            "Fractura en T12-L1, BI-RADS 3.",
+        ),
+        ("categoría birads 4A", "Categoría BI-RADS 4A"),
+        ("hernia en L4L5 y en C5CE6.", "Hernia en L4-L5 y en C5-C6."),
+        ("nivel L3L5", "Nivel L3L5"),
+        // Two separate words could be two findings (or T1 and T2 sequences).
+        ("nivel L5 S1", "Nivel L5 S1"),
+        ("no te preocupes", "No te preocupes"),
+        ("la ele", "La ele"),
+        ("ele cinco ese dos", "Ele cinco ese dos"),
+    ] {
+        assert_eq!(process(said, &p), written, "{said}");
+        assert_all_splits(&p, &[said]);
+    }
+}
+
+#[test]
+fn clinical_units_and_voice_formatting_survive_splits() {
+    let cases = [
+        (
+            "volumen dos coma cinco centímetros cúbicos",
+            "Volumen 2,5 cm³",
+        ),
+        ("área 12 centimetros cuadrados", "Área 12 cm²"),
+        ("área tres milímetros cuadrados", "Área 3 mm²"),
+        (
+            "sin lesión derecha ni izquierda",
+            "Sin lesión derecha ni izquierda",
+        ),
+        ("no mide cinco centímetros", "No mide 5 cm"),
+        (
+            "informe todo en mayúsculas tac normal",
+            "Informe TAC normal",
+        ),
+        ("escribir en minúsculas NORMAL.", "Escribir normal."),
+        ("escribir en minúsculas", "Escribir en minúsculas"),
+    ];
+    for mode in [PunctuationMode::Dictated, PunctuationMode::Hybrid] {
+        let p = profile("es", mode);
+        for (said, expected) in cases {
+            assert_eq!(process(said, &p), expected, "{said}");
+            assert_all_splits(&p, &[said]);
+        }
+    }
+    let p = profile("es", PunctuationMode::Auto);
+    assert_eq!(process("en minúsculas TAC", &p), "En minúsculas TAC");
+}
+
+#[test]
+fn trace_preserves_offsets_and_ties_across_bit_boundaries() {
+    use medict_core::text::trace;
+    let raw = "ÁREA a b c d e f g h i j k l";
+    let inserted = "área b a c d e f g h i j k m";
+    let spans = trace(raw, inserted);
+    let pairs: Vec<_> = spans
+        .iter()
+        .map(|s| (&raw[s.raw.clone()], &inserted[s.inserted.clone()]))
+        .collect();
+    assert_eq!(
+        &pairs[..4],
+        &[("ÁREA", "área"), ("a", ""), ("b", "b"), ("", "a")]
+    );
+    assert_eq!(pairs.last(), Some(&("l", "m")));
+    let long = "normal ".repeat(10_000);
+    assert_eq!(trace(&long, &long).len(), 10_000);
 }
 
 #[test]
@@ -288,6 +426,29 @@ fn radiology_measurements_and_parentheses() {
             "Mide 2,5 x 3 x 4 mm",
         ),
         ("mide 12.5 por 8.2 cm", "Mide 12,5 x 8,2 cm"),
+        (
+            "dos coma dos por tres coma tres cent\u{ed}metros por segundo",
+            "2,2 x 3,3 cm/s",
+        ),
+        ("dos por tres centimetros por segundo", "2 x 3 cm/s"),
+        (
+            "mide 2.2 por 3.3 cent\u{ed}metros por segundo punto",
+            "Mide 2,2 x 3,3 cm/s.",
+        ),
+        ("mide 2.2x3.3 cm por segundo", "Mide 2,2 x 3,3 cm/s"),
+        ("mide 2,2 por 3,3 cm/s", "Mide 2,2 x 3,3 cm/s"),
+        (
+            "velocidad tres cent\u{ed}metros por segundo",
+            "Velocidad 3 cm/s",
+        ),
+        (
+            "mide tres cent\u{ed}metros por delante",
+            "Mide 3 cm por delante",
+        ),
+        (
+            "presion ochenta mil\u{ed}metros de mercurio",
+            "Presion 80 mmHg",
+        ),
         (
             "densidad cuarenta unidades Hounsfield punto",
             "Densidad 40 UH.",

@@ -27,6 +27,7 @@ pub enum NoticeCode {
     PasteFailed,
     DownloadFailed,
     DeviceDisconnected,
+    UndoUnavailable,
     FocusChangedDuringProgressive,
     InvalidConfig,
     /// The global shortcut could not be registered (detail: shortcut and error).
@@ -65,6 +66,7 @@ impl NoticeCode {
     pub fn level(&self) -> NoticeLevel {
         match self {
             NoticeCode::MicrophoneSilent
+            | NoticeCode::UndoUnavailable
             | NoticeCode::FocusChangedDuringProgressive
             | NoticeCode::ShortcutUnavailable
             | NoticeCode::ProgressiveIncomplete

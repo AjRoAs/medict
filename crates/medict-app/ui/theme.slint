@@ -456,56 +456,73 @@ export component LogoMark inherits Image {
 }
 
 /// The microphone of the notepad and the floating icon. The halo is drawn
-/// outside the 40px face: 48px at rest, the 104px corona while recording.
+/// outside the face: at the default 40px it takes 48px at rest, up to 56px
+/// with `pulse`, and the 104px corona while recording.
 export component DictationFace inherits Rectangle {
     in property <bool> recording;
     in property <bool> busy;
     in property <bool> pressed;
     in property <bool> hovered;
+    /// medict is disabled: grey, with the microphone crossed out.
+    in property <bool> off;
+    /// 0 to 1: how far the standby halo has swollen.
+    in property <float> pulse;
+    in property <length> size: 40px;
     in property <image> corona;
-    private property <color> signal: recording ? #ff5344 : #49df98;
-    width: 40px;
-    height: 40px;
+    private property <float> k: root.size / 40px;
+    private property <length> halo: (4px + 4px * root.pulse) * root.k;
+    private property <color> signal: off ? #8b949e : recording ? #ff5344 : #49df98;
+    width: root.size;
+    height: root.size;
     if root.recording: Image {
-        x: -32px;
-        y: -32px;
-        width: 104px;
-        height: 104px;
+        x: -32px * root.k;
+        y: -32px * root.k;
+        width: 104px * root.k;
+        height: 104px * root.k;
         source: root.corona;
     }
     if !root.recording: Rectangle {
-        x: -4px;
-        y: -4px;
-        width: 48px;
-        height: 48px;
-        border-radius: 24px;
-        background: root.signal.with-alpha(0.20);
-        border-color: root.signal.with-alpha(0.55);
+        x: -root.halo;
+        y: -root.halo;
+        width: root.size + 2 * root.halo;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.signal.with-alpha(0.20 + 0.12 * root.pulse);
+        border-color: root.signal.with-alpha(0.55 - 0.25 * root.pulse);
         border-width: 1px;
     }
     Rectangle {
-        border-radius: 20px;
+        border-radius: root.size / 2;
         background: root.pressed ? #0b0e11 : root.hovered ? #2a3138 : #15191ef5;
         border-color: root.signal;
         border-width: root.recording ? 3px : 2px;
         animate border-color { duration: 80ms; }
         if !root.busy: Icon {
-            x: 10px;
-            y: 10px;
-            width: 20px;
-            height: 20px;
-            stroke-width: 2px;
-            tint: #FFFFFF;
+            x: 10px * root.k;
+            y: 10px * root.k;
+            width: 20px * root.k;
+            height: 20px * root.k;
+            stroke-width: 2px * root.k;
+            tint: root.off ? root.signal : #FFFFFF;
             commands: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0v-6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3";
+        }
+        if root.off && !root.busy: Icon {
+            x: 8px * root.k;
+            y: 8px * root.k;
+            width: 24px * root.k;
+            height: 24px * root.k;
+            stroke-width: 2px * root.k;
+            tint: #FFFFFF;
+            commands: "M2 2L22 22";
         }
         if root.busy: Rectangle {
             for i in 3: Rectangle {
-                width: 4px;
-                height: 4px;
-                border-radius: 2px;
+                width: 4px * root.k;
+                height: 4px * root.k;
+                border-radius: 2px * root.k;
                 background: #FFFFFF;
-                x: 10px + i * 8px;
-                y: 18px - 3px * sin(animation-tick() / 1ms * 0.4deg - i * 70deg);
+                x: (10px + i * 8px) * root.k;
+                y: (18px - 3px * sin(animation-tick() / 1ms * 0.4deg - i * 70deg)) * root.k;
             }
         }
     }

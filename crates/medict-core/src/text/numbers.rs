@@ -323,8 +323,8 @@ impl<'a> Ctx<'a> {
             });
         let body = &figure[from..];
         let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
-        // "L5" is not a quantity.
-        let glued = from == 0 && w >= 2;
+        // "L5" is not a quantity; the last axis of "2x3" is.
+        let glued = from == 0 && w >= 2 && self.lower(w - 2) != "x";
         (digit(body.chars().next()) && digit(body.chars().last()) && !glued)
             .then_some((gap.start + from, gap.start + figure.len()))
     }
@@ -340,36 +340,16 @@ impl<'a> Ctx<'a> {
         }
         self.blank_after(p)
             && self.rules.units.iter().flat_map(|u| &u.phrases).any(|ph| {
-                let pw: Vec<&str> = ph.split_whitespace().collect();
-                pw.len() > rest.len() && pw[..rest.len()] == rest[..]
+                let mut words = ph.split_whitespace();
+                rest.iter().all(|&word| words.next() == Some(word)) && words.next().is_some()
             })
     }
 
-    /// The words after `last` up to the end of the chunk are an unfinished
-    /// unit phrase ("latidos por"): wait for the next chunk.
+    /// The words after `last` up to the end of the chunk could still grow into
+    /// a longer unit phrase ("latidos por"): wait for the next chunk.
     fn partial_unit_at_end(&self, last: usize) -> bool {
-        let mut rest: Vec<&str> = Vec::new();
-        let mut p = last;
-        while let Some(n) = self.next_word(p, false) {
-            rest.push(self.lower(n));
-            p = n;
-        }
-        if rest.is_empty() || !self.blank_after(p) {
-            return false;
-        }
-        let mut proper = false;
-        for u in &self.rules.units {
-            for ph in &u.phrases {
-                let pw: Vec<&str> = ph.split_whitespace().collect();
-                if pw == rest {
-                    return false; // a complete unit: convert now
-                }
-                if pw.len() > rest.len() && pw[..rest.len()] == rest[..] {
-                    proper = true;
-                }
-            }
-        }
-        proper
+        self.next_word(last, false)
+            .is_some_and(|w| self.unit_could_grow(w))
     }
 }
 
@@ -466,7 +446,8 @@ fn with_separator(figure: &str, separator: char) -> String {
 
 /// Format two or three axes once the length unit disambiguates "por".
 /// Multiword numbers and decimals have already become figures. A lone
-/// number word before "por" is still literal at this point.
+/// number word before "por" is still literal at this point. The "/s" of
+/// "cm/s" is not part of the match and stays after the unit.
 pub(super) fn dimensions(
     text: &str,
     rules: &LangRules,

@@ -321,7 +321,7 @@ component PunctuationTab inherits VerticalLayout {
     ChoiceCard {
         title: @tr("Punctuation");
         hint: FormatState.punctuation == 0 ? @tr("The signs stay as the model gives them.")
-            : FormatState.punctuation == 1 ? @tr("Only the signs you dictate are written: “comma”, “new paragraph”.")
+            : FormatState.punctuation == 1 ? @tr("Dictate the signs: “comma”, “new paragraph”. The commas and periods the model writes stay too, because many are the ones you dictated.")
             : @tr("The model punctuates, and the commands you dictate are followed too.");
         options: [@tr("punctuation" => "Automatic"), @tr("Dictated"), @tr("Hybrid")];
         current-index <=> FormatState.punctuation;
@@ -330,7 +330,7 @@ component PunctuationTab inherits VerticalLayout {
                 : @tr("{} punctuates on its own.", FormatState.model-name))
             : FormatState.punctuation == 1 ? (FormatState.signs == ModelSigns.never ? @tr("{} gives the text without signs, and medict puts yours.", FormatState.model-name)
                 : FormatState.signs == ModelSigns.on-request ? @tr("{} is asked for text without signs, and medict puts yours.", FormatState.model-name)
-                : @tr("The punctuation of {} can't be turned off, so medict removes it and puts yours.", FormatState.model-name))
+                : @tr("The punctuation of {} can't be turned off: if it adds a sign you didn't dictate, medict can't tell.", FormatState.model-name))
             : FormatState.signs == ModelSigns.never ? @tr("{} puts no signs: there will only be the ones you dictate.", FormatState.model-name)
             : FormatState.signs == ModelSigns.on-request ? @tr("{} is asked for punctuated text, and medict follows your commands.", FormatState.model-name)
             : @tr("{} punctuates on its own, and medict follows your commands.", FormatState.model-name);
@@ -758,8 +758,8 @@ component Test inherits VerticalLayout {
         WhoRow {
             what: @tr("Punctuation");
             who: FormatState.signs == ModelSigns.never && FormatState.punctuation == 0 ? 3
-                : FormatState.signs == ModelSigns.never || FormatState.punctuation == 1 ? 2
-                : FormatState.punctuation == 2 ? 1
+                : FormatState.signs == ModelSigns.never || (FormatState.signs == ModelSigns.on-request && FormatState.punctuation == 1) ? 2
+                : FormatState.punctuation != 0 ? 1
                 : 0;
         }
         WhoRow {

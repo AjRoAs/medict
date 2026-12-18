@@ -27,6 +27,8 @@ pub enum WordAction {
     Capitalize,
     /// Every letter upper case.
     Uppercase,
+    /// Every letter lower case.
+    Lowercase,
     /// A number (digits or a number word) as a Roman numeral.
     Roman,
 }

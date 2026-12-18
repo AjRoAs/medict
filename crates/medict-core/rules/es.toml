@@ -244,6 +244,24 @@ capitalize_next = false
 action = "capitalize"
 
 [[commands]]
+phrase = "todo en mayúsculas"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "uppercase"
+
+[[commands]]
+phrase = "en minúsculas"
+output = ""
+hybrid = true
+space_before = true
+space_after = true
+capitalize_next = false
+action = "lowercase"
+
+[[commands]]
 phrase = "todo mayúsculas"
 output = ""
 hybrid = true
@@ -591,9 +609,29 @@ symbol = "kg"
 singular = "kilogramo"
 
 [[units]]
+phrases = ["centímetros cúbicos", "centímetro cúbico", "centimetros cubicos", "centimetro cubico", "cm cúbicos", "cm cubicos"]
+symbol = "cm³"
+singular = "centímetro cúbico"
+
+[[units]]
+phrases = ["centímetros cuadrados", "centímetro cuadrado", "centimetros cuadrados", "centimetro cuadrado", "cm cuadrados"]
+symbol = "cm²"
+singular = "centímetro cuadrado"
+
+[[units]]
+phrases = ["milímetros cuadrados", "milímetro cuadrado", "milimetros cuadrados", "milimetro cuadrado", "mm cuadrados"]
+symbol = "mm²"
+singular = "milímetro cuadrado"
+
+[[units]]
 phrases = ["centímetros", "centímetro", "centimetros", "centimetro"]
 symbol = "cm"
 singular = "centímetro"
+
+[[units]]
+phrases = ["centímetros por segundo", "centímetro por segundo", "centimetros por segundo", "centimetro por segundo", "cm por segundo"]
+symbol = "cm/s"
+singular = "centímetro por segundo"
 
 [[units]]
 phrases = ["milímetros", "milímetro", "milimetros", "milimetro"]

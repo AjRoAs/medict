@@ -3,7 +3,8 @@
 //! The terms are hand-curated: words speech models tend to misspell
 //! (eponyms, drugs, anatomy, imaging findings), most valuable first, because
 //! a model's prompt budget keeps only the head of the list. Packs bias the
-//! engine only; they never feed the fuzzy word correction, whose phonetic
+//! engine. Spanish radiology also enables exact notation rules. Pack
+//! terms never feed the fuzzy word correction, whose phonetic
 //! matching would turn everyday words into look-alike medical terms.
 
 /// General medicine.

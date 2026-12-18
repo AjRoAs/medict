@@ -628,6 +628,7 @@ impl Ui {
             to: match (c.action, c.output.as_str()) {
                 (Some(WordAction::Capitalize), _) => "Aa".into(),
                 (Some(WordAction::Uppercase), _) => "AA".into(),
+                (Some(WordAction::Lowercase), _) => "aa".into(),
                 (Some(WordAction::Roman), _) => "IV".into(),
                 (None, "\n") => s.get_new_line(),
                 (None, "\n\n") => s.get_new_paragraph(),

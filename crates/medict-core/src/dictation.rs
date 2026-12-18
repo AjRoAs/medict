@@ -71,6 +71,10 @@ pub trait Pipeline: Send + Sync + 'static {
     /// Pastes into the focused window. On failure the text is left on the
     /// clipboard.
     fn paste(&self, text: &str) -> anyhow::Result<()>;
+    /// Undo only a verified dictation in the selected Medict notepad.
+    fn undo_notepad_dictation(&self) -> bool {
+        false
+    }
     /// Last non-space character before insertion (including line breaks),
     /// and whether there is already horizontal space after it.
     fn preceding_character(&self) -> Option<(char, bool)> {
@@ -112,6 +116,7 @@ fn is_dictation_notice(code: NoticeCode) -> bool {
             | NoticeCode::TranscriptionFailed
             | NoticeCode::PasteFailed
             | NoticeCode::DeviceDisconnected
+            | NoticeCode::UndoUnavailable
             | NoticeCode::FocusChangedDuringProgressive
             | NoticeCode::ProgressiveIncomplete
             | NoticeCode::AnchorLost
@@ -410,8 +415,12 @@ impl Inner {
     }
 
     /// Stop → transcribe → paste, on the processing thread.
-    fn process(&self, generation: u64) {
+    fn process(&self, generation: u64, stopped: std::time::Instant) {
         let result = self.pipeline.stop();
+        debug!(
+            "Dictation stop to transcript: {} ms",
+            stopped.elapsed().as_millis()
+        );
         let live = lock(&self.live).take();
         if !self.is_current(generation) {
             debug!("Dictation cancelled while transcribing");
@@ -432,13 +441,29 @@ impl Inner {
         };
         match live {
             Some(live) => self.finish_progressive(&live, &raw, generation),
-            None => self.finish_preview(&raw, generation),
+            None => self.finish_preview(&raw, generation, stopped),
         }
     }
 
-    fn finish_preview(&self, raw: &str, generation: u64) {
+    fn finish_preview(&self, raw: &str, generation: u64, stopped: std::time::Instant) {
+        let formatting = std::time::Instant::now();
         let profile = self.active_profile();
-        let text = text::process(raw, &profile);
+        if text::voice_edit::undo(raw, &profile) {
+            if self.is_current(generation) {
+                if self.pipeline.undo_notepad_dictation() {
+                    self.clear_dictation_notices();
+                } else {
+                    self.raise(Notice::new(NoticeCode::UndoUnavailable));
+                }
+            }
+            return;
+        }
+        let edited = text::voice_edit::preview(raw, &profile);
+        let text = text::process(&edited, &profile);
+        debug!(
+            "Dictation formatting: {} us",
+            formatting.elapsed().as_micros()
+        );
         if text.is_empty() {
             self.nothing_came_out();
             return;
@@ -455,6 +480,11 @@ impl Inner {
             return;
         }
         let pasted = self.pipeline.paste(&text);
+        debug!(
+            "Dictation stop to paste return: {} ms, success={}",
+            stopped.elapsed().as_millis(),
+            pasted.is_ok()
+        );
         // After the paste: the store's work must not delay it.
         self.pipeline.record(raw, &text, &profile);
         match pasted {
@@ -552,6 +582,7 @@ impl Effects for Inner {
     }
 
     fn stop(&self, source: &InputSource) {
+        let stopped = std::time::Instant::now();
         debug!("Dictation stopped from {source:?}");
         self.recording.store(false, Ordering::Release);
         self.emit_state(DictationState::Transcribing);
@@ -566,7 +597,7 @@ impl Effects for Inner {
             .name("dictation".into())
             .spawn(move || {
                 let _guard = guard;
-                this.process(generation);
+                this.process(generation, stopped);
             });
         if let Err(e) = spawned {
             error!("Failed to start the dictation thread: {e}");

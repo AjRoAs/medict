@@ -102,6 +102,7 @@ pub fn notice_kind(code: NoticeCode) -> NoticeKind {
         NoticeCode::PasteFailed => NoticeKind::PasteFailed,
         NoticeCode::DownloadFailed => NoticeKind::DownloadFailed,
         NoticeCode::DeviceDisconnected => NoticeKind::DeviceDisconnected,
+        NoticeCode::UndoUnavailable => NoticeKind::UndoUnavailable,
         NoticeCode::FocusChangedDuringProgressive => NoticeKind::FocusChangedDuringProgressive,
         NoticeCode::InvalidConfig => NoticeKind::InvalidConfig,
         NoticeCode::ShortcutUnavailable => NoticeKind::ShortcutUnavailable,

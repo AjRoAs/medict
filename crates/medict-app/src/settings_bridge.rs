@@ -4,8 +4,8 @@
 
 use medict_core::models::ModelInfo;
 use medict_core::{
-    Activation, ButtonAction, ChunkingSettings, NumberStyle, PasteMethod, Profile, PunctuationMode,
-    Settings, StreamingOutput,
+    Activation, ButtonAction, ChunkingSettings, NumberStyle, OverlaySize, PasteMethod, Profile,
+    PunctuationMode, Settings, StreamingOutput,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -24,6 +24,8 @@ pub struct SettingsData {
     pub autostart: bool,
     pub start_hidden: bool,
     pub dark_mode: bool,
+    pub overlay_visible: bool,
+    pub overlay_size: i32,
     pub mute_while_recording: bool,
     pub use_device_microphone: bool,
     pub chunking: ChunkingSettings,
@@ -50,6 +52,8 @@ impl SettingsData {
             autostart: s.autostart,
             start_hidden: s.start_hidden,
             dark_mode: s.dark_mode,
+            overlay_visible: s.overlay_visible,
+            overlay_size: overlay_size_index(s.overlay_size),
             mute_while_recording: s.mute_while_recording,
             use_device_microphone: s.use_device_microphone,
             chunking: s.chunking,
@@ -77,6 +81,8 @@ impl SettingsData {
         s.autostart = self.autostart;
         s.start_hidden = self.start_hidden;
         s.dark_mode = self.dark_mode;
+        s.overlay_visible = self.overlay_visible;
+        s.overlay_size = overlay_size_from_index(self.overlay_size);
         s.mute_while_recording = self.mute_while_recording;
         s.use_device_microphone = self.use_device_microphone;
         s.chunking = self.chunking;
@@ -105,6 +111,22 @@ pub fn activation_from_index(i: i32) -> Activation {
         0 => Activation::Hold,
         1 => Activation::Toggle,
         _ => Activation::HoldOrToggle,
+    }
+}
+
+pub fn overlay_size_index(s: OverlaySize) -> i32 {
+    match s {
+        OverlaySize::Small => 0,
+        OverlaySize::Medium => 1,
+        OverlaySize::Large => 2,
+    }
+}
+
+pub fn overlay_size_from_index(i: i32) -> OverlaySize {
+    match i {
+        0 => OverlaySize::Small,
+        2 => OverlaySize::Large,
+        _ => OverlaySize::Medium,
     }
 }
 
@@ -664,6 +686,8 @@ mod tests {
             dark_mode: true,
             // Not on the settings window: dragging the microphone saves it.
             overlay_position: None,
+            overlay_visible: false,
+            overlay_size: OverlaySize::Large,
             mute_while_recording: true,
             chunking: ChunkingSettings {
                 target_secs: 12.0,

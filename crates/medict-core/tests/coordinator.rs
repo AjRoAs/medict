@@ -242,6 +242,39 @@ fn notices(events: &[CoreEvent]) -> Vec<NoticeCode> {
 use DictationState::*;
 
 #[test]
+fn standalone_undo_never_pastes_into_an_external_target() {
+    let rig = Rig::with(|f| {
+        *f.raw.lock().unwrap() = "Medict deshaz el último dictado.".into();
+    });
+    rig.profiles
+        .update("general", |p| {
+            p.punctuation = medict_core::PunctuationMode::Dictated;
+        })
+        .unwrap();
+    rig.input(DictationInput::Press(InputSource::Keyboard));
+    rig.input(DictationInput::Release(InputSource::Keyboard));
+    let events = rig.events_until_done();
+    assert!(notices(&events).contains(&NoticeCode::UndoUnavailable));
+    assert!(rig.fake.pasted.lock().unwrap().is_empty());
+}
+
+#[test]
+fn dictated_correction_edits_only_the_pending_paste() {
+    let rig = Rig::with(|f| {
+        *f.raw.lock().unwrap() = "lesión derecha. Medict corrige derecha por izquierda".into();
+    });
+    rig.profiles
+        .update("general", |p| {
+            p.punctuation = medict_core::PunctuationMode::Dictated;
+        })
+        .unwrap();
+    rig.input(DictationInput::Press(InputSource::Keyboard));
+    rig.input(DictationInput::Release(InputSource::Keyboard));
+    assert_eq!(pasted(&rig.events_until_done()), ["Lesión izquierda."]);
+    assert_eq!(*rig.fake.pasted.lock().unwrap(), ["Lesión izquierda."]);
+}
+
+#[test]
 fn hold_records_and_pastes() {
     let rig = Rig::new();
     rig.input(DictationInput::Press(InputSource::Keyboard));
@@ -684,6 +717,9 @@ fn continuation_uses_the_cursor_once_in_both_output_modes() {
             (('o', false), "nueva linea", "\n"),
             (('o', false), "coma", ","),
             (('o', false), "punto", "."),
+            (('o', false), "punto nueva linea", ".\n"),
+            (('o', false), "Punto. Nueva linea.", ".\n"),
+            (('o', false), ". Nueva linea.", ".\n"),
         ] {
             let rig = if progressive {
                 progressive_rig(|_| {})

@@ -13,6 +13,10 @@ export component Overlay inherits Window {
     in property <NoticeKind> notice: NoticeKind.none;
     in property <bool> notice-fading;
     in property <bool> on-screen;
+    /// medict is disabled.
+    in property <bool> off;
+    /// Size of the microphone: 1 is the 40px face.
+    in property <float> icon-scale: 1;
     in property <string> anchor-app;
     in property <length> center-x;
     in property <length> center-y;
@@ -31,24 +35,38 @@ export component Overlay inherits Window {
 
     private property <bool> busy: mode == OverlayMode.transcribing || (mode == OverlayMode.preview && !listening);
     private property <color> surface: #15191ef5;
+    // From the centre of the microphone to a bubble.
+    private property <length> reach: 52px * root.icon-scale + 16px;
+    private property <angle> phase;
+
+    // A timer, not animation-tick(): the microphone stays on screen all day,
+    // and a slow pulse does not need every frame of the display.
+    Timer {
+        interval: 50ms;
+        running: root.on-screen && !root.listening && !root.busy && !root.off;
+        triggered => { root.phase = mod(root.phase + 6deg, 360deg); }
+    }
 
     // Reserve the full halo diameter so the microphone never moves with speech.
     if root.on-screen: Rectangle {
-        width: 104px;
-        height: 104px;
+        width: 104px * root.icon-scale;
+        height: 104px * root.icon-scale;
         x: root.center-x - self.width / 2;
         y: root.center-y - self.height / 2;
         DictationFace {
-            x: 32px;
-            y: 32px;
+            x: 32px * root.icon-scale;
+            y: 32px * root.icon-scale;
+            size: 40px * root.icon-scale;
+            off: root.off;
+            pulse: root.off ? 0 : (1 - cos(root.phase)) / 2;
             recording: root.listening;
             corona: root.corona;
             busy: root.busy;
         }
         if root.listening && root.anchor-app != "": Rectangle {
-            x: root.side == 3 || root.center-x + 56px + self.width > root.width
+            x: root.side == 3 || root.center-x + root.reach - 12px + self.width > root.width
                 ? -self.width - 4px : parent.width + 4px;
-            y: 38px;
+            y: (parent.height - self.height) / 2;
             height: 28px;
             width: min(150px, anchor-label.preferred-width + 40px);
             border-radius: 14px;
@@ -77,11 +95,11 @@ export component Overlay inherits Window {
     if root.on-screen && (root.mode == OverlayMode.preview || root.mode == OverlayMode.notice): Rectangle {
         width: min(root.width, root.content-width);
         height: root.mode == OverlayMode.preview ? min(root.content-height, live.preferred-height) : root.content-height;
-        x: root.side == 2 ? root.center-x - 68px - self.width
-            : root.side == 3 ? root.center-x + 68px
+        x: root.side == 2 ? root.center-x - root.reach - self.width
+            : root.side == 3 ? root.center-x + root.reach
             : clamp(root.center-x - self.width / 2, 0px, parent.width - self.width);
-        y: root.side == 0 ? root.center-y - 68px - self.height
-            : root.side == 1 ? root.center-y + 68px
+        y: root.side == 0 ? root.center-y - root.reach - self.height
+            : root.side == 1 ? root.center-y + root.reach
             : clamp(root.center-y - self.height / 2, 0px, parent.height - self.height);
         background: root.surface;
         border-radius: 14px;
@@ -160,7 +178,10 @@ export component OverlayInput inherits Window {
     background: #00000001;
     in property <bool> listening;
     in property <bool> busy;
+    in property <bool> off;
     callback toggle();
+    callback toggle-active();
+    callback close-icon();
     callback settings();
     callback notepad();
     callback reset-position();
@@ -170,21 +191,28 @@ export component OverlayInput inherits Window {
         Menu {
             MenuItem {
                 title: root.listening ? @tr("Stop Dictation") : @tr("Start Dictation");
-                enabled: !root.busy;
+                enabled: !root.busy && !root.off;
                 activated => { root.toggle(); }
             }
             MenuItem { title: @tr("Dictation notepad"); activated => { root.notepad(); } }
             MenuItem { title: @tr("Settings"); activated => { root.settings(); } }
             MenuSeparator { }
             MenuItem { title: @tr("Reset microphone position"); activated => { root.reset-position(); } }
+            // Only at rest: disabling cancels a dictation in progress.
+            MenuItem {
+                title: root.off ? @tr("Enable medict") : @tr("Disable medict");
+                enabled: !root.listening && !root.busy;
+                activated => { root.toggle-active(); }
+            }
+            MenuItem { title: @tr("Close the floating microphone"); activated => { root.close-icon(); } }
         }
         touch := TouchArea {
             private property <bool> dragging;
             mouse-cursor: self.dragging && self.pressed ? grabbing : grab;
             accessible-role: button;
             accessible-label: root.listening ? @tr("Stop Dictation") : @tr("Start Dictation");
-            accessible-enabled: !root.busy;
-            accessible-action-default => { if !root.busy { root.toggle(); } }
+            accessible-enabled: !root.busy && !root.off;
+            accessible-action-default => { if !root.busy && !root.off { root.toggle(); } }
             pointer-event(e) => {
                 if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
                     self.dragging = false;
@@ -198,7 +226,7 @@ export component OverlayInput inherits Window {
                     root.move-by((self.mouse-x - self.pressed-x) / 1px, (self.mouse-y - self.pressed-y) / 1px);
                 }
             }
-            clicked => { if !self.dragging && !root.busy { root.toggle(); } }
+            clicked => { if !self.dragging && !root.busy && !root.off { root.toggle(); } }
         }
     }
 }

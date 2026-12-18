@@ -497,6 +497,8 @@ impl Ctl {
             s.set_start_hidden(data.start_hidden);
             s.set_dark_mode(data.dark_mode);
             crate::glass::set_dark(data.dark_mode);
+            s.set_overlay_visible(data.overlay_visible);
+            s.set_overlay_size(data.overlay_size);
             s.set_mute_while_recording(data.mute_while_recording);
             s.set_use_device_microphone(data.use_device_microphone);
             // Start at login: the OS is the truth, see `sync_autostart`.
@@ -889,6 +891,14 @@ fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
     state.on_set_dark_mode({
         let ctl = Arc::clone(ctl);
         move |v| ctl.change(move |s| s.dark_mode = v)
+    });
+    state.on_set_overlay_visible({
+        let ctl = Arc::clone(ctl);
+        move |v| ctl.change(move |s| s.overlay_visible = v)
+    });
+    state.on_set_overlay_size({
+        let ctl = Arc::clone(ctl);
+        move |i| ctl.change(move |s| s.overlay_size = bridge::overlay_size_from_index(i))
     });
     state.on_set_mute_while_recording({
         let ctl = Arc::clone(ctl);

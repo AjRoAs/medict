@@ -153,7 +153,7 @@ fn hybrid_commands_with_the_signs_of_the_model() {
             ("Estable. Nueva línea. Plan.", "Estable.\nPlan."),
             (
                 "Quiste, abrir paréntesis, simple, cerrar paréntesis.",
-                "Quiste, (simple,)",
+                "Quiste, (simple,).",
             ),
             ("Un punto de sutura. Bien.", "Un punto de sutura. Bien."),
         ],

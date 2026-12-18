@@ -10,9 +10,11 @@ pub mod cleanup;
 pub mod numbers;
 pub mod packs;
 pub mod punctuation;
+mod radiology;
 pub mod rules;
 pub mod spell;
 pub mod vocabulary;
+pub(crate) mod voice_edit;
 
 pub use rules::{Command, LangRules, NumberWords, Unit};
 
@@ -49,6 +51,17 @@ fn evidence(profile: &Profile) -> OutputLanguageEvidence {
 
 /// Numbers stage over `text`; `is_final` also resolves the withheld carry.
 fn numbered(text: &str, profile: &Profile, is_final: bool) -> String {
+    let normalized;
+    let text = if profile.language.eq_ignore_ascii_case("es")
+        && profile.numbers == NumberStyle::Digits
+        && profile.digit_kinds.counts
+        && profile.packs.iter().any(|id| id == packs::RADIOLOGY)
+    {
+        normalized = radiology::normalize(text, is_final);
+        &normalized
+    } else {
+        text
+    };
     let options = match profile.numbers {
         NumberStyle::Keep => None,
         NumberStyle::Digits => Some(numbers::Options::of(profile)),
@@ -142,16 +155,30 @@ pub fn trace(raw: &str, inserted: &str) -> Vec<SpanMap> {
     let a = words(raw);
     let b = words(inserted);
     let (n, m) = (a.len(), b.len());
-    // lcs[i][j]: longest common run of a[i..] and b[j..].
-    let mut lcs = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            lcs[i][j] = if !a[i].1.is_empty() && a[i].1 == b[j].1 {
-                lcs[i + 1][j + 1] + 1
+    // The walk always takes equal leading words. Only align the remaining
+    // suffixes, keeping two LCS rows and one direction bit per cell.
+    let prefix = a
+        .iter()
+        .zip(&b)
+        .take_while(|(x, y)| !x.1.is_empty() && x.1 == y.1)
+        .count();
+    let width = m - prefix;
+    let mut skip_raw = vec![0u64; ((n - prefix) * width).div_ceil(64)];
+    let mut next = vec![0usize; width + 1];
+    let mut row = vec![0usize; width + 1];
+    for i in (prefix..n).rev() {
+        for j in (0..width).rev() {
+            row[j] = if !a[i].1.is_empty() && a[i].1 == b[prefix + j].1 {
+                next[j + 1] + 1
+            } else if next[j] >= row[j + 1] {
+                let bit = (i - prefix) * width + j;
+                skip_raw[bit / 64] |= 1 << (bit % 64);
+                next[j]
             } else {
-                lcs[i + 1][j].max(lcs[i][j + 1])
+                row[j + 1]
             };
         }
+        std::mem::swap(&mut next, &mut row);
     }
     let mut spans = Vec::new();
     let (mut i, mut j, mut gi, mut gj) = (0, 0, 0, 0);
@@ -183,10 +210,13 @@ pub fn trace(raw: &str, inserted: &str) -> Vec<SpanMap> {
             i += 1;
             j += 1;
             (gi, gj) = (i, j);
-        } else if lcs[i + 1][j] >= lcs[i][j + 1] {
-            i += 1;
         } else {
-            j += 1;
+            let bit = (i - prefix) * width + (j - prefix);
+            if skip_raw[bit / 64] & (1 << (bit % 64)) != 0 {
+                i += 1;
+            } else {
+                j += 1;
+            }
         }
     }
     gap(&mut spans, gi, n, gj, m);
@@ -311,25 +341,26 @@ impl StreamProcessor {
         self.raw.push_str(frag);
         let text = numbered(&self.raw, &self.profile, false);
         let hold = self.hold(&text);
-        // Byte offsets just past each word.
-        let mut ends: Vec<usize> = Vec::new();
-        for (i, c) in text.char_indices() {
-            let end = i + c.len_utf8();
-            if !c.is_whitespace() && text[end..].chars().next().is_none_or(char::is_whitespace) {
-                ends.push(end);
-            }
+        // Only the held suffix matters. Walk backwards without collecting
+        // the byte offsets of every word in the utterance.
+        let mut prefix = text.trim_end();
+        for _ in 0..hold {
+            let Some(at) = prefix.rfind(char::is_whitespace) else {
+                return String::new();
+            };
+            prefix = prefix[..at].trim_end();
         }
-        if hold >= ends.len() {
+        if prefix.is_empty() {
             return String::new();
         }
-        let prefix = &text[..ends[ends.len() - 1 - hold]];
-        // Only what the prefix and the whole buffer agree on is final: a
-        // vocabulary match that starts in the prefix may extend into the held
-        // words and rewrite the prefix's tail.
-        let stable = stable_prefix(
-            &render(prefix, &self.profile),
-            &render(&text, &self.profile),
-        );
+        let mut stable = render(prefix, &self.profile);
+        if hold != 0 {
+            // A vocabulary match may reach into the withheld words.
+            let len = stable_prefix_len(&stable, &render(&text, &self.profile));
+            stable.truncate(len);
+        } else {
+            stable.truncate(stable.trim_end().len());
+        }
         if stable.len() <= self.emitted.len() {
             return String::new();
         }
@@ -348,7 +379,7 @@ impl StreamProcessor {
 }
 
 /// Longest common prefix of `a` and `b`, cut back to a word boundary.
-fn stable_prefix(a: &str, b: &str) -> String {
+fn stable_prefix_len(a: &str, b: &str) -> usize {
     let common: usize = a
         .chars()
         .zip(b.chars())
@@ -358,10 +389,7 @@ fn stable_prefix(a: &str, b: &str) -> String {
     let at_boundary = |s: &str| s[common..].chars().next().is_none_or(char::is_whitespace);
     let mut end = common;
     if !(at_boundary(a) && at_boundary(b)) {
-        end = a[..common]
-            .rfind(char::is_whitespace)
-            .map(|i| i + 1)
-            .unwrap_or(0);
+        end = a[..common].rfind(char::is_whitespace).unwrap_or(0);
     }
-    a[..end].trim_end().to_string()
+    a[..end].trim_end().len()
 }

@@ -116,6 +116,40 @@ export component GeneralPage inherits VerticalLayout {
     VerticalLayout {
         spacing: 10px;
         SectionTitle {
+            text: @tr("Floating microphone");
+        }
+        Card {
+            VerticalLayout {
+                SettingRow {
+                    label: @tr("Show the floating microphone");
+                    hint: @tr("Without it, dictate with the shortcut, your device or the tray icon.");
+                    Toggle {
+                        label: @tr("Show the floating microphone");
+                        checked <=> SettingsState.overlay-visible;
+                        toggled => {
+                            SettingsState.set-overlay-visible(self.checked);
+                        }
+                    }
+                }
+                Divider { }
+                SettingRow {
+                    label: @tr("Icon size");
+                    Segmented {
+                        width: 300px;
+                        options: [@tr("Small"), @tr("Medium"), @tr("Large")];
+                        current-index <=> SettingsState.overlay-size;
+                        selected(i) => {
+                            SettingsState.set-overlay-size(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
             text: @tr("System");
         }
         Card {

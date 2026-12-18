@@ -280,9 +280,9 @@ The dictate button is the floating microphone (`DictationFace`): the same 40px d
 
 ### Overlay
 
-The floating microphone starts at bottom centre. A 48px target handles click to toggle, drag to move and right-click for the menu, without taking focus. The halo and bubble pass clicks through to the document. On Wayland there is no floating microphone (the tray shows the state and notices become desktop notifications), so never put information only here.
+The floating microphone starts at bottom centre. A 48px target handles click to toggle, drag to move and right-click for the menu (which also disables medict or closes the icon), without taking focus. Sizes here are for the medium icon; small is 0.75 and large 1.5 times that (`icon_scale`), and bubbles keep their size. The halo and bubble pass clicks through to the document. On Wayland there is no floating microphone (the tray shows the state and notices become desktop notifications), so never put information only here.
 
-- Visible while enabled with the dictation notepad closed. A 40px microphone has a 48px green standby halo. During recording the red and amber glow follows the microphone spectrum within a 104px square. Its intensity and shape update with each audio frame. Processing replaces the microphone with three dots.
+- Visible unless the user closed it or the dictation notepad is open. While medict is disabled it stays, grey and crossed out. A 40px microphone has a 48px green standby halo that swells softly to 56px every 3s, at 20 frames a second because it is on screen all day. During recording the red and amber glow follows the microphone spectrum within a 104px square. Its intensity and shape update with each audio frame. Processing replaces the microphone with three dots.
 - The 540 × 280px window reserves space on the side facing into the work area for a speech bubble with a 14px radius. Notices use 320 × 40px and live text grows to 420 × 160px.
 - It floats over any application, so it has its own dark palette: `#15191ef5` background, `#ffffff40` hairline, white text, `#ffffffd9` italic for text that may still change, `#49df98` for standby and `#ff5344` for recording, `#f5b83d` for notices. The static colours stay in `overlay.slint`. The live glow comes from `src/overlay/corona.rs`.
 - A notice stays for 4s, including its 500ms fade.

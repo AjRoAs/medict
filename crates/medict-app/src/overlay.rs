@@ -16,7 +16,7 @@ use crate::overlay_native::{self, Rect};
 use crate::tray::notice_kind;
 use crate::{NoticeKind, NoticeText, Overlay, OverlayInput, OverlayMode, Tray};
 use log::{debug, warn};
-use medict_core::{CoreEvent, DictationState, NoticeCode};
+use medict_core::{CoreEvent, DictationState, NoticeCode, OverlaySize, Settings};
 use slint::{ComponentHandle, PhysicalPosition, PhysicalSize, Timer, TimerMode};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -27,10 +27,29 @@ pub const NOTICE_DURATION: Duration = Duration::from_secs(4);
 pub const NOTICE_FADE: Duration = Duration::from_millis(500);
 /// Gap between the overlay and the bottom of the work area (logical px).
 pub const BOTTOM_MARGIN: f32 = 48.0;
-/// Logical bounds for both horizontal and vertical bubble placements.
-pub const WINDOW_SIZE: (f32, f32) = (540.0, 280.0);
+/// Half the widest halo, and half the click target, at scale 1 (logical px).
+const HALF_HALO: f32 = 52.0;
+const HALF_TARGET: f32 = 24.0;
+/// Gap between the halo and a bubble, and the largest bubble.
+const BUBBLE_GAP: f32 = 16.0;
+const BUBBLE: (f32, f32) = (420.0, 160.0);
 /// Most characters of live text the panel shows (its tail).
 const PREVIEW_MAX_CHARS: usize = 200;
+
+/// Logical bounds for both horizontal and vertical bubble placements, with
+/// the microphone at `scale`.
+fn window_size(scale: f32) -> (f32, f32) {
+    let icon = 2.0 * HALF_HALO * scale + BUBBLE_GAP;
+    (BUBBLE.0 + icon, BUBBLE.1 + icon)
+}
+
+fn icon_scale(size: OverlaySize) -> f32 {
+    match size {
+        OverlaySize::Small => 0.75,
+        OverlaySize::Medium => 1.0,
+        OverlaySize::Large => 1.5,
+    }
+}
 
 /// What the overlay shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +75,7 @@ impl View {
     pub fn size(&self) -> (f32, f32) {
         match self {
             View::Hidden | View::Standby | View::Recording | View::Transcribing => (104.0, 104.0),
-            View::Preview => (420.0, 160.0),
+            View::Preview => BUBBLE,
             View::Notice(_) => (320.0, 40.0),
         }
     }
@@ -121,6 +140,8 @@ pub fn bottom_center(work: Rect, size: (i32, i32), margin: i32) -> (i32, i32) {
 #[derive(Debug, Clone)]
 pub struct OverlayModel {
     enabled: bool,
+    /// The user closed the microphone (a setting).
+    closed: bool,
     notepad_open: bool,
     state: DictationState,
     committed: String,
@@ -133,6 +154,7 @@ impl Default for OverlayModel {
     fn default() -> Self {
         OverlayModel {
             enabled: true,
+            closed: false,
             notepad_open: false,
             state: DictationState::Idle,
             committed: String::new(),
@@ -195,8 +217,12 @@ impl OverlayModel {
     }
 
     pub fn view(&self, now: Instant) -> View {
-        if self.notepad_open || !self.enabled {
+        if self.notepad_open || self.closed {
             return View::Hidden;
+        }
+        // Disabled: the crossed-out microphone and nothing else.
+        if !self.enabled {
+            return View::Standby;
         }
         match self.state {
             DictationState::Recording if self.has_text() => View::Preview,
@@ -223,7 +249,7 @@ impl OverlayModel {
     /// When the view next changes by itself (a notice starting to fade, then
     /// going away); `None` when it only changes with events.
     pub fn next_change(&self, now: Instant) -> Option<Duration> {
-        if self.notepad_open || !self.enabled || self.state != DictationState::Idle {
+        if self.notepad_open || self.closed || !self.enabled || self.state != DictationState::Idle {
             return None;
         }
         let (_, since) = self.active_notice(now)?;
@@ -252,6 +278,9 @@ struct Controller {
     window: Overlay,
     input: OverlayInput,
     input_created: bool,
+    core: std::sync::Weak<medict_core::Core>,
+    /// Size of the microphone; 1 is the 40px face.
+    scale: f32,
     // Physical centre, work area and DPI of a manually placed microphone.
     position: Option<((i32, i32), Rect, f32)>,
     model: OverlayModel,
@@ -286,27 +315,38 @@ pub fn install(
     tray: slint::Weak<Tray>,
     core: std::sync::Weak<medict_core::Core>,
 ) -> OverlayHandle {
-    let position = core
-        .upgrade()
-        .and_then(|c| c.settings().overlay_position)
-        .and_then(|center| {
-            let (work, dpi) = overlay_native::work_area_at(input.window(), Some(center))?;
-            Some((center, work, dpi))
-        });
-    let save = move |pos| {
-        let Some(core) = core.upgrade() else {
-            return;
-        };
-        if let Err(e) = core.update_settings(|s| s.overlay_position = pos) {
-            warn!("Saving microphone position: {e}");
+    let settings = core.upgrade().map(|c| c.settings()).unwrap_or_default();
+    let position = settings.overlay_position.and_then(|center| {
+        let (work, dpi) = overlay_native::work_area_at(input.window(), Some(center))?;
+        Some((center, work, dpi))
+    });
+    let update = {
+        let core = core.clone();
+        move |change: &dyn Fn(&mut Settings)| {
+            let Some(core) = core.upgrade() else {
+                return;
+            };
+            if let Err(e) = core.update_settings(change) {
+                warn!("Saving the floating microphone: {e}");
+            }
         }
     };
+    let close = update.clone();
+    // `SettingsChanged` hides it.
+    input.on_close_icon(move || close(&|s| s.overlay_visible = false));
+    let save = move |pos| update(&|s| s.overlay_position = pos);
     let save_drag = save.clone();
     input.on_save_position(move || with_controller(|c| save_drag(c.position.map(|p| p.0))));
     let toggle = tray.clone();
     input.on_toggle(move || {
         if let Some(tray) = toggle.upgrade() {
             tray.invoke_toggle_dictation();
+        }
+    });
+    let active = tray.clone();
+    input.on_toggle_active(move || {
+        if let Some(tray) = active.upgrade() {
+            tray.invoke_toggle_active();
         }
     });
     input.on_settings(move || {
@@ -328,8 +368,8 @@ pub fn install(
             let origin = win.position();
             let scale = win.scale_factor();
             let center = (
-                origin.x + ((24.0 + x) * scale).round() as i32,
-                origin.y + ((24.0 + y) * scale).round() as i32,
+                origin.x + ((HALF_TARGET * c.scale + x) * scale).round() as i32,
+                origin.y + ((HALF_TARGET * c.scale + y) * scale).round() as i32,
             );
             if let Some((work, dpi)) = overlay_native::cursor_work_area(win) {
                 c.position = Some((center, work, dpi));
@@ -342,10 +382,12 @@ pub fn install(
         debug!("Wayland session: no overlay window, notices go to the desktop");
     }
     CONTROLLER.with(|c| {
-        *c.borrow_mut() = Some(Controller {
+        let mut controller = Controller {
             window,
             input,
             input_created: false,
+            core,
+            scale: 1.0,
             position,
             model: OverlayModel::default(),
             corona: corona::Corona::default(),
@@ -354,7 +396,9 @@ pub fn install(
             created: false,
             shown: false,
             wayland,
-        });
+        };
+        controller.read_settings(&settings);
+        *c.borrow_mut() = Some(controller);
     });
     OverlayHandle
 }
@@ -370,6 +414,7 @@ impl OverlayHandle {
             event,
             CoreEvent::State(_)
                 | CoreEvent::EnabledChanged(_)
+                | CoreEvent::SettingsChanged
                 | CoreEvent::Spectrum(_)
                 | CoreEvent::LiveText { .. }
                 | CoreEvent::Notice(_)
@@ -397,6 +442,18 @@ fn with_controller(f: impl FnOnce(&mut Controller)) {
 }
 
 impl Controller {
+    fn read_settings(&mut self, settings: &Settings) {
+        self.model.closed = !settings.overlay_visible;
+        let scale = icon_scale(settings.overlay_size);
+        self.window.set_icon_scale(scale);
+        if scale != self.scale {
+            self.scale = scale;
+            if self.shown {
+                self.place();
+            }
+        }
+    }
+
     fn on_event(&mut self, event: &CoreEvent) {
         if let CoreEvent::DestinationChanged(target) = event {
             let app = match target {
@@ -405,6 +462,11 @@ impl Controller {
             };
             self.window.set_anchor_app(app.into());
             return;
+        }
+        if matches!(event, CoreEvent::SettingsChanged) {
+            if let Some(core) = self.core.upgrade() {
+                self.read_settings(&core.settings());
+            }
         }
         let starting = self.model.state != DictationState::Recording
             && matches!(event, CoreEvent::State(DictationState::Recording));
@@ -487,7 +549,10 @@ impl Controller {
             View::Preview => OverlayMode::Preview,
             View::Notice(_) => OverlayMode::Notice,
         });
-        let listening = self.model.state == DictationState::Recording;
+        let off = !self.model.enabled;
+        self.window.set_off(off);
+        self.input.set_off(off);
+        let listening = !off && self.model.state == DictationState::Recording;
         if listening && (!self.shown || !self.window.get_listening()) {
             self.draw_corona();
         }
@@ -535,6 +600,7 @@ impl Controller {
 
     fn place(&self) {
         let win = self.window.window();
+        let halo = HALF_HALO * self.scale;
         let (center, work, scale) = self.position.unwrap_or_else(|| {
             let (work, scale) = overlay_native::cursor_work_area(win).unwrap_or((
                 Rect {
@@ -548,48 +614,51 @@ impl Controller {
             let center = bottom_center(
                 work,
                 (0, 0),
-                ((BOTTOM_MARGIN + 52.0) * scale).round() as i32,
+                ((BOTTOM_MARGIN + halo) * scale).round() as i32,
             );
             (center, work, scale)
         });
         let px = |v: f32| (v * scale).round() as i32;
-        let w = px(WINDOW_SIZE.0).min(work.width);
-        let h = px(WINDOW_SIZE.1).min(work.height);
+        let bounds = window_size(self.scale);
+        let w = px(bounds.0).min(work.width);
+        let h = px(bounds.1).min(work.height);
         let x = center
             .0
-            .clamp(work.x + px(52.0), work.x + work.width - px(52.0));
+            .clamp(work.x + px(halo), work.x + work.width - px(halo));
         let y = center
             .1
-            .clamp(work.y + px(52.0), work.y + work.height - px(52.0));
+            .clamp(work.y + px(halo), work.y + work.height - px(halo));
         let side = bubble_side(
             (x - work.x) as f32 / scale,
             (y - work.y) as f32 / scale,
             work.width as f32 / scale,
             work.height as f32 / scale,
+            halo + BUBBLE_GAP,
         );
         let left = (x - match side {
-            2 => w - px(52.0),
-            3 => px(52.0),
+            2 => w - px(halo),
+            3 => px(halo),
             _ => w / 2,
         })
         .clamp(work.x, work.x + work.width - w);
         let top = (y - match side {
-            0 => h - px(52.0),
-            1 => px(52.0),
+            0 => h - px(halo),
+            1 => px(halo),
             _ => h / 2,
         })
         .clamp(work.y, work.y + work.height - h);
         self.window.set_center_x((x - left) as f32 / scale);
         self.window.set_center_y((y - top) as f32 / scale);
         self.window.set_side(side);
+        let target = HALF_TARGET * self.scale;
         for (window, left, top, width, height) in [
             (win, left, top, w, h),
             (
                 self.input.window(),
-                x - px(24.0),
-                y - px(24.0),
-                px(48.0),
-                px(48.0),
+                x - px(target),
+                y - px(target),
+                px(2.0 * target),
+                px(2.0 * target),
             ),
         ] {
             let size = PhysicalSize::new(width as u32, height as u32);
@@ -602,20 +671,22 @@ impl Controller {
     }
 }
 
-/// Pick a side that fits the largest bubble and its pointer. Along a
-/// vertical edge prefer pointing horizontally into the work area.
-fn bubble_side(x: f32, y: f32, w: f32, h: f32) -> i32 {
-    if x < 210.0 && w - x >= 488.0 {
+/// Pick a side that fits the largest bubble, `reach` away from the centre of
+/// the microphone. Along a vertical edge prefer pointing horizontally into
+/// the work area.
+fn bubble_side(x: f32, y: f32, w: f32, h: f32, reach: f32) -> i32 {
+    let (half, across, along) = (BUBBLE.0 / 2.0, BUBBLE.0 + reach, BUBBLE.1 + reach);
+    if x < half && w - x >= across {
         3
-    } else if w - x < 210.0 && x >= 488.0 {
+    } else if w - x < half && x >= across {
         2
-    } else if y >= 228.0 && y >= h - y {
+    } else if y >= along && y >= h - y {
         0
-    } else if h - y >= 228.0 {
+    } else if h - y >= along {
         1
-    } else if x >= 488.0 {
+    } else if x >= across {
         2
-    } else if w - x >= 488.0 {
+    } else if w - x >= across {
         3
     } else if y >= h - y {
         0
@@ -683,7 +754,7 @@ mod tests {
     }
 
     #[test]
-    fn notepad_and_disable_hide_even_live_text() {
+    fn notepad_and_close_hide_it_and_disable_leaves_only_the_icon() {
         let now = Instant::now();
         let mut m = OverlayModel {
             notepad_open: true,
@@ -695,10 +766,13 @@ mod tests {
         assert_eq!(m.view(now), View::Hidden);
         m.notepad_open = false;
         assert_eq!(m.view(now), View::Preview);
+        m.closed = true;
+        assert_eq!(m.view(now), View::Hidden);
+        m.closed = false;
         m.on_event(&CoreEvent::EnabledChanged(false), now);
-        assert_eq!(m.view(now), View::Hidden);
+        assert_eq!(m.view(now), View::Standby);
         m.on_event(&ev_state(DictationState::Idle), now);
-        assert_eq!(m.view(now), View::Hidden);
+        assert_eq!(m.view(now), View::Standby);
         m.on_event(&CoreEvent::EnabledChanged(true), now);
         assert_eq!(m.view(now), View::Standby);
         assert_eq!(m.preview(), (String::new(), String::new()));
@@ -767,8 +841,11 @@ mod tests {
             View::Preview,
             View::Notice(NoticeCode::PasteFailed),
         ] {
-            let (w, h) = view.size();
-            assert!(w <= WINDOW_SIZE.0 && h <= WINDOW_SIZE.1, "{view:?}");
+            for size in [OverlaySize::Small, OverlaySize::Medium, OverlaySize::Large] {
+                let (w, h) = view.size();
+                let bounds = window_size(icon_scale(size));
+                assert!(w <= bounds.0 && h <= bounds.1, "{view:?} {size:?}");
+            }
         }
     }
 
@@ -822,7 +899,7 @@ mod tests {
             (52., 60., 1),
         ] {
             let w = if y == 60. { 500. } else { 1920. };
-            assert_eq!(bubble_side(x, y, w, 1040.), expected);
+            assert_eq!(bubble_side(x, y, w, 1040., 68.), expected);
         }
     }
 

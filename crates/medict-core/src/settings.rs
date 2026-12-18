@@ -172,6 +172,16 @@ pub enum NotepadFont {
     Mono,
 }
 
+/// How big the floating microphone is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OverlaySize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
 /// The dictation notepad (spec §8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -249,6 +259,9 @@ pub struct Settings {
     pub dark_mode: bool,
     /// Floating microphone centre in physical desktop coordinates.
     pub overlay_position: Option<(i32, i32)>,
+    /// Show the floating microphone (its menu can close it).
+    pub overlay_visible: bool,
+    pub overlay_size: OverlaySize,
     pub mute_while_recording: bool,
     pub chunking: ChunkingSettings,
     pub streaming_output: StreamingOutput,
@@ -301,6 +314,8 @@ impl Default for Settings {
             start_hidden: false,
             dark_mode: false,
             overlay_position: None,
+            overlay_visible: true,
+            overlay_size: OverlaySize::default(),
             mute_while_recording: false,
             chunking: ChunkingSettings::default(),
             streaming_output: StreamingOutput::default(),
@@ -357,6 +372,8 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         start_hidden,
         dark_mode,
         overlay_position,
+        overlay_visible,
+        overlay_size,
         mute_while_recording,
         chunking,
         streaming_output,
@@ -388,6 +405,8 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         start_hidden,
         dark_mode,
         overlay_position,
+        overlay_visible,
+        overlay_size,
         mute_while_recording,
         chunking,
         streaming_output,
@@ -550,6 +569,8 @@ mod tests {
     fn floating_position_survives_restart_and_independent_edits() {
         let base: Settings = serde_json::from_str("{}").expect("legacy settings");
         assert_eq!(base.overlay_position, None);
+        assert!(base.overlay_visible);
+        assert_eq!(base.overlay_size, OverlaySize::Medium);
         let mut current = base.clone();
         let mut dragged = base.clone();
         dragged.overlay_position = Some((-750, 948));
