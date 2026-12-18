@@ -571,6 +571,17 @@ impl TranscriptionManager {
             model_id,
             load_duration.as_millis()
         );
+        // The first run after a load pays the backend's one-off setup
+        // (1.5 to 3.5 s measured). Spend it here on a second of silence; a
+        // dictation that ends meanwhile queues behind it and waits no longer.
+        let warm_up = std::time::Instant::now();
+        match self
+            .engine
+            .transcribe(vec![0.0; 16_000], RunOptions::default())
+        {
+            Ok(_) => debug!("Warm-up run took {}ms", warm_up.elapsed().as_millis()),
+            Err(e) => debug!("Warm-up run failed: {e}"),
+        }
         Ok(())
     }
 

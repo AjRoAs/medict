@@ -32,8 +32,10 @@
   cinco” and “lirads eme”. A following phrase such as “a los seis meses”
   keeps the preposition separate. The forms the model writes by itself
   (“L5S1”, “T12L1”, “birads 4A”) get the same notation. With synthetic
-  Spanish voices and the default profile, Parakeet wrote the levels that way
-  and misheard “birads” as “Viraz”; check the RADS names with a real voice.
+  Spanish voices Parakeet wrote the levels that way, but of the RADS names
+  only “tirads” came out right (“Viraz”, “PIRAD”, “LIRAS”), with the
+  radiology pack on or off. Check the names with a real voice; a profile
+  replacement fixes a consistent mishearing.
 - In Spanish preview mode with dictated punctuation, end the utterance
   with “Medict corrige derecha por izquierda” to replace a unique word,
   or “Medict borra la última palabra” to drop a final standalone word.

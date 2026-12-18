@@ -3,6 +3,7 @@
 //! `transcribes_test_wav` is ignored by default; run it with
 //! `MEDICT_TEST_MODEL=<model .gguf> MEDICT_TEST_WAV=<16 kHz mono wav>
 //!  cargo test -p medict-core --no-default-features --test integration_wav -- --ignored`
+//! `MEDICT_TEST_PACKS=radiology` (comma separated) turns vocabulary packs on.
 //!
 //! This test runs without libtest (`harness = false`): the engine runs
 //! transcribe.cpp in a worker process launched from the current executable,
@@ -57,6 +58,13 @@ fn transcribes_test_wav() {
     let (host, _events) = Host::new(paths);
     let settings = SettingsStore::load(&host);
     let profiles = ProfileStore::load(&host);
+    if let Ok(packs) = std::env::var("MEDICT_TEST_PACKS") {
+        profiles
+            .update("general", |p| {
+                p.packs = packs.split(',').map(str::to_owned).collect();
+            })
+            .expect("turn the packs on");
+    }
     let models = Arc::new(ModelManager::new(host.clone(), settings.clone()).unwrap());
     let model_id = models
         .get_available_models()
@@ -71,8 +79,17 @@ fn transcribes_test_wav() {
     assert_eq!(tm.get_current_model().as_deref(), Some(model_id.as_str()));
 
     let pcm = read_wav(&wav);
+    let started = std::time::Instant::now();
     let text = tm.transcribe(pcm.clone()).expect("transcribe");
     println!("batch transcript: {text}");
+    // Loading warms the model up, so the first run should match the rest.
+    print!("batch ms: {}", started.elapsed().as_millis());
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        tm.transcribe(pcm.clone()).expect("transcribe");
+        print!(" {}", started.elapsed().as_millis());
+    }
+    println!(" ({:.2} s of audio)", pcm.len() as f32 / 16_000.0);
     assert!(!text.trim().is_empty(), "the transcript is empty");
 
     // A dictation: the live decode the model calls for (stream or chunks),
