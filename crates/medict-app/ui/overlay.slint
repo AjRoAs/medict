@@ -179,11 +179,15 @@ export component OverlayInput inherits Window {
     in property <bool> listening;
     in property <bool> busy;
     in property <bool> off;
+    /// The anchored application; empty when there is no anchor.
+    in property <string> anchor;
     callback toggle();
     callback toggle-active();
     callback close-icon();
     callback settings();
     callback notepad();
+    callback anchor-field();
+    callback release-anchor();
     callback reset-position();
     callback save-position();
     callback move-by(float, float);
@@ -195,6 +199,14 @@ export component OverlayInput inherits Window {
                 activated => { root.toggle(); }
             }
             MenuItem { title: @tr("Dictation notepad"); activated => { root.notepad(); } }
+            if root.anchor == "": MenuItem {
+                title: @tr("Anchor to the field you click next (3 s)");
+                activated => { root.anchor-field(); }
+            }
+            if root.anchor != "": MenuItem {
+                title: @tr("Release anchor ({})", root.anchor);
+                activated => { root.release-anchor(); }
+            }
             MenuItem { title: @tr("Settings"); activated => { root.settings(); } }
             MenuSeparator { }
             MenuItem { title: @tr("Reset microphone position"); activated => { root.reset-position(); } }

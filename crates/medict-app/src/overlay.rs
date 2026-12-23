@@ -349,6 +349,18 @@ pub fn install(
             tray.invoke_toggle_active();
         }
     });
+    let anchor = tray.clone();
+    input.on_anchor_field(move || {
+        if let Some(tray) = anchor.upgrade() {
+            tray.invoke_anchor_field();
+        }
+    });
+    let release = tray.clone();
+    input.on_release_anchor(move || {
+        if let Some(tray) = release.upgrade() {
+            tray.invoke_release_anchor();
+        }
+    });
     input.on_settings(move || {
         if let Some(tray) = tray.upgrade() {
             tray.invoke_open_settings();
@@ -461,6 +473,7 @@ impl Controller {
                 _ => "",
             };
             self.window.set_anchor_app(app.into());
+            self.input.set_anchor(app.into());
             return;
         }
         if matches!(event, CoreEvent::SettingsChanged) {
