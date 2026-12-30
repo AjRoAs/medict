@@ -23,7 +23,7 @@ use super::gguf_meta::{self, GgufError, GgufMetadata};
 
 /// Architecture strings transcribe-rs can load: the arms of `load_arch` in
 /// `transcribe-rs/crates/transcribe-models/src/lib.rs`, matched against the
-/// GGUF's `general.architecture`. Keep this in sync with that match; an arch
+/// GGUF's `general.architecture` (audio.cpp's files: their family). Keep this in sync with that match; an arch
 /// absent here still parses, it's just surfaced as
 /// [`Compatibility::MaybeIncompatible`] and not offered from the catalog.
 pub const KNOWN_ARCHES: &[&str] = &[
@@ -50,6 +50,7 @@ pub const KNOWN_ARCHES: &[&str] = &[
     "granite_speech5_ctc",
     "medasr",
     "wav2vec2",
+    "tinyasr",
     "moss",
     "sortformer",
 ];
@@ -194,6 +195,8 @@ pub fn supports_lora_training(architecture: &str) -> bool {
 
 // GGUF metadata keys the converters write for ASR models.
 const KEY_ARCH: &str = "general.architecture";
+/// The family of a GGUF made by audio.cpp, whose architecture is `audiocpp`.
+const KEY_AUDIOCPP_FAMILY: &str = "audiocpp.model_spec.family";
 const KEY_NAME: &str = "general.name";
 const KEY_VARIANT: &str = "stt.variant";
 const KEY_LANGUAGES: &str = "general.languages";
@@ -202,6 +205,7 @@ const KEY_CAP_TRANSLATE: &str = "stt.capability.translate";
 const KEY_CAP_LANG_DETECT: &str = "stt.capability.lang_detect";
 const PROBE_KEYS: &[&str] = &[
     KEY_ARCH,
+    KEY_AUDIOCPP_FAMILY,
     KEY_NAME,
     KEY_VARIANT,
     KEY_LANGUAGES,
@@ -266,7 +270,11 @@ impl CapabilityProbe {
     /// explicit `stt.capability.streaming` key is absent we leave it `None`
     /// (unknown) and let post-load reconciliation settle it — we never guess.
     pub fn from_metadata(meta: &GgufMetadata) -> Self {
-        let architecture = meta.get_str(KEY_ARCH).map(str::to_string);
+        let architecture = match meta.get_str(KEY_ARCH) {
+            Some("audiocpp") => meta.get_str(KEY_AUDIOCPP_FAMILY).or(Some("audiocpp")),
+            arch => arch,
+        }
+        .map(str::to_string);
         let verdict = match architecture.as_deref() {
             Some(arch) if KNOWN_ARCHES.contains(&arch) => Compatibility::Compatible,
             _ => Compatibility::MaybeIncompatible,
@@ -413,6 +421,21 @@ mod tests {
         ));
         assert!(!supports_vocabulary("granite_speech_nar", "g"));
         assert!(supports_lora_training("parakeet") && !supports_lora_training("sortformer"));
+    }
+
+    #[test]
+    fn audiocpp_files_report_their_family() {
+        let probe = |family: Option<&str>| {
+            let mut kvs = vec![(KEY_ARCH, GgufValue::String("audiocpp".into()))];
+            kvs.extend(family.map(|f| (KEY_AUDIOCPP_FAMILY, GgufValue::String(f.into()))));
+            CapabilityProbe::from_metadata(&meta_with(kvs))
+        };
+        let tinyasr = probe(Some("tinyasr"));
+        assert_eq!(tinyasr.architecture.as_deref(), Some("tinyasr"));
+        assert_eq!(tinyasr.verdict, Compatibility::Compatible);
+        for other in [Some("kokoro"), None] {
+            assert_eq!(probe(other).verdict, Compatibility::MaybeIncompatible);
+        }
     }
 
     #[test]

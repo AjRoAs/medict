@@ -2,3 +2,7 @@
 	path = transcribe-rs
 	url = https://github.com/AjRoAs/transcribe-rs
 	branch = main
+[submodule "forja-rs"]
+	path = forja-rs
+	url = https://github.com/AjRoAs/forja-rs
+	branch = main

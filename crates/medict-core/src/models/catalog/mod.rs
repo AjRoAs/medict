@@ -1,7 +1,8 @@
 //! The bundled, offline model catalog.
 //!
 //! `catalog.json` is a verbatim copy of the `@handy-computer/models` package's
-//! catalog, now maintained in this repository. It lists every model transcribe.cpp publishes,
+//! catalog, now maintained in this repository. It lists every model transcribe.cpp publishes
+//! and those only transcribe-rs runs (TinyASR),
 //! with pinned revisions, per-quant hashes and benchmark results, and marks
 //! the curated subset. It is compiled into the binary so Medict ships a
 //! complete model list with zero network access.
@@ -495,7 +496,13 @@ mod tests {
                 .find(|d| d.id == id)
                 .expect("ASR model is offered");
             assert_eq!(desc.default_quant.as_deref(), Some(m.quant.as_str()));
-            assert_eq!(m.quant, "Q8_0");
+            // TinyASR's converter publishes no Q8_0.
+            let default = if m.family == "tinyasr" {
+                "Q4_0"
+            } else {
+                "Q8_0"
+            };
+            assert_eq!(m.quant, default);
         }
     }
 

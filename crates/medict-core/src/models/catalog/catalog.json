@@ -4358,6 +4358,40 @@
         "Q5_K_M": {"filename": "whisper-tiny.en-Q5_K_M.gguf", "size": 44135072, "sha256": "610a75700023ffd74df1ab538353525d0a82a3e35702b923e955e69422519740"},
         "Q4_K_M": {"filename": "whisper-tiny.en-Q4_K_M.gguf", "size": 43545248, "sha256": "3bfa6200aa12a21409445401f7871b5c733546dc45a29eb4871fcb3c7954e08b"}
       }
+    },
+    {
+      "id": "tinyasr-en-es-it-pt",
+      "name": "TinyASR English, Spanish, Italian, Portuguese",
+      "description": "",
+      "repository": "vs4vijay/TinyASR-GGUF",
+      "revision": "fa1eb814490f6183ea41e210bdd72fefa31a3165",
+      "previousRevisions": [],
+      "license": "apache-2.0",
+      "family": "tinyasr",
+      "parameters": "62M",
+      "languages": [
+        "en",
+        "es",
+        "it",
+        "pt"
+      ],
+      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
+      "streaming": null,
+      "translation": null,
+      "timestampGranularities": [
+        "token",
+        "word",
+        "segment"
+      ],
+      "maxAudioSeconds": null,
+      "longFormStrategy": "chunked-unbounded",
+      "quant": "Q4_0",
+      "role": "asr",
+      "curated": false,
+      "minEngine": "0.6.0",
+      "files": {
+        "Q4_0": {"filename": "tinyasr-en-es-it-pt-q4_0.gguf", "size": 41331552, "sha256": "ba0a539f170c4944963368332e68b2bc7be54d1a48db560bd138e7ece5da2406"}
+      }
     }
   ],
   "results": {

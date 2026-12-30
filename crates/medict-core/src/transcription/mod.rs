@@ -1115,6 +1115,16 @@ impl RunSetup {
     }
 }
 
+/// The language to ask a model of `arch` for. TinyASR doesn't detect it and
+/// writes nothing for speech in another one, so "auto" is Spanish there, as in
+/// the text format.
+fn language_intent<'a>(arch: &str, choice: &'a LanguageChoice) -> &'a str {
+    match choice {
+        LanguageChoice::Auto if arch == "tinyasr" => "es",
+        choice => choice.intent(),
+    }
+}
+
 /// The loaded model's live capabilities (cheap GGUF-metadata reads) are the
 /// source of truth, not the ModelManager copy; translate is gated on what the
 /// model advertises.
@@ -1132,7 +1142,7 @@ fn run_setup(info: &LoadedInfo, choice: &LanguageChoice, prompt: EnginePrompt) -
 
     let run_plan = transcribe_cpp_run_plan(
         TRANSLATE_TO_ENGLISH,
-        choice.intent(),
+        language_intent(&info.arch, choice),
         languages,
         model_supports_translate,
     );
@@ -1884,6 +1894,14 @@ mod tests {
             false,
         );
         assert_eq!(plan.language.as_deref(), Some("es"));
+    }
+
+    #[test]
+    fn auto_is_spanish_on_tinyasr_only() {
+        let english = LanguageChoice::Fixed("en".into());
+        assert_eq!(language_intent("tinyasr", &LanguageChoice::Auto), "es");
+        assert_eq!(language_intent("tinyasr", &english), "en");
+        assert_eq!(language_intent("whisper", &LanguageChoice::Auto), "auto");
     }
 
     #[test]

@@ -115,6 +115,9 @@ pub fn load(
     lora: Option<&Path>,
     cpu_only: bool,
 ) -> Result<(Engine, LoadedInfo), String> {
+    let probe = GgufHeaderProber.probe_file(path);
+    // TinyASR runs on the host only.
+    let cpu_only = cpu_only || probe.architecture.as_deref() == Some("tinyasr");
     let kind = pick(backend, selector, cpu_only)?;
     let options = LoadOptions {
         loras: lora.map(|l| (l.to_path_buf(), 1.0)).into_iter().collect(),
@@ -122,7 +125,6 @@ pub fn load(
     };
     let mut session = transcribe_models::load_model_with(path, kind, &options)
         .map_err(|e| format!("Failed to load model: {e}"))?;
-    let probe = GgufHeaderProber.probe_file(path);
     let on_gpu = kind == BackendKind::Gpu;
     let device = if on_gpu {
         devices(false)
