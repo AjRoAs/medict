@@ -10,7 +10,7 @@
 <link rel="alternate" hreflang="en" href="https://ajroas.github.io/medict/en/">
 <meta property="og:title" content="Medict: offline clinical dictation">
 <meta property="og:description" content="Dictate into any program. Your audio never leaves your computer.">
-<meta property="og:image" content="https://ajroas.github.io/medict/img/en-notepad.webp">
+<meta property="og:image" content="https://ajroas.github.io/medict/img/en-notepad-light.webp">
 <link rel="icon" type="image/svg+xml" href="../img/logo.svg">
 <link rel="alternate icon" type="image/png" href="../img/icon.png">
 <link rel="stylesheet" href="../style.css">
@@ -33,9 +33,9 @@
         <a class="btn" href="https://github.com/AjRoAs/medict/releases/latest">Download for Windows</a>
         <a class="alt" href="https://github.com/AjRoAs/medict">See the code</a>
       </div>
-      <p class="note">Version 0.79, free, for 64-bit Windows.</p>
+      <p class="note">Version 0.80, free, for 64-bit Windows.</p>
     </div>
-    <figure><img src="../img/en-notepad.webp" width="1140" height="870" alt="Medict's dictation notepad with a sample chest CT report"></figure>
+    <figure><picture><source srcset="../img/en-notepad-dark.webp" media="(prefers-color-scheme:dark)"><img src="../img/en-notepad-light.webp" width="1140" height="870" alt="Medict's dictation notepad with a sample chest CT report"></picture></figure>
   </div>
 </div>
 <div class="wave" aria-hidden="true"><i style="--h:28;--d:0"></i><i style="--h:60;--d:7"></i><i style="--h:78;--d:14"></i><i style="--h:78;--d:21"></i><i style="--h:61;--d:5"></i><i style="--h:40;--d:12"></i><i style="--h:31;--d:19"></i><i style="--h:32;--d:3"></i><i style="--h:34;--d:10"></i><i style="--h:47;--d:17"></i><i style="--h:50;--d:1"></i><i style="--h:38;--d:8"></i><i style="--h:44;--d:15"></i><i style="--h:71;--d:22"></i><i style="--h:88;--d:6"></i><i style="--h:85;--d:13"></i><i style="--h:63;--d:20"></i><i style="--h:32;--d:4"></i><i style="--h:51;--d:11"></i><i style="--h:63;--d:18"></i><i style="--h:58;--d:2"></i><i style="--h:44;--d:9"></i><i style="--h:31;--d:16"></i><i style="--h:29;--d:0"></i><i style="--h:40;--d:7"></i><i style="--h:57;--d:14"></i><i style="--h:70;--d:21"></i><i style="--h:66;--d:5"></i><i style="--h:45;--d:12"></i><i style="--h:43;--d:19"></i><i style="--h:72;--d:3"></i><i style="--h:87;--d:10"></i><i style="--h:81;--d:17"></i><i style="--h:60;--d:1"></i><i style="--h:34;--d:8"></i><i style="--h:40;--d:15"></i><i style="--h:43;--d:22"></i><i style="--h:33;--d:6"></i><i style="--h:35;--d:13"></i><i style="--h:39;--d:20"></i><i style="--h:28;--d:4"></i><i style="--h:51;--d:11"></i><i style="--h:74;--d:18"></i><i style="--h:85;--d:2"></i><i style="--h:77;--d:9"></i><i style="--h:51;--d:16"></i><i style="--h:38;--d:0"></i><i style="--h:65;--d:7"></i><i style="--h:75;--d:14"></i><i style="--h:67;--d:21"></i><i style="--h:49;--d:5"></i><i style="--h:32;--d:12"></i><i style="--h:29;--d:19"></i><i style="--h:34;--d:3"></i><i style="--h:49;--d:10"></i><i style="--h:58;--d:17"></i></div>
@@ -54,18 +54,23 @@
 <section class="band" id="tour" style="padding-top:0"><div class="in">
   <div class="row">
     <div><h2>Pick the model that hears you best</h2>
-    <p class="lead">The catalogue has 82 models, among them Whisper, Parakeet, Canary, Nemotron and Qwen3-ASR. Each entry shows its languages and size. You can also add your own GGUF files.</p></div>
-    <figure><img loading="lazy" src="../img/en-models.webp" width="1470" height="1050" alt="Medict's models page, with filters and downloaded models"></figure>
+    <p class="lead">The catalogue has 72 models, among them Whisper, Parakeet, Canary, Nemotron and Qwen3-ASR. Each entry shows its languages and size. You can also add your own GGUF files.</p></div>
+    <figure><picture><source srcset="../img/en-models-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="../img/en-models-light.webp" width="1470" height="1050" alt="Medict's models page, with filters and downloaded models"></picture></figure>
   </div>
   <div class="row">
     <div><h2>Use the graphics card you already have</h2>
     <p class="lead">NVIDIA, AMD or the processor: you choose, or Medict decides. If the card fails, dictation goes on with the processor.</p></div>
-    <figure><img loading="lazy" src="../img/en-device.webp" width="1470" height="1050" alt="Medict's list with automatic, processor and two graphics cards"></figure>
+    <figure><picture><source srcset="../img/en-device-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="../img/en-device-light.webp" width="1470" height="1050" alt="Medict's list with automatic, processor and two graphics cards"></picture></figure>
   </div>
   <div class="row">
     <div><h2>Teach it the way you speak</h2>
-    <p class="lead">Correct your dictations and train a LoRA adapter on them, on your own computer. Or drop in one made elsewhere: Medict only lists those that fit your model.</p></div>
-    <figure><img loading="lazy" src="../img/en-advanced.webp" width="1470" height="1050" alt="Medict's settings with a graphics card and a LoRA adapter selected"></figure>
+    <p class="lead">Each person has a profile, with their own language, model and words. Correct your dictations and train a LoRA adapter on them, on your own computer, or download one of the 21 in the catalogue.</p></div>
+    <figure><picture><source srcset="../img/en-profile-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="../img/en-profile-light.webp" width="1470" height="1050" alt="Medict's My profile page, with the language, the model, a LoRA adapter and the person's own words"></picture></figure>
+  </div>
+  <div class="row">
+    <div><h2>Light by day, dark on call</h2>
+    <p class="lead">Dark mode changes every window, the dictation notepad included. Turn it on in Settings, on the General page.</p></div>
+    <figure class="both"><img loading="lazy" src="../img/en-models-light.webp" width="1470" height="1050" alt="Medict's models page, half in light mode and half in dark mode"><img loading="lazy" src="../img/en-models-dark.webp" width="1470" height="1050" alt=""></figure>
   </div>
   <div class="row">
     <div><h2>Your dictaphone works too</h2>
@@ -77,7 +82,7 @@
 <section class="night band"><div class="in">
   <div>
     <h2>Some recordings should never leave the clinic.</h2>
-    <p class="lead">Medict sends your voice to no server. It only uses the internet to download models and the list of them. Dictation history is off by default and, if you turn it on, it is stored encrypted on your computer.</p>
+    <p class="lead">Medict sends your voice to no server. It only uses the internet to download models and the list of them, and to look for new versions. Dictation history is off by default and, if you turn it on, it is stored encrypted on your computer.</p>
   </div>
   <img loading="lazy" src="../img/logo.svg" width="1024" height="1024" alt="Medict's logo: a microphone with a medical cross and sound waves">
 </div></section>
@@ -126,7 +131,7 @@
     <li>Follow the wizard: model, microphone and shortcut.</li>
     <li>Put the cursor in any text field and speak.</li>
   </ol>
-  <a class="btn" href="https://github.com/AjRoAs/medict/releases/latest">Download Medict 0.79</a>
+  <a class="btn" href="https://github.com/AjRoAs/medict/releases/latest">Download Medict 0.80</a>
 </div></section>
 </main>
 
