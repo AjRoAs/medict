@@ -11,14 +11,15 @@
 <meta property="og:title" content="Medict: offline clinical dictation">
 <meta property="og:description" content="Dictate into any program. Your audio never leaves your computer.">
 <meta property="og:image" content="https://ajroas.github.io/medict/img/en-notepad.webp">
-<link rel="icon" type="image/png" href="../img/icon.png">
+<link rel="icon" type="image/svg+xml" href="../img/logo.svg">
+<link rel="alternate icon" type="image/png" href="../img/icon.png">
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <header class="hero">
 <div class="in">
   <nav class="bar" aria-label="Main">
-    <a class="brand" href="./"><img src="../img/icon.png" width="128" height="128" alt="">medict</a>
+    <a class="brand" href="./"><img src="../img/logo.svg" width="1024" height="1024" alt="">medict</a>
     <a href="#tour">The app</a>
     <a href="#engine">The engine</a>
     <a href="https://github.com/AjRoAs/medict">GitHub</a>
@@ -66,6 +67,11 @@
     <p class="lead">Correct your dictations and train a LoRA adapter on them, on your own computer. Or drop in one made elsewhere: Medict only lists those that fit your model.</p></div>
     <figure><img loading="lazy" src="../img/en-advanced.webp" width="1470" height="1050" alt="Medict's settings with a graphics card and a LoRA adapter selected"></figure>
   </div>
+  <div class="row">
+    <div><h2>Your dictaphone works too</h2>
+    <p class="lead">Medict recognises Philips SpeechMike and SpeechOne and Nuance PowerMic over USB, and lets you choose which button starts dictation. The buttons have yet to be tested on every model: Settings shows you right away whether yours responds.</p></div>
+    <figure class="mic"><img loading="lazy" src="../img/dictaphone.svg" width="220" height="760" alt="Illustration of a handheld dictaphone with a record button"></figure>
+  </div>
 </div></section>
 
 <section class="night band"><div class="in">
@@ -73,7 +79,7 @@
     <h2>Some recordings should never leave the clinic.</h2>
     <p class="lead">Medict sends your voice to no server. It only uses the internet to download models and the list of them. Dictation history is off by default and, if you turn it on, it is stored encrypted on your computer.</p>
   </div>
-  <img loading="lazy" src="../img/logo.webp" width="720" height="720" alt="Medict's logo: a microphone with a medical cross and sound waves">
+  <img loading="lazy" src="../img/logo.svg" width="1024" height="1024" alt="Medict's logo: a microphone with a medical cross and sound waves">
 </div></section>
 
 <section class="forge band" id="engine"><div class="in">

@@ -49,6 +49,7 @@ p{max-width:60ch;text-wrap:pretty}
 .row .lead{margin-top:18px}
 .row h2{font-size:clamp(28px,3.2vw,42px)}
 .row figure img{border-radius:14px;box-shadow:0 30px 70px -30px light-dark(#0b3a77b0,#000),0 0 0 1px var(--line)}
+.row .mic img{height:clamp(380px,42vw,540px);width:auto;margin:auto;border-radius:0;box-shadow:none;transform:rotate(12deg);filter:drop-shadow(0 26px 30px light-dark(#0b3a7750,#0009))}
 
 /* privacy */
 .night{background:radial-gradient(60% 120% at 100% 100%,#14539c 0,transparent 70%),var(--night);color:#fff}
