@@ -248,6 +248,10 @@ pub struct Settings {
     pub shortcut: String,
     pub activation: Activation,
     pub model: Option<String>,
+    /// Where the model runs: "auto", "cpu" or a GPU's [`DeviceInfo::key`].
+    ///
+    /// [`DeviceInfo::key`]: crate::engine::DeviceInfo::key
+    pub compute_device: String,
     /// Registry ids in the user's preferred order on the Models page.
     pub model_order: Vec<String>,
     /// "auto" | "es" | "en"
@@ -307,6 +311,7 @@ impl Default for Settings {
             .to_string(),
             activation: Activation::default(),
             model: None,
+            compute_device: "auto".to_string(),
             model_order: Vec::new(),
             language: "auto".to_string(),
             active_profile: "general".to_string(),
@@ -365,6 +370,7 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         shortcut,
         activation,
         model,
+        compute_device,
         model_order,
         language,
         active_profile,
@@ -398,6 +404,7 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         shortcut,
         activation,
         model,
+        compute_device,
         model_order,
         language,
         active_profile,

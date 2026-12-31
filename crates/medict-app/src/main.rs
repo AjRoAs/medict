@@ -247,6 +247,9 @@ impl MainThread for SlintMainThread {
 /// The UI language: the OS locale when it is English, Spanish otherwise.
 fn ui_language() -> &'static str {
     let locale = sys_locale::get_locale().unwrap_or_default();
+    // Debug builds only: see the other translation without changing the OS.
+    #[cfg(debug_assertions)]
+    let locale = std::env::var("MEDICT_LANG").unwrap_or(locale);
     let base = locale
         .split(['-', '_', '@'])
         .next()
@@ -300,7 +303,7 @@ fn run(
     let (core, core_events) = Core::start(CoreConfig {
         paths: paths.clone(),
         main_thread: Arc::new(SlintMainThread),
-        gpu_allowed: cfg!(feature = "gpu"),
+        gpu_allowed: true,
     })?;
     let core = Arc::new(core);
     glass::set_dark(core.settings().dark_mode);

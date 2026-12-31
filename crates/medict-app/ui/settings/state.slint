@@ -232,6 +232,24 @@ export global SettingsState {
     callback leave-devices();
 
     // Advanced
+    /// Entry 0 is `automatic-label`, entry 1 `processor-label`, then the GPUs.
+    in property <[string]> compute-devices: [];
+    in-out property <int> compute-device: 0;
+    out property <string> automatic-label: @tr("Automatic");
+    out property <string> processor-label: @tr("Processor (CPU)");
+    /// What the loaded model runs on (empty: none loaded).
+    in property <string> running-on;
+    /// Entry 0 is `no-lora-label`, then the ones the selected model takes.
+    in property <[string]> loras: [];
+    in-out property <int> lora: 0;
+    out property <string> no-lora-label: @tr("None");
+    out property <string> trained-lora-prefix: @tr("Trained here");
+    /// Files in the folder that the selected model doesn't take.
+    in property <int> loras-unfit: 0;
+    callback refresh-engine();
+    callback set-compute-device(int);
+    callback set-lora(int);
+    callback open-lora-folder();
     in-out property <int> chunk-target: 30;
     in-out property <int> chunk-min: 5;
     in-out property <int> chunk-max: 40;

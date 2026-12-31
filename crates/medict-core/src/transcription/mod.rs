@@ -15,6 +15,7 @@ use crate::engine::{
 };
 use crate::events::{CoreEvent, Notice, NoticeCode};
 use crate::host::Host;
+use crate::models::model::supported_code;
 use crate::models::ModelManager;
 use crate::profiles::{NumberStyle, Profile, ProfileStore, PunctuationMode};
 use crate::prompts::{Accepts, EnginePrompt};
@@ -53,19 +54,6 @@ const TRANSLATE_TO_ENGLISH: bool = false;
 /// Long-form chunking is always on; its lengths come from
 /// `Settings.chunking`.
 const LONG_FORM_CHUNKING: bool = true;
-
-/// The transcription accelerator. Not a setting any more: Medict always uses
-/// the original default, `Auto` with no pinned GPU device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TranscribeAccelerator {
-    Auto,
-    Cpu,
-    Gpu,
-}
-
-const TRANSCRIBE_ACCELERATOR: TranscribeAccelerator = TranscribeAccelerator::Auto;
-/// The original default: automatic device selection.
-const TRANSCRIBE_GPU_DEVICE: Option<&str> = None;
 
 /// How a transcription picks its language. Replaces the original language
 /// detection plan: Medict dictates in Spanish or English, or lets the model
@@ -477,16 +465,10 @@ impl TranscriptionManager {
         // lists none).
         let (backend, device) = match device_index {
             Some(index) => (Backend::Auto, DeviceSelector::Index(index)),
-            None => match resolve_gpu_device(TRANSCRIBE_ACCELERATOR, TRANSCRIBE_GPU_DEVICE) {
-                // Backend::Auto accepts an exact GPU device.
-                Some(key) => (Backend::Auto, DeviceSelector::Key(key)),
-                // Without a valid exact device, backend selection handles
-                // the host CPU guard.
-                None => (
-                    select_transcribe_backend(TRANSCRIBE_ACCELERATOR),
-                    DeviceSelector::Auto,
-                ),
-            },
+            None => load_device(
+                &self.settings.get().compute_device,
+                transcribe_gpu_disabled_for_host(),
+            ),
         };
         let requested_device = format!("{:?}", device);
         let mut spec = LoadSpec {
@@ -638,6 +620,18 @@ impl TranscriptionManager {
     pub fn get_current_model(&self) -> Option<String> {
         let current_model = self.current_model_id.lock().unwrap();
         current_model.clone()
+    }
+
+    /// The name of the device the loaded model runs on.
+    pub fn current_device(&self) -> Option<String> {
+        self.engine.loaded().map(|info| info.device)
+    }
+
+    /// The GPUs a model can run on. The first call starts a worker.
+    pub fn compute_devices(&self) -> Result<Vec<DeviceInfo>> {
+        let mut devices = transcribe_compute_devices(&self.engine)?;
+        devices.retain(DeviceInfo::is_gpu);
+        Ok(devices)
     }
 
     /// The compute backend the currently-loaded engine is bound to, for
@@ -1115,12 +1109,15 @@ impl RunSetup {
     }
 }
 
-/// The language to ask a model of `arch` for. TinyASR doesn't detect it and
-/// writes nothing for speech in another one, so "auto" is Spanish there, as in
-/// the text format.
+/// The language to ask a model of `arch` for. These families don't detect it
+/// and must be told: without one TinyASR writes nothing, and Canary and the
+/// first Cohere take the speech for English. "Auto" is Spanish there, as in the
+/// text format.
 fn language_intent<'a>(arch: &str, choice: &'a LanguageChoice) -> &'a str {
     match choice {
-        LanguageChoice::Auto if arch == "tinyasr" => "es",
+        LanguageChoice::Auto if matches!(arch, "tinyasr" | "canary" | "cohere" | "cohere_asr") => {
+            "es"
+        }
         choice => choice.intent(),
     }
 }
@@ -1140,13 +1137,15 @@ fn run_setup(info: &LoadedInfo, choice: &LanguageChoice, prompt: EnginePrompt) -
         languages
     );
 
+    let intent = language_intent(&info.arch, choice);
     let run_plan = transcribe_cpp_run_plan(
         TRANSLATE_TO_ENGLISH,
-        language_intent(&info.arch, choice),
+        intent,
         languages,
         model_supports_translate,
     );
-    let applied_language_hint = run_plan.language.clone();
+    // The plain code: dictations are stored and formatted by it.
+    let applied_language_hint = run_plan.language.is_some().then(|| intent.to_string());
     if let (None, LanguageChoice::Fixed(chosen)) = (&applied_language_hint, choice) {
         warn!(
             "Language '{}' isn't one the loaded model advertises ({:?}); it runs without a language",
@@ -1472,7 +1471,8 @@ fn transcribe_cpp_run_plan(
     // capabilities().languages); otherwise auto-detect rather than failing with
     // UNSUPPORTED_LANGUAGE. Language-agnostic models report an empty list, so
     // they always stay on auto.
-    let language = requested_language.filter(|lang| model_languages.iter().any(|l| l == lang));
+    // The code sent is the model's own: "es" is "es-US" for one that lists locales.
+    let language = requested_language.and_then(|l| supported_code(&l, model_languages).cloned());
     let (task, target_language) = cpp_translation_task(
         translate_to_english,
         model_supports_translate,
@@ -1576,42 +1576,14 @@ pub fn describe_compute_devices(tm: &TranscriptionManager) -> Result<Vec<String>
         .collect())
 }
 
-/// Map the accelerator to a transcribe-cpp [`Backend`].
-///
-/// `Auto` lets the library pick the best device (with CPU fallback), while
-/// `Cpu` forces strict CPU. An emulated x64 process on Windows ARM64 forces
-/// strict CPU for every setting.
-fn select_transcribe_backend(setting: TranscribeAccelerator) -> Backend {
-    select_transcribe_backend_for_host(setting, transcribe_gpu_disabled_for_host())
-}
-
-fn select_transcribe_backend_for_host(
-    setting: TranscribeAccelerator,
-    gpu_disabled: bool,
-) -> Backend {
-    match effective_transcribe_accelerator(setting, gpu_disabled) {
-        TranscribeAccelerator::Cpu => Backend::Cpu,
-        TranscribeAccelerator::Auto | TranscribeAccelerator::Gpu => Backend::Auto,
-    }
-}
-
-/// Resolve a pinned GPU choice to the device key the worker should load on.
-/// The worker falls back to automatic selection if that device is gone.
-fn resolve_gpu_device(setting: TranscribeAccelerator, gpu_device: Option<&str>) -> Option<String> {
-    if transcribe_gpu_disabled_for_host() || setting != TranscribeAccelerator::Gpu {
-        return None;
-    }
-    gpu_device.map(str::to_string)
-}
-
-fn effective_transcribe_accelerator(
-    setting: TranscribeAccelerator,
-    gpu_disabled: bool,
-) -> TranscribeAccelerator {
-    if gpu_disabled {
-        TranscribeAccelerator::Cpu
-    } else {
-        setting
+/// What to load with for `Settings.compute_device`. The key goes to the worker,
+/// which picks another device if that one is gone.
+fn load_device(setting: &str, gpu_disabled: bool) -> (Backend, DeviceSelector) {
+    match setting {
+        "cpu" => (Backend::Cpu, DeviceSelector::Auto),
+        _ if gpu_disabled => (Backend::Cpu, DeviceSelector::Auto),
+        "" | "auto" => (Backend::Auto, DeviceSelector::Auto),
+        key => (Backend::Auto, DeviceSelector::Key(key.to_string())),
     }
 }
 
@@ -1762,55 +1734,20 @@ mod tests {
     }
 
     #[test]
-    fn normal_hosts_preserve_every_transcribe_accelerator_setting() {
-        for setting in [
-            TranscribeAccelerator::Auto,
-            TranscribeAccelerator::Cpu,
-            TranscribeAccelerator::Gpu,
-        ] {
-            assert_eq!(effective_transcribe_accelerator(setting, false), setting);
-        }
+    fn the_chosen_device_is_the_one_asked_for() {
+        let key = DeviceSelector::Key("wgpu:a".into());
         assert_eq!(
-            select_transcribe_backend_for_host(TranscribeAccelerator::Auto, false),
-            Backend::Auto
+            load_device("auto", false),
+            (Backend::Auto, DeviceSelector::Auto)
         );
         assert_eq!(
-            select_transcribe_backend_for_host(TranscribeAccelerator::Cpu, false),
-            Backend::Cpu
+            load_device("cpu", false),
+            (Backend::Cpu, DeviceSelector::Auto)
         );
+        assert_eq!(load_device("wgpu:a", false), (Backend::Auto, key));
         assert_eq!(
-            select_transcribe_backend_for_host(TranscribeAccelerator::Gpu, false),
-            Backend::Auto
-        );
-    }
-
-    #[test]
-    fn emulated_x64_on_arm64_forces_every_transcribe_setting_to_cpu() {
-        for setting in [
-            TranscribeAccelerator::Auto,
-            TranscribeAccelerator::Cpu,
-            TranscribeAccelerator::Gpu,
-        ] {
-            assert_eq!(
-                effective_transcribe_accelerator(setting, true),
-                TranscribeAccelerator::Cpu
-            );
-            assert_eq!(
-                select_transcribe_backend_for_host(setting, true),
-                Backend::Cpu
-            );
-        }
-    }
-
-    #[test]
-    fn default_accelerator_never_pins_a_device() {
-        assert_eq!(
-            resolve_gpu_device(TRANSCRIBE_ACCELERATOR, TRANSCRIBE_GPU_DEVICE),
-            None
-        );
-        assert_eq!(
-            resolve_gpu_device(TranscribeAccelerator::Auto, Some("gpu-key")),
-            None
+            load_device("wgpu:a", true),
+            (Backend::Cpu, DeviceSelector::Auto)
         );
     }
 
@@ -1897,11 +1834,27 @@ mod tests {
     }
 
     #[test]
-    fn auto_is_spanish_on_tinyasr_only() {
+    fn auto_is_spanish_where_the_model_must_be_told() {
         let english = LanguageChoice::Fixed("en".into());
-        assert_eq!(language_intent("tinyasr", &LanguageChoice::Auto), "es");
+        for arch in ["tinyasr", "canary", "cohere_asr"] {
+            assert_eq!(language_intent(arch, &LanguageChoice::Auto), "es");
+        }
         assert_eq!(language_intent("tinyasr", &english), "en");
         assert_eq!(language_intent("whisper", &LanguageChoice::Auto), "auto");
+    }
+
+    /// However a model writes its languages, it is told the chosen one.
+    #[test]
+    fn every_catalog_model_that_hears_the_language_is_told_it() {
+        for model in crate::models::catalog::CATALOG.iter() {
+            let (id, heard) = (&model.id, model.caps.languages.clone().unwrap_or_default());
+            for chosen in ["es", "en"] {
+                let hears = heard.iter().any(|l| l.split('-').next() == Some(chosen));
+                let sent = transcribe_cpp_run_plan(false, chosen, &heard, false).language;
+                assert_eq!(sent.is_some(), hears, "{id}: {chosen}");
+                assert!(sent.is_none_or(|l| heard.contains(&l)), "{id}: {chosen}");
+            }
+        }
     }
 
     #[test]

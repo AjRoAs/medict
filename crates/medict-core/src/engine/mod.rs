@@ -30,6 +30,7 @@ mod trainer;
 mod worker;
 
 pub use protocol::{DeviceInfo, DeviceSelector, LoadedInfo};
+pub(crate) use rs_engine::check_lora;
 pub use supervisor::{
     CancelMark, EngineError, EngineSupervisor, Finalized, LoadSpec, StreamHandle, StreamProgress,
     Unloading,

@@ -9,6 +9,7 @@ use crate::adapters::{Adapter, AdapterStore, ModelFile};
 use crate::engine::{EngineError, Trainer, TrainingCancel};
 use crate::events::{CoreEvent, Notice, NoticeCode};
 use crate::host::Host;
+use crate::models::model::supported_code;
 use crate::store::{DictationStore, TrainingExample, TrainingPlan};
 use crate::target::locate::words;
 use anyhow::{bail, Context, Result};
@@ -116,13 +117,15 @@ impl Training {
         }
     }
 
-    /// Trains an adapter for `model_id` (the file `model`) in the background.
+    /// Trains an adapter for `model_id` (the file `model`, which hears
+    /// `languages`) in the background.
     /// Fails if a run is in progress. `switched_on` runs when the new adapter
     /// is to be used from now on.
     pub fn start(
         &self,
         model_id: &str,
         model: PathBuf,
+        languages: Vec<String>,
         switched_on: impl FnOnce() + Send + 'static,
     ) -> Result<()> {
         let cancel = TrainingCancel::default();
@@ -151,7 +154,7 @@ impl Training {
         let model_id = model_id.to_string();
         let spawned = std::thread::Builder::new()
             .name("training".into())
-            .spawn(move || training.finish(&model_id, &model, &cancel, switched_on));
+            .spawn(move || training.finish(&model_id, &model, &languages, &cancel, switched_on));
         if let Err(e) = spawned {
             *self.run() = None;
             self.host
@@ -165,6 +168,7 @@ impl Training {
         &self,
         model_id: &str,
         model: &Path,
+        languages: &[String],
         cancel: &TrainingCancel,
         switched_on: impl FnOnce(),
     ) {
@@ -173,7 +177,7 @@ impl Training {
             .reserve()
             .map_err(Stop::from)
             .and_then(|(id, weights)| {
-                self.train(id, &weights, model_id, model, cancel)
+                self.train(id, &weights, model_id, model, languages, cancel)
                     .inspect_err(|_| {
                         // Not there unless training got to the end.
                         let _ = std::fs::remove_file(&weights);
@@ -214,21 +218,27 @@ impl Training {
         weights: &Path,
         model_id: &str,
         model: &Path,
+        languages: &[String],
         cancel: &TrainingCancel,
     ) -> Result<Adapter, Stop> {
         let TrainingPlan { train, held_out } = self.store.training_plan(model_id)?;
         let base = ModelFile::of(model)?;
         let mut trainer = Trainer::start(cancel)?;
 
+        // In the model's own code: families refuse a language they don't list.
+        let example = |e: &_| {
+            let mut example = self.store.training_example(e)?;
+            example.language = example
+                .language
+                .and_then(|l| supported_code(&l, languages).cloned());
+            Some(example)
+        };
         // All the audio is read before the hours start, so dictations that
         // expire or are deleted meanwhile don't change the measurement.
-        let held_out: Vec<TrainingExample> = held_out
-            .iter()
-            .filter_map(|e| self.store.training_example(e))
-            .collect();
+        let held_out: Vec<TrainingExample> = held_out.iter().filter_map(example).collect();
         let (mut examples, mut train_ms) = (0, 0);
         for e in &train {
-            let Some(e) = self.store.training_example(e) else {
+            let Some(e) = example(e) else {
                 continue;
             };
             examples += 1;

@@ -10,7 +10,7 @@ All platforms: Rust stable, and read access to [`AjRoAs/transcribe-rs`](https://
 - **Linux (dependency list untested):** `pkg-config`, `libudev-dev` (hidapi), `libasound2-dev` (alsa), and the X11/GTK/xkbcommon libs winit and Slint need (`libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev`, plus `libwayland-dev` for Wayland). Install the udev rule so non-root users can open the dictation devices: copy `crates/medict-devices/udev/70-medict-dictation.rules` to `/etc/udev/rules.d/`, then `sudo udevadm control --reload && sudo udevadm trigger`.
 - **macOS:** Xcode Command Line Tools. Untested so far.
 
-The `gpu` feature is a no-op kept so existing commands work: transcribe-rs always builds its wgpu backend, and the GPU is used at run time when an adapter exists. The previous transcribe.cpp engine (CMake, prebuilt prefixes, Vulkan SDK) lives on branch `old-cpp`.
+The `gpu` feature is a no-op kept so existing commands work: transcribe-rs always builds its wgpu backend, and the GPU is used at run time when there is one, unless the user chooses the CPU (`Settings.compute_device`). The previous transcribe.cpp engine (CMake, prebuilt prefixes, Vulkan SDK) lives on branch `old-cpp`.
 
 There is no CI: the runner cannot fetch the private engine. Run fmt, clippy and tests locally before pushing.
 
@@ -33,7 +33,7 @@ cargo build -p medict-app --release --no-default-features
 cargo packager -p medict-app --release --formats nsis --out-dir target/release
 ```
 
-(When using a custom `CARGO_TARGET_DIR`, point `--out-dir` at its `release` folder; cargo-packager finds `medict.exe` there.) Configuration lives in `crates/medict-app/Cargo.toml` under `[package.metadata.packager]`: product `Medict`, identifier `com.ajroas.medict`, icons from `assets/`, resources `resources/models/silero-vad-v6.2-F32.gguf` and `resources/*.wav` (same layout `build.rs` stages for dev runs; tray and window icons are embedded in the exe). Formats declared: `nsis`, `dmg`, `deb`, `appimage`; only NSIS (per-user install, no admin) has been built so far (~12 MB installer, `medict_0.1.0_x64-setup.exe`). The installer supports `/S /D=<dir>` for silent installs, and `uninstall.exe /S`.
+(When using a custom `CARGO_TARGET_DIR`, point `--out-dir` at its `release` folder; cargo-packager finds `medict.exe` there.) Configuration lives in `crates/medict-app/Cargo.toml` under `[package.metadata.packager]`: product `Medict`, identifier `com.ajroas.medict`, icons from `assets/`, resources `resources/models/silero-vad-v6.2-F32.gguf` and `resources/*.wav` (same layout `build.rs` stages for dev runs; tray and window icons are embedded in the exe). Formats declared: `nsis`, `dmg`, `deb`, `appimage`; only NSIS (per-user install, no admin) has been built so far (~12 MB installer, `medict_<version>_x64-setup.exe`). The installer supports `/S /D=<dir>` for silent installs, and `uninstall.exe /S`.
 
 ### Release builds
 
@@ -47,7 +47,7 @@ cargo packager -p medict-app --release --formats nsis --out-dir target/release
 
 ## Known limitations
 
-- **GPU transcription is broken for now** (transcribe-rs engine): the worker that may use the GPU crashes (access violation) or lists no GPU, so the supervisor falls back to CPU. 14 of the 19 ignored real-worker tests in `engine::supervisor` fail (GPU, device listing, cancel, and stream tests; parakeet-ultra has no native stream, so streaming falls back to chunked). CPU batch transcription works.
+- **GPU transcription** was checked through the worker on Windows (Vulkan) with an RTX 5070 Laptop and a Radeon 860M: both give the CPU's text. If the GPU fails, the supervisor goes on with the CPU. DX12 and Metal are unchecked.
 - Wayland has no overlay window: notices become desktop notifications.
 - macOS is untested.
 - Button maps and LEDs for dictaphones are unverified until hardware validation (only a SpeechMike III has been connected, no buttons pressed).

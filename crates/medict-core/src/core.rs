@@ -2,12 +2,12 @@
 //! manager, runs dictations, and reports everything as [`CoreEvent`]s on
 //! the channel [`Core::start`] returns.
 
-use crate::adapters::Adapter;
+use crate::adapters::{Adapter, LoraChoices, LoraId};
 use crate::audio::playback::Playback;
 use crate::audio::toolkit::VadPolicy;
 use crate::audio::{list_input_devices, recording_notice_code, AudioDevice, AudioRecordingManager};
 use crate::dictation::{self, Dictation, DictationError, Pipeline};
-use crate::engine::EngineSupervisor;
+use crate::engine::{DeviceInfo, EngineSupervisor};
 use crate::events::{CoreEvent, DictationState, Notice, NoticeCode};
 use crate::host::{Host, Paths};
 use crate::models::{ModelInfo, ModelManager};
@@ -1103,10 +1103,12 @@ impl Core {
             bail!("not enough corrected dictations");
         }
         let tm = self.tm.clone();
-        self.training
-            .start(id, self.models.get_model_path(id)?, move || {
-                tm.reload_model_on_next_use();
-            })
+        self.training.start(
+            id,
+            self.models.get_model_path(id)?,
+            info.supported_languages,
+            move || tm.reload_model_on_next_use(),
+        )
     }
 
     /// Stops the training run in progress, if any. Never blocks.
@@ -1130,6 +1132,50 @@ impl Core {
         self.tm.adapters().set_enabled(id, enabled)?;
         self.tm.reload_model_on_next_use();
         Ok(())
+    }
+
+    /// The LoRAs the selected model can use; none without a downloaded model.
+    /// Reads them: call it off the UI thread.
+    pub fn loras(&self) -> LoraChoices {
+        self.selected_model_file()
+            .map(|(id, path)| self.tm.adapters().choices(&id, &path))
+            .unwrap_or_default()
+    }
+
+    /// Makes the selected model use this LoRA, or none, from the next
+    /// dictation on.
+    pub fn choose_lora(&self, lora: Option<&LoraId>) -> Result<()> {
+        let (id, _) = self.selected_model_file().context("no model is selected")?;
+        self.tm.adapters().choose(&id, lora)?;
+        self.tm.reload_model_on_next_use();
+        Ok(())
+    }
+
+    fn selected_model_file(&self) -> Option<(String, std::path::PathBuf)> {
+        let id = self.settings.get().model?;
+        let path = self.models.get_model_path(&id).ok()?;
+        Some((id, path))
+    }
+
+    /// The folder the user puts LoRAs in, made if it isn't there.
+    pub fn loras_dir(&self) -> Result<&std::path::Path> {
+        let dir = self.tm.adapters().files_dir();
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        Ok(dir)
+    }
+
+    /// The GPUs a model can run on, best first. The first call starts a
+    /// worker to list them: call it off the UI thread.
+    pub fn gpus(&self) -> Vec<DeviceInfo> {
+        self.tm.compute_devices().unwrap_or_else(|e| {
+            warn!("{e}");
+            Vec::new()
+        })
+    }
+
+    /// The name of the device the loaded model runs on.
+    pub fn running_on(&self) -> Option<String> {
+        self.tm.current_device()
     }
 
     pub fn delete_adapter(&self, id: &str) -> Result<()> {
@@ -1217,6 +1263,10 @@ impl Core {
                 return Err(e);
             }
         };
+        if before.compute_device != after.compute_device {
+            self.tm.retry_transcribe_gpu("another device was chosen");
+            self.tm.reload_model_on_next_use();
+        }
         if let Some((guard, id)) = load {
             self.spawn_model_load(guard, id, before.model.clone());
         }

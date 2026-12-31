@@ -1,13 +1,20 @@
 //! The LoRA adapters trained on this computer, under `<data_dir>/adapters/`:
 //! `<id>.gguf` (the weights) and `<id>.json` (what it is for and how well it
 //! did). An adapter only fits the exact model file it was trained on: the
-//! engine checks the architecture alone, so that check is made here.
+//! engine checks the architecture and the shapes alone, so that check is made
+//! here.
+//!
+//! LoRAs made elsewhere are files the user puts in `<data_dir>/loras/`:
+//! `chosen.json` there says which one each model uses. They fit any model the
+//! engine takes them with.
 
+use crate::engine::check_lora;
 use crate::models::ModelManager;
 use crate::settings::atomic_write;
 use anyhow::{bail, Context, Result};
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
@@ -75,8 +82,32 @@ impl Adapter {
     }
 }
 
+/// One of the choices of a model's LoRA.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoraId {
+    /// The id of an [`Adapter`] trained here.
+    Trained(String),
+    /// The name of a file (or PEFT folder) in the LoRA folder.
+    File(String),
+}
+
+/// The LoRAs a model can use.
+#[derive(Debug, Clone, Default)]
+pub struct LoraChoices {
+    /// The trained ones that fit, newest first, with their date (Unix ms),
+    /// then the files that fit, by name.
+    pub trained: Vec<(String, i64)>,
+    pub files: Vec<String>,
+    /// How many files in the folder don't fit the model.
+    pub unfit: usize,
+    /// The one in use.
+    pub current: Option<LoraId>,
+}
+
 pub struct AdapterStore {
     dir: PathBuf,
+    /// Where the user puts LoRAs made elsewhere.
+    files_dir: PathBuf,
     /// Held while changing files.
     changing: Mutex<()>,
 }
@@ -87,9 +118,10 @@ impl AdapterStore {
     pub fn open(data_dir: &Path) -> Self {
         let store = Self {
             dir: data_dir.join("adapters"),
+            files_dir: data_dir.join("loras"),
             changing: Mutex::new(()),
         };
-        for path in store.files("gguf") {
+        for path in store.own_files("gguf") {
             if !path.with_extension("json").exists() {
                 info!("Removing the unfinished adapter {}", path.display());
                 if let Err(e) = std::fs::remove_file(&path) {
@@ -100,7 +132,7 @@ impl AdapterStore {
         store
     }
 
-    fn files(&self, extension: &str) -> Vec<PathBuf> {
+    fn own_files(&self, extension: &str) -> Vec<PathBuf> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             // No adapter trained yet.
             return Vec::new();
@@ -130,7 +162,7 @@ impl AdapterStore {
     /// logged.
     pub fn list(&self) -> Vec<Adapter> {
         let mut adapters: Vec<Adapter> = self
-            .files("json")
+            .own_files("json")
             .iter()
             .filter_map(|path| {
                 let read = || -> Result<Adapter> {
@@ -153,6 +185,9 @@ impl AdapterStore {
     /// when no adapter is switched on, an error when the one that is can't be
     /// used with that file.
     pub fn enabled_for(&self, model_id: &str, model: &Path) -> Option<Result<PathBuf>> {
+        if let Some(name) = self.chosen().remove(model_id) {
+            return Some(self.file(&name));
+        }
         let adapter = self
             .list()
             .into_iter()
@@ -200,6 +235,111 @@ impl AdapterStore {
         }
     }
 
+    /// The folder for LoRAs made elsewhere. It may not exist yet.
+    pub fn files_dir(&self) -> &Path {
+        &self.files_dir
+    }
+
+    /// The LoRAs in the folder by name: `.gguf` and `.safetensors` files, and
+    /// PEFT folders as they are downloaded.
+    fn files(&self) -> BTreeMap<String, PathBuf> {
+        let Ok(entries) = std::fs::read_dir(&self.files_dir) else {
+            return BTreeMap::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|e| {
+                let (name, mut path) = (e.file_name().into_string().ok()?, e.path());
+                if path.is_dir() {
+                    path.push("adapter_model.safetensors");
+                    path.is_file().then_some((name, path))
+                } else {
+                    let extension = path.extension()?;
+                    (extension == "gguf" || extension == "safetensors").then_some((name, path))
+                }
+            })
+            .collect()
+    }
+
+    fn file(&self, name: &str) -> Result<PathBuf> {
+        self.files()
+            .remove(name)
+            .with_context(|| format!("{name} is not in {}", self.files_dir.display()))
+    }
+
+    /// The file each model uses.
+    fn chosen(&self) -> BTreeMap<String, String> {
+        match std::fs::read(self.chosen_path()) {
+            Ok(json) => serde_json::from_slice(&json).unwrap_or_else(|e| {
+                warn!("Skipping {}: {e}", self.chosen_path().display());
+                BTreeMap::new()
+            }),
+            // Nothing chosen yet.
+            Err(_) => BTreeMap::new(),
+        }
+    }
+
+    fn chosen_path(&self) -> PathBuf {
+        self.files_dir.join("chosen.json")
+    }
+
+    /// What `model_id` (the file `model`) can use. Reads the LoRAs: not for
+    /// the UI thread.
+    pub fn choices(&self, model_id: &str, model: &Path) -> LoraChoices {
+        let trained: Vec<Adapter> = self
+            .list()
+            .into_iter()
+            .filter(|a| a.model_id == model_id && a.base.is(model).unwrap_or(false))
+            .collect();
+        let (files, unfit): (Vec<_>, Vec<_>) =
+            self.files()
+                .into_iter()
+                .partition(|(name, path)| match check_lora(model, path) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        info!("The LoRA {name} doesn't fit {model_id}: {e}");
+                        false
+                    }
+                });
+        let files: Vec<String> = files.into_iter().map(|(name, _)| name).collect();
+        let current = match self.chosen().remove(model_id) {
+            Some(name) => files.contains(&name).then_some(LoraId::File(name)),
+            None => trained
+                .iter()
+                .find(|a| a.enabled)
+                .map(|a| LoraId::Trained(a.id.clone())),
+        };
+        LoraChoices {
+            trained: trained.into_iter().map(|a| (a.id, a.created_at)).collect(),
+            files,
+            unfit: unfit.len(),
+            current,
+        }
+    }
+
+    /// Makes `model_id` use this LoRA instead of any other, or none.
+    pub fn choose(&self, model_id: &str, lora: Option<&LoraId>) -> Result<()> {
+        match lora {
+            Some(LoraId::Trained(id)) => self.set_enabled(id, true),
+            Some(LoraId::File(name)) => {
+                self.file(name)?;
+                let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+                self.switch_off(model_id)?;
+                let mut chosen = self.chosen();
+                chosen.insert(model_id.to_string(), name.clone());
+                self.write_chosen(&chosen)
+            }
+            None => {
+                let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+                self.switch_off(model_id)
+            }
+        }
+    }
+
+    fn write_chosen(&self, chosen: &BTreeMap<String, String>) -> Result<()> {
+        atomic_write(&self.chosen_path(), &serde_json::to_vec_pretty(chosen)?)
+    }
+
     fn find(&self, id: &str) -> Result<Adapter> {
         self.list()
             .into_iter()
@@ -208,6 +348,10 @@ impl AdapterStore {
     }
 
     fn switch_off(&self, model_id: &str) -> Result<()> {
+        let mut chosen = self.chosen();
+        if chosen.remove(model_id).is_some() {
+            self.write_chosen(&chosen)?;
+        }
         for mut other in self.list() {
             if other.enabled && other.model_id == model_id {
                 other.enabled = false;
@@ -286,6 +430,66 @@ mod tests {
     }
 
     #[test]
+    fn a_model_uses_one_lora_its_own_or_a_file() {
+        use transcribe_core::gguf::{GgufWriter, MetaValue};
+        use transcribe_core::lora::{LoraAdapter, LoraPair};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let model = dir.path().join("model.gguf");
+        let mut g = GgufWriter::new();
+        g.meta("general.architecture", MetaValue::String("whisper".into()));
+        g.tensor_f32("enc.weight", &[3, 2], &[0.0; 6]);
+        g.write(&model).expect("model");
+
+        let store = AdapterStore::open(dir.path());
+        std::fs::create_dir_all(store.files_dir()).expect("folder");
+        for (name, arch, in_dim) in [
+            ("fits.gguf", "whisper", 3),
+            ("shape.gguf", "whisper", 4),
+            ("arch.gguf", "canary", 3),
+        ] {
+            let pair = LoraPair {
+                rank: 1,
+                in_dim,
+                out_dim: 2,
+                a: vec![1.0; in_dim],
+                b: vec![1.0; 2],
+                alpha: 1.0,
+            };
+            let lora = LoraAdapter {
+                pairs: [("enc.weight".to_string(), pair)].into(),
+                base_arch: Some(arch.into()),
+                name: None,
+            };
+            lora.save(&store.files_dir().join(name)).expect("lora");
+        }
+        let trained = add(&store, "whisper", &model, true);
+        let now = || store.choices("whisper", &model);
+        assert_eq!((now().files, now().unfit), (vec!["fits.gguf".into()], 2));
+        assert_eq!(now().current, Some(LoraId::Trained(trained.clone())));
+
+        let file = LoraId::File("fits.gguf".into());
+        store.choose("whisper", Some(&file)).expect("choose");
+        assert_eq!(now().current, Some(file.clone()));
+        assert!(!store.find(&trained).expect("find").enabled);
+        let used = store.enabled_for("whisper", &model).expect("one");
+        assert_eq!(used.expect("path"), store.files_dir().join("fits.gguf"));
+
+        store
+            .choose("whisper", Some(&LoraId::Trained(trained.clone())))
+            .expect("choose");
+        assert_eq!(now().current, Some(LoraId::Trained(trained)));
+        store.choose("whisper", Some(&file)).expect("choose");
+        store.choose("whisper", None).expect("none");
+        assert!(now().current.is_none() && store.enabled_for("whisper", &model).is_none());
+
+        let outside = LoraId::File("../model.gguf".into());
+        assert!(store.choose("whisper", Some(&outside)).is_err());
+        store.choose("whisper", Some(&file)).expect("choose");
+        std::fs::remove_file(store.files_dir().join("fits.gguf")).expect("remove");
+        assert!(store.enabled_for("whisper", &model).expect("one").is_err());
+    }
+
+    #[test]
     fn one_adapter_at_a_time_and_nothing_left_after_deleting() {
         let dir = tempfile::tempdir().expect("tempdir");
         let model = dir.path().join("model.gguf");
@@ -310,6 +514,6 @@ mod tests {
         let store = AdapterStore::open(dir.path());
         assert!(!unfinished.exists());
         assert_eq!(store.list().len(), 2);
-        assert_eq!(store.files("gguf").len(), 2);
+        assert_eq!(store.own_files("gguf").len(), 2);
     }
 }

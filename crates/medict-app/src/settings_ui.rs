@@ -17,6 +17,7 @@ use crate::{
     SettingsWindow, TargetInspection, TrainedRow,
 };
 use log::{debug, warn};
+use medict_core::adapters::LoraId;
 use medict_core::store::TrainingCounts;
 use medict_core::target::diagnose::{control_type_name, TargetDiagnosis, Verdict};
 use medict_core::text::packs;
@@ -98,6 +99,10 @@ struct Ui {
     mic_names: RefCell<Vec<String>>,
     mic_chosen: RefCell<String>,
     actions: RefCell<Vec<ButtonAction>>,
+    /// `Settings.compute_device` for each entry of the device list.
+    compute_devices: RefCell<Vec<String>>,
+    /// The LoRA of each entry of its list but the first ("None").
+    loras: RefCell<Vec<LoraId>>,
 }
 
 thread_local! {
@@ -164,6 +169,8 @@ pub fn install(
         mic_names: RefCell::new(Vec::new()),
         mic_chosen: RefCell::new(String::new()),
         actions: RefCell::new(Vec::new()),
+        compute_devices: RefCell::default(),
+        loras: RefCell::default(),
     };
     let state = window.global::<SettingsState>();
     state.set_models(model(&ui.models));
@@ -274,7 +281,14 @@ impl Ctl {
                 self.push_profiles();
                 self.push_settings();
             }
-            CoreEvent::ModelsChanged => self.push_models(),
+            CoreEvent::ModelsChanged => {
+                self.push_models();
+                self.on_ui(|w| {
+                    if w.get_page() == 4 {
+                        w.global::<SettingsState>().invoke_refresh_engine();
+                    }
+                });
+            }
             CoreEvent::Training(status) => {
                 let result = match status {
                     TrainingStatus::Running(p) => {
@@ -424,9 +438,7 @@ impl Ctl {
                     .find(|m| m.id == a.model_id)
                     .map_or(a.model_id.as_str(), |m| m.name.as_str())
                     .into(),
-                date: chrono::DateTime::from_timestamp_millis(a.created_at)
-                    .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"))
-                    .map_or_else(SharedString::new, |t| t.to_string().into()),
+                date: local_time(a.created_at).into(),
                 words: int(a.held_out_words),
                 errors_before: int(a.errors_before),
                 errors_after: int(a.errors_after),
@@ -447,6 +459,65 @@ impl Ctl {
             );
             show_training(&s, progress.as_ref());
             s.set_trained(ModelRc::new(VecModel::from(rows)));
+        });
+    }
+
+    /// What the speech engine section shows. Lists the GPUs and reads the
+    /// LoRAs: run it on the worker.
+    fn push_engine(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        let wanted = core.settings().compute_device;
+        let gpus = core.gpus();
+        let running_on = core.running_on().unwrap_or_default();
+        let loras = core.loras();
+        drop(core);
+        self.on_ui(move |w| {
+            let s = w.global::<SettingsState>();
+            let mut keys = vec!["auto".to_string(), "cpu".to_string()];
+            let mut names = vec![s.get_automatic_label(), s.get_processor_label()];
+            for gpu in gpus {
+                keys.push(gpu.key);
+                names.push(gpu.name.into());
+            }
+            // A chosen GPU that is gone runs as automatic.
+            let device = keys.iter().position(|k| *k == wanted).unwrap_or(0);
+            s.set_compute_devices(ModelRc::new(VecModel::from(names)));
+            s.set_compute_device(i32::try_from(device).unwrap_or(0));
+            s.set_running_on(running_on.into());
+
+            let mut names = vec![s.get_no_lora_label()];
+            let mut ids = Vec::new();
+            for (id, created_at) in loras.trained {
+                let date = local_time(created_at);
+                names.push(format!("{} · {date}", s.get_trained_lora_prefix()).into());
+                ids.push(LoraId::Trained(id));
+            }
+            for name in loras.files {
+                names.push(name.as_str().into());
+                ids.push(LoraId::File(name));
+            }
+            let lora = ids.iter().position(|id| Some(id) == loras.current.as_ref());
+            s.set_loras(ModelRc::new(VecModel::from(names)));
+            s.set_lora(lora.and_then(|i| i32::try_from(i + 1).ok()).unwrap_or(0));
+            s.set_loras_unfit(i32::try_from(loras.unfit).unwrap_or(i32::MAX));
+            with_ui(|ui| {
+                *ui.compute_devices.borrow_mut() = keys;
+                *ui.loras.borrow_mut() = ids;
+            });
+        });
+    }
+
+    /// Runs `f` on the worker, then shows the speech engine section again.
+    fn change_engine(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Core) -> anyhow::Result<()> + Send + 'static,
+    ) {
+        self.job(move |c| {
+            let Some(core) = c.core() else { return };
+            if let Err(e) = f(&core) {
+                c.fail(SettingsError::Setting, &e);
+            }
+            c.push_engine();
         });
     }
 
@@ -1353,6 +1424,27 @@ fn connect_privacy(ctl: &Handle, state: &SettingsState<'_>) {
     });
 }
 
+/// A Unix time in ms as the training and LoRA lists show it.
+fn local_time(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).map_or_else(String::new, |t| {
+        t.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string()
+    })
+}
+
+fn open_folder(dir: &std::path::Path) -> anyhow::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program).arg(dir).spawn()?;
+    Ok(())
+}
+
 /// The run in progress, or none.
 fn show_training(state: &SettingsState<'_>, progress: Option<&TrainingProgress>) {
     let Some(p) = progress else {
@@ -1455,6 +1547,33 @@ fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
     state.on_set_paste_method({
         let ctl = Arc::clone(ctl);
         move |i| ctl.change(move |s| s.paste_method = bridge::paste_from_index(i))
+    });
+    state.on_refresh_engine({
+        let ctl = Arc::clone(ctl);
+        move || ctl.job(|c| c.push_engine())
+    });
+    state.on_set_compute_device({
+        let ctl = Arc::clone(ctl);
+        move |i| {
+            let key = with_ui(|ui| ui.compute_devices.borrow().get(i as usize).cloned());
+            let Some(key) = key.flatten() else { return };
+            ctl.change_engine(move |core| core.update_settings(|s| s.compute_device = key));
+        }
+    });
+    state.on_set_lora({
+        let ctl = Arc::clone(ctl);
+        move |i| {
+            // Entry 0 is "None".
+            let lora = with_ui(|ui| {
+                let i = usize::try_from(i).ok()?.checked_sub(1)?;
+                ui.loras.borrow().get(i).cloned()
+            });
+            ctl.change_engine(move |core| core.choose_lora(lora.flatten().as_ref()));
+        }
+    });
+    state.on_open_lora_folder({
+        let ctl = Arc::clone(ctl);
+        move || ctl.change_engine(|core| open_folder(core.loras_dir()?))
     });
     state.on_inspect_target({
         let ctl = Arc::clone(ctl);

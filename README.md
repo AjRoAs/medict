@@ -1,4 +1,8 @@
+<p align="center"><img src="crates/medict-app/assets/128x128@2x.png" width="128" alt="Medict logo"></p>
+
 # Medict
+
+**[Website](https://ajroas.github.io/medict/)** · **[Download](https://github.com/AjRoAs/medict/releases/latest)**
 
 > **Medict is derived from [Handy](https://github.com/cjpais/handy)** by CJ Pais. It began as a fork of that Tauri + React app and has since been rewritten as a native Rust + Slint application, developed independently at [AjRoAs/medict](https://github.com/AjRoAs/medict). Credit for the original application and the parts Medict still builds on goes to the Handy authors and contributors.
 
@@ -46,6 +50,14 @@ Remote-control flags are forwarded to the running instance, so they work from wi
 ### Data and logs
 
 Settings, models and logs live in the app data folder (`%APPDATA%\ajroas\medict\data` on Windows). Logs are in its `logs/` folder. Debug builds accept a `MEDICT_DATA_DIR` override.
+
+### Where the model runs
+
+Settings > Advanced > Speech engine chooses the processor, one of the graphics cards medict finds, or lets it decide. If a graphics card fails, medict goes on with the processor.
+
+### LoRA adapters
+
+A LoRA adapts a model to a vocabulary or a way of speaking. Medict trains them from the dictations you corrected (Settings > Data and privacy), and takes ones made elsewhere: put them in the `loras` folder of the data directory, as GGUF adapters or, for Whisper models, as PEFT folders (`adapter_model.safetensors` with its `adapter_config.json`). Settings > Advanced > Speech engine lists the ones that fit the selected model.
 
 ### Manual model installation
 

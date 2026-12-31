@@ -54,52 +54,35 @@ pub fn devices(cpu_only: bool) -> Vec<DeviceInfo> {
         .collect()
 }
 
-/// The backend a load runs on. transcribe-rs binds the default adapter, so a
-/// pinned GPU can only be honoured when it is that one; otherwise loading
-/// fails loudly rather than silently using another device.
-fn pick(
-    backend: Backend,
-    selector: &DeviceSelector,
-    cpu_only: bool,
-) -> Result<BackendKind, String> {
-    if cpu_only || backend == Backend::Cpu || backend == Backend::CpuAccel {
-        return Ok(BackendKind::Cpu);
-    }
-    let available = devices(false);
-    let gpu = available.iter().find(|d| d.is_gpu());
-    match selector {
-        DeviceSelector::Auto => {}
-        DeviceSelector::Key(key) => {
-            if gpu.is_none_or(|g| &g.key != key) {
-                warn!(
-                    "Stored transcribe GPU device '{}' is not the default adapter; using automatic device selection",
-                    key
-                );
-            }
-        }
-        DeviceSelector::Index(index) => {
-            let device = available
+/// The GPU a load runs on, `None` for the CPU. A chosen GPU that is gone leaves
+/// the choice automatic; an index that is not there fails.
+fn pick(available: &[DeviceInfo], selector: &DeviceSelector) -> Result<Option<DeviceInfo>, String> {
+    let best = available.iter().find(|d| d.is_gpu());
+    let chosen = match selector {
+        DeviceSelector::Auto => best,
+        DeviceSelector::Key(key) => available
+            .iter()
+            .find(|d| d.is_gpu() && d.key == *key)
+            .or_else(|| {
+                warn!("The chosen device '{key}' is not here; choosing automatically");
+                best
+            }),
+        DeviceSelector::Index(index) => Some(
+            available
                 .iter()
                 .find(|d| d.index == Some(*index))
                 .ok_or_else(|| {
                     format!("No compute device with index {index} (see --list-devices)")
-                })?;
-            if !device.is_gpu() {
-                return Ok(BackendKind::Cpu);
-            }
-            if gpu.is_none_or(|g| g.index != device.index) {
-                return Err(format!(
-                    "Device index {index} ({}) is not the default adapter; transcribe-rs cannot pin it",
-                    device.name
-                ));
-            }
-        }
-    }
-    Ok(if gpu.is_some() {
-        BackendKind::Gpu
-    } else {
-        BackendKind::Cpu
-    })
+                })?,
+        )
+        .filter(|d| d.is_gpu()),
+    };
+    Ok(chosen.cloned())
+}
+
+/// Whether the model at `model` takes the adapter `lora`; if not, why.
+pub fn check_lora(model: &Path, lora: &Path) -> Result<(), String> {
+    transcribe_models::check_lora(model, lora).map_err(|e| e.to_string())
 }
 
 /// A loaded model.
@@ -118,22 +101,25 @@ pub fn load(
     let probe = GgufHeaderProber.probe_file(path);
     // TinyASR runs on the host only.
     let cpu_only = cpu_only || probe.architecture.as_deref() == Some("tinyasr");
-    let kind = pick(backend, selector, cpu_only)?;
+    let gpu = if cpu_only || matches!(backend, Backend::Cpu | Backend::CpuAccel) {
+        None
+    } else {
+        pick(&devices(false), selector)?
+    };
+    let kind = if gpu.is_some() {
+        BackendKind::Gpu
+    } else {
+        BackendKind::Cpu
+    };
     let options = LoadOptions {
+        gpu_device: gpu.as_ref().and_then(|d| d.index),
         loras: lora.map(|l| (l.to_path_buf(), 1.0)).into_iter().collect(),
         ..LoadOptions::default()
     };
     let mut session = transcribe_models::load_model_with(path, kind, &options)
         .map_err(|e| format!("Failed to load model: {e}"))?;
-    let on_gpu = kind == BackendKind::Gpu;
-    let device = if on_gpu {
-        devices(false)
-            .into_iter()
-            .find(|d| d.is_gpu())
-            .map_or_else(|| "GPU".to_string(), |d| d.name)
-    } else {
-        "CPU".to_string()
-    };
+    let on_gpu = gpu.is_some();
+    let device = gpu.map_or_else(|| "CPU".to_string(), |d| d.name);
     let supports_translate = probe.supports_translation.unwrap_or(false);
     let arch = session.arch().to_string();
     let info = LoadedInfo {
@@ -415,6 +401,26 @@ fn transcript(result: transcribe_models::Transcript) -> Transcript {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chosen_gpu_is_used_while_it_is_there() {
+        let gpu = |index: usize, name: &str| DeviceInfo {
+            key: device_key("wgpu", None, name),
+            name: name.into(),
+            kind: "wgpu".into(),
+            device_type: DeviceType::Gpu,
+            index: Some(index),
+            ..devices(true).remove(0)
+        };
+        let all = [devices(true).remove(0), gpu(1, "a"), gpu(2, "b")];
+        let picked = |s| pick(&all, &s).map(|d| d.and_then(|d| d.index));
+        assert_eq!(picked(DeviceSelector::Auto), Ok(Some(1)));
+        assert_eq!(picked(DeviceSelector::Key(all[2].key.clone())), Ok(Some(2)));
+        assert_eq!(picked(DeviceSelector::Key("gone".into())), Ok(Some(1)));
+        assert_eq!(picked(DeviceSelector::Index(0)), Ok(None));
+        assert_eq!(picked(DeviceSelector::Index(2)), Ok(Some(2)));
+        assert!(picked(DeviceSelector::Index(3)).is_err());
+    }
 
     #[test]
     fn words_are_flattened_with_segment_indices() {

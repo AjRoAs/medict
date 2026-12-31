@@ -11,6 +11,7 @@ Medict is a native (Rust + Slint) offline dictation app. It is derived from Hand
 - `crates/medict-app` - the `medict` binary: Slint UI (`ui/`), tray, overlay, wizard, single instance, CLI, i18n (`i18n/<lang>/LC_MESSAGES/medict.po`), assets. `build.rs` stages resources next to the exe.
 - `scripts/` - `measure.ps1` (startup/memory), `mirror_models.py` (model mirroring from the catalog).
 - `docs/superpowers/` - design spec and implementation plan.
+- `site/` - the web page, Spanish and `en/` English: change both. Publish it with `git push origin "$(git subtree split --prefix site main):refs/heads/gh-pages"`.
 
 ## Commands
 
@@ -28,15 +29,15 @@ Run fmt, clippy and tests before committing. There is no CI for them: run them l
 
 - The speech engine is transcribe-rs (pure Rust, private repo `AjRoAs/transcribe-rs`), a git submodule at `transcribe-rs/` that medict-core uses by path. Its tensor library, forja-rs, is a second submodule at `forja-rs/`, where transcribe-rs expects it. Clone with `--recurse-submodules` or run `git submodule update --init`; building needs read access to that repository. Engine changes are committed and pushed inside the submodule first, then the new submodule commit is committed in medict. No CMake, no Vulkan SDK; MSVC on Windows (rusqlite, hidapi, ring still compile C). The transcribe.cpp version lives on branch `old-cpp`.
 - The `gpu` feature is a no-op kept for compatibility: transcribe-rs always builds its wgpu backend.
-- Debug builds accept `MEDICT_DATA_DIR` to relocate settings/models/logs.
+- Debug builds accept `MEDICT_DATA_DIR` to relocate settings/models/logs, and `MEDICT_LANG` (`en`, `es`) to choose the interface language.
 - Details: [BUILD.md](BUILD.md).
 
 ## Architecture
 
 - **Core facade + events:** `medict_core::Core` is the only entry point for the app. It talks outward through a `Host` and a `CoreEvent` channel (dictation state, notices, model progress, device events). The core never depends on Slint.
 - **Dictation coordinator:** one state machine (`coordinator.rs`) receives `DictationInput` from shortcuts, tray, CLI and device buttons, and drives record -> transcribe -> output. Streaming/chunked and live modes live in `transcription/`.
-- **Engine:** transcription runs in a worker child process (the same exe with `--transcribe-worker`), supervised by `engine/supervisor.rs`; a crash does not take the app down. The worker runs transcribe-rs (`engine/rs_engine.rs`) and speaks a protocol built on `transcribe-cpp-types` (plain serde data, no native code).
-- **Training:** `training.rs` fine-tunes the speech model (LoRA) with the reviewed dictations (`store/training.rs` picks the examples and holds some out) in a worker of its own (`engine/trainer.rs`). `adapters.rs` keeps the results and ties each to its exact model file. Dictated text never goes to logs or notices.
+- **Engine:** transcription runs in a worker child process (the same exe with `--transcribe-worker`), supervised by `engine/supervisor.rs`; a crash does not take the app down. `Settings.compute_device` says where it runs: automatic, CPU or one GPU. The worker runs transcribe-rs (`engine/rs_engine.rs`) and speaks a protocol built on `transcribe-cpp-types` (plain serde data, no native code).
+- **Training:** `training.rs` fine-tunes the speech model (LoRA) with the reviewed dictations (`store/training.rs` picks the examples and holds some out) in a worker of its own (`engine/trainer.rs`). `adapters.rs` keeps the results and ties each to its exact model file; it also keeps which LoRA file from `<data_dir>/loras/` a model uses. Dictated text never goes to logs or notices.
 - **Text pipeline:** `text/` applies cleanup, number formatting, punctuation, vocabulary and replacement rules per `Profile`.
 - **Output:** `output/` pastes via clipboard or simulated input, with a paste transaction that restores the clipboard.
 - **Devices:** `medict-devices` turns HID reports into button events mapped to `ButtonAction`s.

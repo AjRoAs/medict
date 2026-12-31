@@ -678,6 +678,8 @@ mod tests {
             shortcut: "ctrl+shift+f9".into(),
             activation: Activation::Hold,
             model: Some("some/model".into()),
+            // Saved by the speech engine section on its own.
+            compute_device: "auto".into(),
             model_order: Vec::new(),
             language: "es".into(),
             active_profile: "cardio".into(),

@@ -3950,7 +3950,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
 name = "medict-app"
-version = "0.1.0"
+version = "0.77.0"
 dependencies = [
  "anyhow",
  "auto-launch",
@@ -3980,7 +3980,7 @@ dependencies = [
 
 [[package]]
 name = "medict-core"
-version = "0.1.0"
+version = "0.77.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4022,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "medict-devices"
-version = "0.1.0"
+version = "0.77.0"
 dependencies = [
  "hidapi",
  "serde",
