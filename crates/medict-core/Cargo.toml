@@ -1,6 +1,6 @@
 [package]
 name = "medict-core"
-version = "0.77.0"
+version = "0.79.0"
 edition = "2021"
 license = "MIT"
 description = "Medict dictation core: audio, transcription, models, output (UI-agnostic)"
