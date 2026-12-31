@@ -12,6 +12,7 @@ export enum NoticeKind {
     transcription-failed,
     paste-failed,
     download-failed,
+    conversion-failed,
     device-disconnected,
     undo-unavailable,
     focus-changed-during-progressive,
@@ -38,6 +39,7 @@ export global NoticeText {
         if kind == NoticeKind.transcription-failed { return @tr("Transcription Failed"); }
         if kind == NoticeKind.paste-failed { return @tr("Paste Failed"); }
         if kind == NoticeKind.download-failed { return @tr("Download Failed"); }
+        if kind == NoticeKind.conversion-failed { return @tr("Model Could Not Be Converted"); }
         if kind == NoticeKind.device-disconnected { return @tr("Dictation Microphone Disconnected"); }
         if kind == NoticeKind.undo-unavailable { return @tr("Cannot undo the last dictation"); }
         if kind == NoticeKind.focus-changed-during-progressive { return @tr("Window Changed While Typing"); }

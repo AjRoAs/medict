@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use transcribe_models::import::WhisperFolder;
 
 mod download;
 
@@ -86,6 +87,19 @@ impl ModelInfo {
     pub fn supports_lora_training(&self) -> bool {
         super::model_capabilities::supports_lora_training(&self.family)
     }
+}
+
+/// The file left in a folder of Hugging Face once its model is converted. Without it, the folder is
+/// converted again.
+const CONVERTED: &str = ".medict-converted";
+
+/// Whether a file of the folder was written in the last seconds: it is still being copied.
+fn is_being_written(dir: &Path) -> bool {
+    let recent = |e: fs::DirEntry| {
+        let written = e.metadata().and_then(|m| m.modified()).ok()?;
+        Some(written.elapsed().ok()? < Duration::from_secs(5))
+    };
+    fs::read_dir(dir).is_ok_and(|files| files.flatten().any(|e| recent(e) == Some(true)))
 }
 
 const CHINESE_LANGUAGE_CODE: &str = "zh";
@@ -797,6 +811,10 @@ pub struct ModelManager {
     /// refresh requests coalesce instead of scanning the disk in parallel.
     is_rescanning: Arc<AtomicBool>,
     catalog_refresh: tokio::sync::Mutex<()>,
+    /// Only one [`Self::convert_folders`] at a time.
+    is_converting: Arc<AtomicBool>,
+    /// Folders not converted since the start and why; `None` when the user cancelled.
+    unconverted: Mutex<HashMap<PathBuf, Option<String>>>,
 }
 
 impl ModelManager {
@@ -1006,6 +1024,8 @@ impl ModelManager {
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
             is_rescanning: Arc::new(AtomicBool::new(false)),
             catalog_refresh: tokio::sync::Mutex::new(()),
+            is_converting: Arc::default(),
+            unconverted: Mutex::default(),
         };
 
         // Migrate any bundled models to user directory
@@ -1171,6 +1191,129 @@ impl ModelManager {
         Ok(())
     }
 
+    /// Converts the Whisper models in the format of Hugging Face whose folders are in the folder of
+    /// models or in that of LoRAs. Each one shows as a download while it is converted. Blocks until
+    /// all are done; does nothing if another call is at it.
+    pub fn convert_folders(&self) {
+        if self.is_converting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let _guard = RescanGuard {
+            flag: self.is_converting.clone(),
+        };
+        let roots = [
+            self.models_dir.clone(),
+            self.host.paths().data_dir.join("loras"),
+        ];
+        let entries = roots.iter().filter_map(|r| fs::read_dir(r).ok()).flatten();
+        for dir in entries.flatten().map(|e| e.path()) {
+            let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let cancelled = self.unconverted.lock().unwrap().get(&dir) == Some(&None);
+            if cancelled || dir.join(CONVERTED).exists() || !WhisperFolder::is_one(&dir) {
+                continue;
+            }
+            while is_being_written(&dir) {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            match self.convert_folder(&dir, name) {
+                Ok(true) => {
+                    info!("Converted {} for the engine", dir.display());
+                    self.unconverted.lock().unwrap().remove(&dir);
+                }
+                Ok(false) => {
+                    self.unconverted.lock().unwrap().insert(dir, None);
+                }
+                Err(e) => {
+                    let why = format!("{name}: {e:#}");
+                    let told = self
+                        .unconverted
+                        .lock()
+                        .unwrap()
+                        .insert(dir.clone(), Some(why.clone()));
+                    // It is tried again every time, for a copy that was not complete; said once.
+                    if told != Some(Some(why.clone())) {
+                        self.host
+                            .notice(Notice::new(NoticeCode::ConversionFailed).with_detail(why));
+                    }
+                }
+            }
+        }
+    }
+
+    /// `false` if the user cancelled it.
+    fn convert_folder(&self, dir: &Path, name: &str) -> Result<bool> {
+        let folder = WhisperFolder::open(dir, true)?;
+        let filename = format!("{name}.gguf");
+        let path = self.models_dir.join(&filename);
+        let languages = canonicalize_supported_languages(folder.languages()?);
+        let size = folder.size();
+        let cancel = CancellationToken::new();
+        {
+            let mut models = self.available_models.lock().unwrap();
+            if models.contains_key(name) || path.exists() {
+                anyhow::bail!("there is already a model with that name; rename the folder");
+            }
+            models.insert(
+                name.to_string(),
+                ModelInfo {
+                    id: name.to_string(),
+                    name: name.to_string(),
+                    description: String::new(),
+                    filename,
+                    source: ModelSource::Local,
+                    size_mb: size / (1024 * 1024),
+                    is_downloaded: false,
+                    is_downloading: true,
+                    partial_size: 0,
+                    accuracy_score: 0.0,
+                    speed_score: 0.0,
+                    supports_translation: languages.len() > 1,
+                    is_recommended: false,
+                    supports_language_selection: languages.len() > 1,
+                    supports_language_detection: languages.len() > 1,
+                    supported_languages: languages,
+                    is_custom: true,
+                    supports_streaming: false,
+                    family: "whisper".to_string(),
+                },
+            );
+        }
+        // Not while the models are locked: elsewhere this lock is never taken inside that one.
+        self.cancel_flags
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), cancel.clone());
+        self.host.emit(CoreEvent::ModelsChanged);
+
+        let target = ProgressTarget {
+            model_id: name.to_string(),
+            offset: 0,
+            total: Some(size),
+        };
+        let done = folder.convert(&path, name, &mut |bytes| {
+            self.host
+                .emit(target.progress(bytes, size, None).into_event());
+            !cancel.is_cancelled()
+        });
+        if matches!(done, Ok(true)) {
+            // So that deleting the model does not bring it back.
+            if let Err(e) = fs::write(dir.join(CONVERTED), "") {
+                warn!("Marking {} as converted: {e}", dir.display());
+            }
+        }
+        self.cancel_flags.lock().unwrap().remove(name);
+        let listed = {
+            let mut models = self.available_models.lock().unwrap();
+            models.remove(name);
+            Self::discover_custom_transcribe_models(&self.models_dir, &mut models)
+        };
+        self.host.emit(CoreEvent::ModelsChanged);
+        listed?;
+        Ok(done?)
+    }
+
     pub fn get_model_info(&self, model_id: &str) -> Option<ModelInfo> {
         let models = self.available_models.lock().unwrap();
         models.get(model_id).cloned()
@@ -1255,7 +1398,7 @@ impl ModelManager {
                 let partial_path = self.models_dir.join(format!("{}.partial", model.filename));
                 model.is_downloaded = hf_cached_path(repo_id, revision, &model.filename).is_some()
                     || local_path.exists();
-                model.is_downloading = false;
+                model.is_downloading &= downloading_ids.contains(&model.id);
                 model.partial_size = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
                 // Alternate-quant entries exist only because their file was
                 // discovered on disk — the catalog offers just the default
@@ -1273,7 +1416,7 @@ impl ModelManager {
             let partial_path = self.models_dir.join(format!("{}.partial", model.filename));
 
             model.is_downloaded = model_path.exists();
-            model.is_downloading = false;
+            model.is_downloading &= downloading_ids.contains(&model.id);
 
             // Get partial file size if it exists
             if partial_path.exists() {
@@ -2498,6 +2641,51 @@ impl ModelManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_of_hugging_face_are_converted_once() {
+        let root = tempfile::tempdir().unwrap();
+        let (host, events) = Host::new(crate::host::Paths::in_dir(root.path()));
+        let settings = SettingsStore::load(&host);
+        let models = ModelManager::new(host, settings).unwrap();
+        let notices = || {
+            let failed = |e: &CoreEvent| matches!(e, CoreEvent::Notice(n) if n.code == NoticeCode::ConversionFailed);
+            events.try_iter().filter(failed).count()
+        };
+        let dir = root.path().join("loras").join("Clinic");
+        transcribe_models::import::write_example(&dir).unwrap();
+        // As if it had been copied a while ago.
+        let old = std::time::SystemTime::now() - Duration::from_secs(60);
+        let age = |file: &Path| {
+            let file = fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(old).unwrap();
+        };
+        for file in fs::read_dir(&dir).unwrap() {
+            age(&file.unwrap().path());
+        }
+
+        // An incomplete copy is reported once and tried again.
+        let (weights, away) = (
+            dir.join("model-2-of-2.safetensors"),
+            root.path().join("away"),
+        );
+        fs::rename(&weights, &away).unwrap();
+        models.convert_folders();
+        assert_eq!(notices(), 1);
+        models.convert_folders();
+        assert_eq!(notices(), 0);
+        fs::rename(&away, &weights).unwrap();
+        models.convert_folders();
+        assert_eq!(notices(), 0);
+        let model = models.get_model_info("Clinic").unwrap();
+        assert!(model.is_downloaded && !model.is_downloading && model.family == "whisper");
+        assert!(models.get_model_path("Clinic").unwrap().exists());
+
+        // Deleting it leaves the user's folder, and does not bring it back.
+        models.delete_model("Clinic").unwrap();
+        models.convert_folders();
+        assert!(models.get_model_info("Clinic").is_none() && weights.exists());
+    }
 
     #[test]
     fn detector_then_model_report_as_one_bar() {

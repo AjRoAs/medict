@@ -4,7 +4,7 @@
 
 **[Website](https://ajroas.github.io/medict/)** · **[Download](https://github.com/AjRoAs/medict/releases/latest)**
 
-> **Medict is derived from [Handy](https://github.com/cjpais/handy)** by CJ Pais. It began as a fork of that Tauri + React app and has since been rewritten as a native Rust + Slint application, developed independently at [AjRoAs/medict](https://github.com/AjRoAs/medict). Credit for the original application and the parts Medict still builds on goes to the Handy authors and contributors.
+> **Medict is inspired by [Handy](https://github.com/cjpais/handy)**, by CJ Pais. It is a native Rust + Slint application, developed independently at [AjRoAs/medict](https://github.com/AjRoAs/medict). Credit for the ideas and the code it still shares with Handy goes to the Handy authors and contributors.
 
 **A free, open source speech-to-text application that works completely offline.**
 
@@ -14,7 +14,7 @@ Medict is a desktop dictation app built for clinical-style dictation workflows: 
 
 1. **Press** a configurable shortcut (hold to record, or tap to toggle), or use a Philips SpeechMike / PowerMic button.
 2. **Speak.** Silence is filtered with Silero VAD.
-3. **Release.** Medict transcribes locally with transcribe-rs, a pure-Rust port of transcribe.cpp (Whisper, Parakeet, and other GGUF models; CPU, or GPU through wgpu).
+3. **Release.** Medict transcribes locally with transcribe-rs, a pure-Rust engine inspired by transcribe.cpp (Whisper, Parakeet, and other GGUF models; CPU, or GPU through wgpu).
 4. **Get** the text pasted into the active app, after the text pipeline (cleanup, numbers, punctuation, vocabulary and replacement rules per profile).
 
 Transcription runs in a separate worker process, so an engine crash does not take the app down. The UI is Slint with the software renderer (no webview).
@@ -86,11 +86,11 @@ Translations: UI strings use Slint `@tr` and gettext `.po` files in `crates/medi
 
 MIT License - see [LICENSE](LICENSE).
 
-Medict is based on [Handy](https://github.com/cjpais/handy), which is MIT-licensed open-source software. The Handy name, logo, icon, and brand assets are not open-source and belong to the Handy project; Medict is an independent project and is not endorsed by or affiliated with Handy.
+Medict is inspired by [Handy](https://github.com/cjpais/handy), which is MIT-licensed open-source software; [LICENSE](LICENSE) keeps its copyright notice for the code that comes from it. The Handy name, logo, icon, and brand assets are not open-source and belong to the Handy project; Medict is an independent project and is not endorsed by or affiliated with Handy.
 
 ## Acknowledgments
 
-- **[Handy](https://github.com/cjpais/handy)** by CJ Pais, the project Medict is derived from
+- **[Handy](https://github.com/cjpais/handy)** by CJ Pais, the project that inspired Medict
 - **Whisper** by OpenAI and **ggml** for speech recognition and tensors
 - **Silero** for lightweight VAD
 - **Slint** for the UI toolkit

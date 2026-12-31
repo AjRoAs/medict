@@ -857,21 +857,22 @@ fn relist(w: &SettingsWindow, ui: &Ui) {
     show_rows(&ui.store, away);
 
     let mut downloads: Vec<DownloadRow> = Vec::new();
-    let mut add = |id: &str, name: &str, progress: f32| {
+    let mut add = |id: &str, name: &str, progress: f32, converting: bool| {
         // A LoRA has a row for each model it is for.
         if !downloads.iter().any(|d| d.id == id) {
             downloads.push(DownloadRow {
                 id: id.into(),
                 name: name.into(),
                 progress,
+                converting,
             });
         }
     };
     for m in models.iter().filter(|m| m.downloading) {
-        add(&m.id, &m.name, m.progress);
+        add(&m.id, &m.name, m.progress, m.converting);
     }
     for l in loras.iter().filter(|l| l.downloading) {
-        add(&l.id, &l.name, l.progress);
+        add(&l.id, &l.name, l.progress, false);
     }
     show_rows(&ui.downloads, downloads);
 
@@ -1902,7 +1903,14 @@ fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
     });
     state.on_refresh_engine({
         let ctl = Arc::clone(ctl);
-        move || ctl.job(|c| c.push_engine())
+        move || {
+            ctl.job(|c| {
+                if let Some(core) = c.core() {
+                    core.convert_folders();
+                }
+                c.push_engine();
+            })
+        }
     });
     state.on_set_compute_device({
         let ctl = Arc::clone(ctl);

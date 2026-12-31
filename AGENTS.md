@@ -2,7 +2,7 @@
 
 Guidance for AI coding assistants working in this repository.
 
-Medict is a native (Rust + Slint) offline dictation app. It is derived from Handy (a Tauri + React app by CJ Pais): it began as a fork, was rewritten natively, and is now developed independently. Keep the Handy copyright notice in LICENSE.
+Medict is a native (Rust + Slint) offline dictation app. It is inspired by Handy (a Tauri + React app by CJ Pais) and developed independently. Say "inspired by" of Handy and of transcribe.cpp. Some code still comes from them: keep their copyright notices in LICENSE and in that of transcribe-rs.
 
 ## Workspace layout
 

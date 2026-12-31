@@ -73,8 +73,8 @@ msgstr "Offline dictation to text for doctors and anyone who writes by voice."
 msgid "Licence: MIT"
 msgstr "Licence: MIT"
 
-msgid "Based on Handy by CJ Pais"
-msgstr "Based on Handy by CJ Pais"
+msgid "Inspired by Handy by CJ Pais"
+msgstr "Inspired by Handy by CJ Pais"
 
 msgid "The interface is built with Slint, used under its royalty-free licence."
 msgstr "The interface is built with Slint, used under its royalty-free licence."
@@ -1869,3 +1869,12 @@ msgid "{n} language"
 msgid_plural "{n} languages"
 msgstr[0] "{n} language"
 msgstr[1] "{n} languages"
+
+msgid "Model Could Not Be Converted"
+msgstr "Model Could Not Be Converted"
+
+msgid "Converting {}"
+msgstr "Converting {}"
+
+msgid "A whole Whisper model in the format of Hugging Face can go there too: medict converts its folder by itself."
+msgstr "A whole Whisper model in the format of Hugging Face can go there too: medict converts its folder by itself."

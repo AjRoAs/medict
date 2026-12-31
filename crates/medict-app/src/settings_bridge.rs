@@ -2,6 +2,7 @@
 //! types and what the pages show, with no Slint types (the Slint side is
 //! `settings_ui`). Everything here is unit tested.
 
+use medict_core::models::model::ModelSource;
 use medict_core::models::ModelInfo;
 use medict_core::{
     Activation, ButtonAction, ChunkingSettings, NumberStyle, OverlaySize, PasteMethod,
@@ -435,6 +436,8 @@ pub struct ModelRowData {
     pub error_percent: Option<f64>,
     pub downloaded: bool,
     pub downloading: bool,
+    /// Not a download: a model the user put here is being converted.
+    pub converting: bool,
     pub selected: bool,
     pub loaded: bool,
     pub progress: f32,
@@ -464,6 +467,7 @@ pub fn model_rows(
             error_percent: None,
             downloaded: m.is_downloaded,
             downloading: m.is_downloading,
+            converting: m.is_downloading && matches!(m.source, ModelSource::Local),
             selected: selected == Some(m.id.as_str()),
             loaded: loaded == Some(m.id.as_str()),
             progress: if m.is_downloading {
@@ -1129,6 +1133,7 @@ mod tests {
             error_percent: None,
             downloaded: id == "b",
             downloading: false,
+            converting: false,
             selected: false,
             loaded: false,
             progress: 0.0,

@@ -26,6 +26,8 @@ pub enum NoticeCode {
     TranscriptionFailed,
     PasteFailed,
     DownloadFailed,
+    /// A model in the format of Hugging Face could not be converted. Detail: its folder and the error.
+    ConversionFailed,
     DeviceDisconnected,
     UndoUnavailable,
     FocusChangedDuringProgressive,
@@ -81,6 +83,7 @@ impl NoticeCode {
             | NoticeCode::TranscriptionFailed
             | NoticeCode::PasteFailed
             | NoticeCode::DownloadFailed
+            | NoticeCode::ConversionFailed
             // A disconnect cancels the dictation: nothing came out.
             | NoticeCode::DeviceDisconnected
             | NoticeCode::InvalidConfig

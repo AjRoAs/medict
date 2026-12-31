@@ -753,6 +753,17 @@ pub struct Core {
     runtime: tokio::runtime::Runtime,
 }
 
+/// In a thread of its own: closing the app does not wait for it.
+fn convert_folders(models: &Arc<ModelManager>) {
+    let models = Arc::clone(models);
+    let spawned = std::thread::Builder::new()
+        .name("convert-models".into())
+        .spawn(move || models.convert_folders());
+    if let Err(e) = spawned {
+        warn!("Converting models: {e}");
+    }
+}
+
 impl Core {
     /// Builds every manager, starts loading the selected model in the
     /// background, and returns the core with its event channel.
@@ -894,6 +905,8 @@ impl Core {
                 warn!("Starting the review timer: {e}");
             }
         }
+
+        convert_folders(&models);
 
         info!("Core started");
         Ok((
@@ -1697,9 +1710,17 @@ impl Core {
         self.models.get_available_models()
     }
 
+    /// Converts the models in the format of Hugging Face the user has put in the folders of models or
+    /// LoRAs, in the background. Progress arrives as that of a download, a failure as a
+    /// `ConversionFailed` notice.
+    pub fn convert_folders(&self) {
+        convert_folders(&self.models);
+    }
+
     /// Fetches the published model list in the background; `ModelsChanged`
     /// follows if it is a new one. Without network the list stays as it is.
     pub fn refresh_catalog(&self) {
+        self.convert_folders();
         let models = Arc::clone(&self.models);
         self.runtime.spawn(async move {
             if let Err(e) = models.refresh_catalog().await {

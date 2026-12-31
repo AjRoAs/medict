@@ -593,6 +593,9 @@ component Drawer inherits Rectangle {
                 text: SettingsState.detail-loras.length == 0 ? @tr("There are none for this model yet. Copy yours to the folder (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again.")
                     : @tr("You can use several at once. To add yours, copy them to the folder and check again. Those of the catalog were made by others; medict has not measured them.");
             }
+            Hint {
+                text: @tr("A whole Whisper model in the format of Hugging Face can go there too: medict converts its folder by itself.");
+            }
         }
     }
 }
@@ -618,7 +621,7 @@ component Downloads inherits Rectangle {
                 spacing: 12px;
                 Text {
                     width: 170px;
-                    text: d.name;
+                    text: d.converting ? @tr("Converting {}", d.name) : d.name;
                     font-size: 13px;
                     font-weight: 600;
                     color: Theme.text;
