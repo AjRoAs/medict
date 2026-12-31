@@ -11,7 +11,7 @@ Medict is a native (Rust + Slint) offline dictation app. It is derived from Hand
 - `crates/medict-app` - the `medict` binary: Slint UI (`ui/`), tray, overlay, wizard, single instance, CLI, i18n (`i18n/<lang>/LC_MESSAGES/medict.po`), assets. `build.rs` stages resources next to the exe.
 - `scripts/` - `measure.ps1` (startup/memory), `mirror_models.py` (model mirroring from the catalog).
 - `docs/superpowers/` - design spec and implementation plan.
-- `site/` - the web page, Spanish and `en/` English: change both. Publish it with `git push origin "$(git subtree split --prefix site main):refs/heads/gh-pages"`.
+- `site/` - the web page, Spanish and `en/` English: change both. Publish it with `git push -f origin "$(git commit-tree main:site -m site):refs/heads/gh-pages"`.
 
 ## Commands
 
