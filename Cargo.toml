@@ -9,9 +9,26 @@ resolver = "2"
 
 [profile.dev]
 incremental = true # Compile your binary in smaller steps.
+debug = "line-tables-only" # Enough for backtraces; full debug info takes long to write and link.
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = true
 codegen-units = 1
 strip = true
 panic = "unwind"
+
+# To try a change at full speed while developing: `--profile quick`. Rebuilds many times sooner than
+# release; measure final speed with release only.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 256
+strip = false
+incremental = true
+
+# Every model family for three backends: most of the build. It runs about as fast.
+[profile.quick.package.transcribe-models]
+opt-level = 1
