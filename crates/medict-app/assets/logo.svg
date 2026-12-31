@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Medict">
+  <defs>
+    <rect id="tile" x="5" y="5" width="1014" height="1014" rx="208"/>
+    <g id="white">
+      <!-- Head, with four vents on each side -->
+      <path d="M377 491V452.5h33a11 11 0 0 0 0-22h-33v-17h33a11 11 0 0 0 0-22h-33v-16.500h33a11 11 0 0 0 0-22h-33v-17h33a11 11 0 0 0 0-22h-32.8A135 135 0 0 1 646.8 314H614a11 11 0 0 0 0 22h33v17h-33a11 11 0 0 0 0 22h33v16.500h-33a11 11 0 0 0 0 22h33v17h-33a11 11 0 0 0 0 22h33V491Z"/>
+      <path d="M377 512h270v42a135 135 0 0 1-270 0Z"/>
+      <!-- Cradle and stand -->
+      <path d="M335 478.500a12 12 0 0 1 12 12V555a165 165 0 0 0 330 0V490.500a12 12 0 0 1 24 0V555A189 189 0 0 1 538 742.200V810h68a41 41 0 0 1 41 41H377a41 41 0 0 1 41-41h68V742.200A189 189 0 0 1 323 555V490.500a12 12 0 0 1 12-12Z"/>
+      <rect x="265" y="441" width="26" height="143" rx="13"/>
+      <rect x="733" y="441" width="26" height="143" rx="13"/>
+    </g>
+    <g id="cyan">
+      <!-- Medical cross -->
+      <path d="M498 299h28a8 8 0 0 1 8 8v32.500h32a8 8 0 0 1 8 8v28a8 8 0 0 1-8 8h-32V416a8 8 0 0 1-8 8h-28a8 8 0 0 1-8-8v-32.500h-32a8 8 0 0 1-8-8v-28a8 8 0 0 1 8-8h32V307a8 8 0 0 1 8-8Z"/>
+      <rect x="215" y="385" width="26" height="254" rx="13"/>
+      <rect x="165" y="436" width="26" height="151" rx="13"/>
+      <rect x="115" y="478" width="26" height="68" rx="13"/>
+      <rect x="783" y="385" width="26" height="254" rx="13"/>
+      <rect x="833" y="436" width="26" height="151" rx="13"/>
+      <rect x="883" y="478" width="26" height="68" rx="13"/>
+    </g>
+    <!-- Alpha per layer: tile 1, white 229/255, cyan 183/255. A mask, not fill-opacity: the tile must not show through. -->
+    <mask id="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <use href="#white" fill="#e5e5e5"/>
+      <use href="#cyan" fill="#b7b7b7"/>
+    </mask>
+  </defs>
+  <g mask="url(#alpha)">
+    <use href="#tile" fill="#1b75d0"/>
+    <use href="#white" fill="#fefefe"/>
+    <use href="#cyan" fill="#4dbef2"/>
+  </g>
+</svg>

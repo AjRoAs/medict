@@ -103,6 +103,9 @@ export struct DeviceRow {
     name: string,
     profile: string,
     verified: bool,
+    /// Which drawing shows it: "speechmike", "speechmike-premium", "powermic",
+    /// or "" for the generic one.
+    art: string,
 }
 
 export struct DiagByte {

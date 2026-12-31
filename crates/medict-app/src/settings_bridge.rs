@@ -749,10 +749,35 @@ impl<T> Coalescer<T> {
     }
 }
 
+/// The drawing of a dictation microphone (`DeviceRow.art`), "" for the generic
+/// one. The wired SpeechMikes share one product id, so only the name the device
+/// reports tells a Premium apart.
+pub fn device_art(vendor_id: u16, product_id: u16, name: &str) -> &'static str {
+    match (vendor_id, product_id) {
+        (0x0911, 0x0c1d) => "speechmike-premium",
+        (0x0911, 0x0c1c) if name.to_lowercase().contains("premium") => "speechmike-premium",
+        (0x0911, 0x0c1c) => "speechmike",
+        (0x0554, _) => "powermic",
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use medict_devices::DictationButton;
+
+    #[test]
+    fn each_microphone_gets_its_own_drawing() {
+        assert_eq!(device_art(0x0911, 0x0c1c, "SpeechMike III"), "speechmike");
+        let premium = "speechmike-premium";
+        assert_eq!(device_art(0x0911, 0x0c1c, "SpeechMike Premium"), premium);
+        assert_eq!(device_art(0x0911, 0x0c1d, "SpeechMike"), premium);
+        assert_eq!(device_art(0x0554, 0x1001, "PowerMicII-NS"), "powermic");
+        assert_eq!(device_art(0x0554, 0x0064, "PowerMic 4"), "powermic");
+        assert_eq!(device_art(0x0911, 0x0c1e, "SpeechOne"), "");
+        assert_eq!(device_art(0x1234, 0x0c1c, "Other Premium"), "");
+    }
 
     fn all_changed() -> Settings {
         let mut map = BTreeMap::new();

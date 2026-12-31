@@ -3,7 +3,7 @@ import { SettingsState, Chip, DiagByte } from "state.slint";
 import { PageHeader, SectionTitle, SettingRow, Hint, Card, Divider } from "widgets.slint";
 import { Theme, Btn, Toggle, Badge } from "../theme.slint";
 
-// A functional diagram of the profile buttons. Unavailable controls are hidden.
+// A button the drawing does not have. Hidden when the profile has none.
 component Key inherits Rectangle {
     in property <int> index;
     in property <string> caption;
@@ -28,49 +28,125 @@ component Key inherits Rectangle {
     }
 }
 
-component Handset inherits Rectangle {
-    width: 164px;
-    height: 328px;
-    background: Theme.rail;
-    border-radius: 36px;
-    border-width: 1px;
-    border-color: Theme.control-border;
-    for i in 5: Rectangle {
-        x: 46px;
-        y: 16px + i * 6px;
-        width: 72px;
-        height: 2px;
-        border-radius: 1px;
-        background: Theme.muted;
+// A button on a drawing, placed in the units of its SVG file.
+component Spot inherits Rectangle {
+    in property <int> index;
+    in property <length> unit;
+    in property <float> left;
+    in property <float> top;
+    in property <float> w;
+    in property <float> h;
+    in property <float> round: 4;
+    in property <color> ring: #FFFFFF;
+    private property <Chip> chip: SettingsState.chips[index];
+    private property <bool> active: SettingsState.activation-button == chip.name;
+    x: left * unit;
+    y: top * unit;
+    width: w * unit;
+    height: h * unit;
+    border-radius: round * unit;
+    // Fixed colours: the drawing is the same on both themes, and its white
+    // legend must stay readable under the highlight.
+    background: chip.down ? #35C3D673 : transparent;
+    border-width: active || chip.down ? 2px : 0px;
+    border-color: root.ring;
+    animate background { duration: 80ms; }
+    accessible-role: text;
+    accessible-label: chip.name;
+}
+
+// The microphone's drawing: its own, or the generic one when `art` is "". The
+// buttons the drawing lacks go below as keys.
+component Drawing inherits VerticalLayout {
+    in property <string> art;
+    private property <length> tall: 440px;
+    private property <bool> philips: art == "speechmike" || art == "speechmike-premium";
+    pure function extra(i: int) -> bool {
+        // Every drawing has Record, Play, Rewind and FastForward.
+        return (SettingsState.chips[i].supported || SettingsState.chips[i].down)
+            && !(philips && i >= 5 && i <= 9)
+            && !(art == "speechmike-premium" && i == 10)
+            && !(art == "" && (i == 7 || i == 8));
     }
-    Key { x: 16px; y: 54px; width: 64px; index: 5; caption: "EOL"; }
-    Key { x: 84px; y: 54px; width: 64px; index: 6; }
-    Key { x: 42px; y: 90px; width: 80px; height: 36px; index: 0; }
-    Key { x: 12px; y: 132px; width: 38px; index: 3; caption: "REW"; }
-    Key { x: 54px; y: 132px; width: 56px; index: 2; }
-    Key { x: 114px; y: 132px; width: 38px; index: 4; caption: "FF"; }
-    Key { x: 54px; y: 168px; width: 56px; index: 1; }
-    for i in 4: Key {
-        index: 7 + i;
-        x: 12px + i * 36px;
-        y: 210px;
-        width: 32px;
+    spacing: 10px;
+    if art == "speechmike": Image {
+        private property <length> unit: root.tall / 704;
+        source: @image-url("../../assets/devices/speechmike-iii.svg");
+        height: root.tall;
+        width: 202 * unit;
+        Spot { unit: parent.unit; index: 5; left: 24.5; top: 174.5; w: 70.5; h: 30.5; }
+        Spot { unit: parent.unit; index: 6; left: 106.5; top: 174.5; w: 70.5; h: 30.5; }
+        Spot { unit: parent.unit; index: 3; left: 24; top: 217; w: 43; h: 158.5; }
+        Spot { unit: parent.unit; index: 4; left: 136; top: 217; w: 41.5; h: 158.5; }
+        Spot { unit: parent.unit; index: 0; left: 71.5; top: 227; w: 59; h: 59; round: 29.5; }
+        Spot { unit: parent.unit; index: 2; left: 71.5; top: 306.5; w: 59; h: 59; round: 29.5; }
+        Spot { unit: parent.unit; index: 7; left: 26; top: 485.5; w: 41; h: 22; }
+        Spot { unit: parent.unit; index: 8; left: 76; top: 485.5; w: 49.5; h: 22; }
+        Spot { unit: parent.unit; index: 9; left: 134.5; top: 485.5; w: 40.5; h: 22; }
     }
-    Key { x: 42px; y: 246px; width: 80px; index: 11; }
-    for i in 3: Rectangle {
-        width: 40px;
-        height: 2px;
-        x: 62px;
-        y: 292px + i * 6px;
-        background: Theme.control-border;
+    if art == "speechmike-premium": Image {
+        private property <length> unit: root.tall / 914;
+        source: @image-url("../../assets/devices/speechmike-premium.svg");
+        height: root.tall;
+        width: 241 * unit;
+        Spot { unit: parent.unit; index: 5; left: 28; top: 271; w: 49.5; h: 51; }
+        Spot { unit: parent.unit; index: 6; left: 163; top: 271; w: 50; h: 51; }
+        Spot { unit: parent.unit; index: 3; left: 27; top: 324.5; w: 50.5; h: 142; }
+        Spot { unit: parent.unit; index: 4; left: 163; top: 324.5; w: 51; h: 142; }
+        Spot { unit: parent.unit; index: 0; left: 89; top: 328.5; w: 63; h: 63; round: 31.5; }
+        Spot { unit: parent.unit; index: 2; left: 89; top: 398; w: 63; h: 63; round: 31.5; }
+        Spot { unit: parent.unit; index: 7; left: 28; top: 579; w: 62.5; h: 33; }
+        Spot { unit: parent.unit; index: 8; left: 29; top: 614.5; w: 61.5; h: 32; }
+        Spot { unit: parent.unit; index: 9; left: 150; top: 579; w: 63; h: 33; }
+        Spot { unit: parent.unit; index: 10; left: 150; top: 614.5; w: 62; h: 32; }
+    }
+    if art == "powermic": Image {
+        private property <length> unit: root.tall / 1048;
+        source: @image-url("../../assets/devices/powermic.svg");
+        height: root.tall;
+        width: 296 * unit;
+        Spot { unit: parent.unit; index: 0; left: 99; top: 321; w: 98; h: 102; round: 16; }
+        Spot { unit: parent.unit; index: 2; left: 99; top: 439; w: 98; h: 49; round: 8; }
+        Spot { unit: parent.unit; index: 3; left: 34; top: 396; w: 40; h: 61; round: 8; }
+        Spot { unit: parent.unit; index: 4; left: 222; top: 396; w: 40; h: 61; round: 8; }
+    }
+    if art == "": Image {
+        private property <length> unit: root.tall / 760;
+        source: @image-url("../../assets/devices/dictaphone.svg");
+        height: root.tall;
+        width: 220 * unit;
+        Spot { unit: parent.unit; index: 0; left: 56; top: 214; w: 108; h: 108; round: 54; ring: #0A3468; }
+        Spot { unit: parent.unit; index: 3; left: 27; top: 351; w: 50; h: 50; round: 25; ring: #52C2F2; }
+        Spot { unit: parent.unit; index: 2; left: 85; top: 351; w: 50; h: 50; round: 25; ring: #52C2F2; }
+        Spot { unit: parent.unit; index: 4; left: 143; top: 351; w: 50; h: 50; round: 25; ring: #52C2F2; }
+        Spot { unit: parent.unit; index: 7; left: 38; top: 430; w: 64; h: 34; round: 17; ring: #0A3468; }
+        Spot { unit: parent.unit; index: 8; left: 118; top: 430; w: 64; h: 34; round: 17; ring: #0A3468; }
+    }
+    if extra(1) || extra(5) || extra(6): HorizontalLayout {
+        alignment: center;
+        for i in [5, 6, 1]: Rectangle {
+            width: root.extra(i) ? 54px : 0px;
+            height: 30px;
+            if root.extra(i): Key { index: i; width: 48px; caption: i == 5 ? "EOL" : ""; }
+        }
+    }
+    if extra(7) || extra(8) || extra(9) || extra(10) || extra(11): HorizontalLayout {
+        alignment: center;
+        for i in [7, 8, 9, 10, 11]: Rectangle {
+            width: root.extra(i) ? (i == 11 ? 62px : 38px) : 0px;
+            height: 30px;
+            if root.extra(i): Key { index: i; width: i == 11 ? 56px : 32px; }
+        }
     }
 }
 
 component DeviceControls inherits HorizontalLayout {
+    private property <string> art: SettingsState.devices.length == 1 ? SettingsState.devices[0].art : "";
     spacing: 20px;
     VerticalLayout {
         alignment: start;
-        Handset { }
+        // Several microphones at once share the generic drawing.
+        Drawing { art: root.art; }
     }
     VerticalLayout {
         horizontal-stretch: 1;

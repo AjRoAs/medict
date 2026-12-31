@@ -150,6 +150,7 @@ Rounder means bigger container. Pills and circles use half their height.
 - An icon-only button needs a `Tooltip` too, unless it is a universal transport control (play, pause, stop, seek).
 - The same meaning keeps the same path. Copy it from where it is already used.
 - Use `LogoMark` for the blue medict microphone with its medical cross and waveform. Keep its original colours on both themes.
+- `settings/devices.slint` shows the dictation microphone with a drawing from `assets/devices/` and marks its buttons on top: white for a SpeechMike, black for a SpeechMike Premium, the Nuance one for any PowerMic, and `dictaphone.svg` for the rest or several at once. Buttons the drawing lacks go below as keys. The page uses its own copy of `dictaphone.svg` and `logo.svg` (`site/img/`). `assets/devices/detailed/` holds richer versions the app does not use.
 
 ## Components
 

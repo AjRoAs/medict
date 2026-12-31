@@ -1109,6 +1109,7 @@ fn device_row(info: &medict_devices::DeviceInfo) -> DeviceRow {
         name: info.name.as_str().into(),
         profile: info.profile.as_str().into(),
         verified: info.verified,
+        art: bridge::device_art(info.vendor_id, info.product_id, &info.name).into(),
     }
 }
 
