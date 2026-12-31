@@ -73,7 +73,7 @@ p{max-width:60ch;text-wrap:pretty}
 .forge small{display:block;margin-top:14px;font-size:15px;color:#bfaea3;max-width:75ch}
 
 .get ol{padding-left:24px;margin:28px 0 0}
-.get li{margin-bottom:10px;padding-left:6px}
+.get li{max-width:66ch;margin-bottom:10px;padding-left:6px}
 .get .btn{background:var(--blue);color:#fff;margin-top:26px}
 .get .btn:hover{background:var(--deep)}
 footer{border-top:1px solid var(--line);padding:32px 0;color:var(--soft);font-size:15px}
