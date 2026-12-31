@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="forja">
+  <clipPath id="field"><path d="M128 18 222 47V126C222 184 182 221 128 239 74 221 34 184 34 126V47Z"/></clipPath>
+  <path fill="#141414" d="M128 6 233 38V126C233 191 188 231 128 251 68 231 23 191 23 126V38Z"/>
+  <g clip-path="url(#field)">
+    <path fill="#DC5033" d="M0 0H256V256H0Z"/>
+    <!-- Anvil: the horn and the start of the waist, the rest is out of the frame -->
+    <path fill="#b8b8b8" d="M46 152H256V256H96V222C116 220 128 212 128 201 128 191 116 187 100 184 72 179 52 170 46 152Z"/>
+    <path fill="#fff" d="M46 152H256V168H53Q48 161 46 152Z"/>
+    <!-- Hammer: the origin is the corner that strikes -->
+    <g transform="translate(108 148) rotate(-24) scale(.84)">
+      <path fill="#5c5c5c" d="M60-80H220V-46H60Z"/>
+      <path fill="#fff" d="M0 0V-28L10-38V-88L0-98V-150H86V-98L76-88V-38L86-28V0Z"/>
+      <path fill="#b8b8b8" d="M58 0V-150H86V-98L76-88V-38L86-28V0Z"/>
+    </g>
+    <!-- Sparks, all from the point of the blow -->
+    <path fill="#fff" d="M95 144 42 137 43 128ZM92 134 48 107 54 98ZM134 145 208 122 211 132Z"/>
+  </g>
+</svg>
