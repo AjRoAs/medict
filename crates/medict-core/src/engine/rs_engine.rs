@@ -6,7 +6,7 @@
 use super::protocol::{device_key, DeviceInfo, DeviceSelector, LoadedInfo};
 use crate::models::model_capabilities::{CapabilityProber, GgufHeaderProber};
 use log::warn;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use transcribe_core::stream::{StreamConfig, Streamer};
 use transcribe_cpp_types::{
     Backend, Capabilities, DeviceType, Itn, Pnc, RunOptions, Segment, StreamText, StreamUpdate,
@@ -90,12 +90,12 @@ pub struct Engine {
     session: Box<dyn RsSession>,
 }
 
-/// Loads `path`, with the `lora` adapter if any, and describes it for the parent.
+/// Loads `path`, with the `loras` adapters, and describes it for the parent.
 pub fn load(
     path: &Path,
     backend: Backend,
     selector: &DeviceSelector,
-    lora: Option<&Path>,
+    loras: &[PathBuf],
     cpu_only: bool,
 ) -> Result<(Engine, LoadedInfo), String> {
     let probe = GgufHeaderProber.probe_file(path);
@@ -113,7 +113,7 @@ pub fn load(
     };
     let options = LoadOptions {
         gpu_device: gpu.as_ref().and_then(|d| d.index),
-        loras: lora.map(|l| (l.to_path_buf(), 1.0)).into_iter().collect(),
+        loras: loras.iter().map(|l| (l.clone(), 1.0)).collect(),
         ..LoadOptions::default()
     };
     let mut session = transcribe_models::load_model_with(path, kind, &options)

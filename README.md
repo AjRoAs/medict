@@ -57,11 +57,11 @@ Settings > Advanced > Speech engine chooses the processor, one of the graphics c
 
 ### LoRA adapters
 
-A LoRA adapts a model to a vocabulary or a way of speaking. Medict trains them from the dictations you corrected (Settings > Data and privacy), and takes ones made elsewhere: put them in the `loras` folder of the data directory, as GGUF adapters or, for Whisper models, as PEFT folders (`adapter_model.safetensors` with its `adapter_config.json`). Settings > Advanced > Speech engine lists the ones that fit the selected model.
+A LoRA adapts a model to a vocabulary or a way of speaking. Medict trains them from the dictations you corrected (Settings > Data and privacy), and takes ones made elsewhere: put them in the `loras` folder of the data directory, as GGUF adapters or, for Whisper and Qwen3-ASR models, as PEFT folders (`adapter_model.safetensors` with its `adapter_config.json`). Settings > Advanced > Speech engine lists the ones that fit the selected model, to use one or several at once, and offers to download the ones the catalog has for it.
 
 ### Manual model installation
 
-If you cannot download models in the app (proxy, restricted network), download the model `.gguf` file listed in the catalog (`crates/medict-core/src/models/catalog/catalog.json`) and place it in the `models` folder of the data directory, then restart Medict.
+If you cannot download models in the app (proxy, restricted network), download the model `.gguf` file listed in the catalog ([catalog.json](crates/medict-core/src/models/catalog/catalog.json)) and place it in the `models` folder of the data directory, then restart Medict.
 
 ## Known limitations
 

@@ -76,12 +76,12 @@ pub fn run() -> i32 {
                 path,
                 backend,
                 device,
-                lora,
+                loras,
             } => {
                 // Free any previous model first to avoid holding two at once.
                 session = None;
                 inject_fault("load", backend != Backend::Cpu && !cpu_only);
-                match rs_engine::load(&path, backend, &device, lora.as_deref(), cpu_only) {
+                match rs_engine::load(&path, backend, &device, &loras, cpu_only) {
                     Ok(loaded) => {
                         let info = loaded.1.clone();
                         session = Some(loaded);

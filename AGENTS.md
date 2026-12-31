@@ -18,6 +18,7 @@ Medict is a native (Rust + Slint) offline dictation app. It is derived from Hand
 ```bash
 cargo run -p medict-app --no-default-features
 cargo run -p medict-app --no-default-features -- --start-hidden
+cargo run -p medict-app --no-default-features --profile quick   # near release speed, rebuilds much sooner
 cargo test --workspace --no-default-features
 cargo clippy --workspace --no-default-features --all-targets -- -D warnings
 cargo fmt --check   # not --all: that also reformats the transcribe-rs submodule
@@ -37,7 +38,8 @@ Run fmt, clippy and tests before committing. There is no CI for them: run them l
 - **Core facade + events:** `medict_core::Core` is the only entry point for the app. It talks outward through a `Host` and a `CoreEvent` channel (dictation state, notices, model progress, device events). The core never depends on Slint.
 - **Dictation coordinator:** one state machine (`coordinator.rs`) receives `DictationInput` from shortcuts, tray, CLI and device buttons, and drives record -> transcribe -> output. Streaming/chunked and live modes live in `transcription/`.
 - **Engine:** transcription runs in a worker child process (the same exe with `--transcribe-worker`), supervised by `engine/supervisor.rs`; a crash does not take the app down. `Settings.compute_device` says where it runs: automatic, CPU or one GPU. The worker runs transcribe-rs (`engine/rs_engine.rs`) and speaks a protocol built on `transcribe-cpp-types` (plain serde data, no native code).
-- **Training:** `training.rs` fine-tunes the speech model (LoRA) with the reviewed dictations (`store/training.rs` picks the examples and holds some out) in a worker of its own (`engine/trainer.rs`). `adapters.rs` keeps the results and ties each to its exact model file; it also keeps which LoRA file from `<data_dir>/loras/` a model uses. Dictated text never goes to logs or notices.
+- **Model list:** `models/catalog/catalog.json` is not compiled in: it ships in `resources/` and installed copies download the one on `main` when the models are shown, so pushing a change to it publishes it. It also holds the ranking, the recommended models and the LoRAs to download. Keep it readable by released versions (same `schema`).
+- **Training:** `training.rs` fine-tunes the speech model (LoRA) with the reviewed dictations (`store/training.rs` picks the examples and holds some out) in a worker of its own (`engine/trainer.rs`). `adapters.rs` keeps the results and ties each to its exact model file; it also keeps which LoRA files from `<data_dir>/loras/` a model uses (several add up). Dictated text never goes to logs or notices.
 - **Text pipeline:** `text/` applies cleanup, number formatting, punctuation, vocabulary and replacement rules per `Profile`.
 - **Output:** `output/` pastes via clipboard or simulated input, with a paste transaction that restores the clipboard.
 - **Devices:** `medict-devices` turns HID reports into button events mapped to `ButtonAction`s.

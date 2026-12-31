@@ -13,11 +13,12 @@
 
 use crate::settings_bridge::{self as bridge, ChunkField, SettingsData};
 use crate::{
-    Chip, DeviceRow, DiagByte, DiagLine, ModelRow, ProfileRow, SettingsError, SettingsState,
-    SettingsWindow, TargetInspection, TrainedRow,
+    Chip, DeviceRow, DiagByte, DiagLine, LoraOffer, LoraRow, ModelRow, ProfileRow, SettingsError,
+    SettingsState, SettingsWindow, TargetInspection, TrainedRow,
 };
 use log::{debug, warn};
 use medict_core::adapters::LoraId;
+use medict_core::models::catalog;
 use medict_core::store::TrainingCounts;
 use medict_core::target::diagnose::{control_type_name, TargetDiagnosis, Verdict};
 use medict_core::text::packs;
@@ -101,7 +102,7 @@ struct Ui {
     actions: RefCell<Vec<ButtonAction>>,
     /// `Settings.compute_device` for each entry of the device list.
     compute_devices: RefCell<Vec<String>>,
-    /// The LoRA of each entry of its list but the first ("None").
+    /// The LoRA of each row of their list.
     loras: RefCell<Vec<LoraId>>,
 }
 
@@ -321,7 +322,17 @@ impl Ctl {
                     return;
                 }
                 let model = model.clone();
-                self.on_ui(move |_| {
+                self.on_ui(move |w| {
+                    let offers = w.global::<SettingsState>().get_lora_offers();
+                    for i in 0..offers.row_count() {
+                        if let Some(mut offer) = offers.row_data(i) {
+                            if offer.id == model.as_str() {
+                                offer.progress = fraction;
+                                offer.downloading = true;
+                                offers.set_row_data(i, offer);
+                            }
+                        }
+                    }
                     with_ui(|ui| {
                         for rows in [&ui.models, &ui.listed] {
                             for i in 0..rows.row_count() {
@@ -470,6 +481,7 @@ impl Ctl {
         let gpus = core.gpus();
         let running_on = core.running_on().unwrap_or_default();
         let loras = core.loras();
+        let offers = core.lora_offers();
         drop(core);
         self.on_ui(move |w| {
             let s = w.global::<SettingsState>();
@@ -485,20 +497,39 @@ impl Ctl {
             s.set_compute_device(i32::try_from(device).unwrap_or(0));
             s.set_running_on(running_on.into());
 
-            let mut names = vec![s.get_no_lora_label()];
+            let mut rows = Vec::new();
             let mut ids = Vec::new();
+            let mut add = |name: String, id: LoraId| {
+                rows.push(LoraRow {
+                    name: name.into(),
+                    on: loras.current.contains(&id),
+                });
+                ids.push(id);
+            };
             for (id, created_at) in loras.trained {
                 let date = local_time(created_at);
-                names.push(format!("{} · {date}", s.get_trained_lora_prefix()).into());
-                ids.push(LoraId::Trained(id));
+                add(
+                    format!("{} · {date}", s.get_trained_lora_prefix()),
+                    LoraId::Trained(id),
+                );
             }
-            for name in loras.files {
-                names.push(name.as_str().into());
-                ids.push(LoraId::File(name));
+            for file in loras.files {
+                // Downloaded ones have the name of their folder.
+                let name = catalog::lora(&file).map_or(&file, |l| &l.name).clone();
+                add(name, LoraId::File(file));
             }
-            let lora = ids.iter().position(|id| Some(id) == loras.current.as_ref());
-            s.set_loras(ModelRc::new(VecModel::from(names)));
-            s.set_lora(lora.and_then(|i| i32::try_from(i + 1).ok()).unwrap_or(0));
+            s.set_loras(ModelRc::new(VecModel::from(rows)));
+            let offers: Vec<LoraOffer> = offers
+                .into_iter()
+                .map(|(l, downloading)| LoraOffer {
+                    id: l.id.as_str().into(),
+                    name: l.name.as_str().into(),
+                    description: lora_details(l).into(),
+                    downloading,
+                    progress: 0.0,
+                })
+                .collect();
+            s.set_lora_offers(ModelRc::new(VecModel::from(offers)));
             s.set_loras_unfit(i32::try_from(loras.unfit).unwrap_or(i32::MAX));
             with_ui(|ui| {
                 *ui.compute_devices.borrow_mut() = keys;
@@ -1079,6 +1110,16 @@ fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
             begin(&w.global::<SettingsState>());
         }
     };
+    state.on_refresh_catalog({
+        let ctl = Arc::clone(ctl);
+        move || {
+            ctl.job(|c| {
+                if let Some(core) = c.core() {
+                    core.refresh_catalog();
+                }
+            })
+        }
+    });
     state.on_download_model({
         let (ctl, reset) = (Arc::clone(ctl), reset.clone());
         move |id| {
@@ -1562,13 +1603,17 @@ fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
     });
     state.on_set_lora({
         let ctl = Arc::clone(ctl);
-        move |i| {
-            // Entry 0 is "None".
-            let lora = with_ui(|ui| {
-                let i = usize::try_from(i).ok()?.checked_sub(1)?;
-                ui.loras.borrow().get(i).cloned()
-            });
-            ctl.change_engine(move |core| core.choose_lora(lora.flatten().as_ref()));
+        move |i, on| {
+            let lora = with_ui(|ui| ui.loras.borrow().get(usize::try_from(i).ok()?).cloned());
+            let Some(lora) = lora.flatten() else { return };
+            ctl.change_engine(move |core| core.choose_lora(&lora, on));
+        }
+    });
+    state.on_download_lora({
+        let ctl = Arc::clone(ctl);
+        move |id| {
+            let id = id.to_string();
+            ctl.change_engine(move |core| core.download_lora(&id));
         }
     });
     state.on_open_lora_folder({
@@ -1579,6 +1624,18 @@ fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
         let ctl = Arc::clone(ctl);
         move || inspect_target(&ctl)
     });
+}
+
+/// What a LoRA of the catalog does, its size, its license and whose it is.
+fn lora_details(l: &catalog::CatalogLora) -> String {
+    let mb = l.size_bytes().div_ceil(1_000_000);
+    let license = l.license.as_deref().map(|l| format!(" · {l}"));
+    format!(
+        "{}. {mb} MB{} · {}",
+        l.description,
+        license.unwrap_or_default(),
+        l.repository
+    )
 }
 
 /// The diagnosis as the Advanced page shows it.

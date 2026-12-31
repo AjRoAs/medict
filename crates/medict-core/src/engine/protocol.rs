@@ -34,8 +34,8 @@ pub enum Request {
         path: PathBuf,
         backend: Backend,
         device: DeviceSelector,
-        /// LoRA adapter (GGUF) to apply to the model.
-        lora: Option<PathBuf>,
+        /// LoRA adapters to apply to the model.
+        loras: Vec<PathBuf>,
     },
     /// Followed by the PCM to transcribe.
     Run {

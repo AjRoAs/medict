@@ -163,7 +163,7 @@ pub struct DiskStatus {
     pub partial_size: u64,
 }
 
-/// The spec of a bundled catalog model: everything in `catalog.json` normalised
+/// The spec of a catalog model: everything in `catalog.json` normalised
 /// into one shape, rendered into the frontend-facing [`ModelInfo`] via
 /// [`ModelDescriptor::to_model_info`] by combining it with a [`DiskStatus`].
 /// (The catalog is the only producer that routes through this; the legacy table
@@ -796,6 +796,7 @@ pub struct ModelManager {
     /// Single-flight guard for [`Self::rescan_local_models`] so concurrent
     /// refresh requests coalesce instead of scanning the disk in parallel.
     is_rescanning: Arc<AtomicBool>,
+    catalog_refresh: tokio::sync::Mutex<()>,
 }
 
 impl ModelManager {
@@ -981,10 +982,11 @@ impl ModelManager {
             },
         );
 
-        // Seed the bundled offline catalog before the on-disk scans, so a model
+        // Seed the catalog before the on-disk scans, so a model
         // already in the HF cache dedups onto its richer catalog entry (the scans
         // only insert ids not already present) instead of showing as a bare cache
         // find. Additive — see `seed_catalog_models`.
+        crate::models::catalog::load(host.paths());
         Self::seed_catalog_models(&mut available_models);
 
         // Auto-discover custom transcribe-cpp models (.bin / .gguf) in the models directory
@@ -1003,6 +1005,7 @@ impl ModelManager {
             available_models: Mutex::new(available_models),
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
             is_rescanning: Arc::new(AtomicBool::new(false)),
+            catalog_refresh: tokio::sync::Mutex::new(()),
         };
 
         // Migrate any bundled models to user directory
@@ -1041,7 +1044,7 @@ impl ModelManager {
         list
     }
 
-    /// Seed every bundled catalog default into the registry (additive).
+    /// Seed every catalog default into the registry (additive).
     /// Alternate quants are discovered from disk instead.
     ///
     /// Catalog (`.gguf`, `HuggingFace`) and legacy (`.bin`/ONNX, `Url`) entries
@@ -1052,13 +1055,56 @@ impl ModelManager {
     fn seed_catalog_models(available_models: &mut HashMap<String, ModelInfo>) {
         use std::collections::hash_map::Entry;
         let mut added = 0usize;
-        for desc in crate::models::catalog::CATALOG.iter() {
+        for desc in crate::models::catalog::models() {
             if let Entry::Vacant(slot) = available_models.entry(desc.id.clone()) {
                 slot.insert(desc.to_model_info(&DiskStatus::default()));
                 added += 1;
             }
         }
         info!("Seeded {} catalog model(s) into the registry", added);
+    }
+
+    /// Downloads the published catalog and shows its models. Models on disk or
+    /// on their way keep the entry they have until the next start.
+    pub async fn refresh_catalog(&self) -> Result<()> {
+        self.refresh_catalog_from(crate::models::catalog::CATALOG_URL)
+            .await
+    }
+
+    async fn refresh_catalog_from(&self, url: &str) -> Result<()> {
+        use crate::models::catalog;
+        // One at a time: both would write the same file.
+        let Ok(_guard) = self.catalog_refresh.try_lock() else {
+            return Ok(());
+        };
+        let json = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()?
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?;
+        let before = catalog::models();
+        if !catalog::update(self.host.paths(), &json)? {
+            return Ok(());
+        }
+        {
+            let mut models = self.available_models.lock().unwrap();
+            for desc in before {
+                if models
+                    .get(&desc.id)
+                    .is_some_and(|m| !m.is_downloaded && !m.is_downloading)
+                {
+                    models.remove(&desc.id);
+                }
+            }
+            Self::seed_catalog_models(&mut models);
+        }
+        self.update_download_status()?;
+        self.host.emit(CoreEvent::ModelsChanged);
+        Ok(())
     }
 
     /// Claim the single rescan slot. Returns a guard that releases it on drop,
@@ -2336,6 +2382,84 @@ impl ModelManager {
         Ok(model_path)
     }
 
+    /// Downloads a LoRA of the catalog into a folder of its own in `dir`.
+    /// Progress is reported under its id, a failure as a notice.
+    pub async fn download_lora(&self, id: &str, dir: &Path) -> Result<()> {
+        let result = async {
+            let lora = crate::models::catalog::lora(id)
+                .ok_or_else(|| anyhow::anyhow!("not in the catalog"))?;
+            self.download_lora_from("https://huggingface.co", lora, dir)
+                .await
+        }
+        .await;
+        if let Err(e) = &result {
+            self.host.notice(
+                Notice::new(NoticeCode::DownloadFailed).with_detail(format!("{id}: {e:#}")),
+            );
+        }
+        self.host.emit(CoreEvent::ModelsChanged);
+        result
+    }
+
+    async fn download_lora_from(
+        &self,
+        host: &str,
+        lora: &crate::models::catalog::CatalogLora,
+        dir: &Path,
+    ) -> Result<()> {
+        let cancel = CancellationToken::new();
+        {
+            let mut flags = self.cancel_flags.lock().unwrap();
+            if flags.contains_key(&lora.id) {
+                return Ok(());
+            }
+            flags.insert(lora.id.clone(), cancel.clone());
+        }
+        let _cleanup = DownloadCleanup {
+            available_models: &self.available_models,
+            cancel_flags: &self.cancel_flags,
+            model_id: lora.id.clone(),
+            disarmed: false,
+        };
+        let dir = dir.join(&lora.id);
+        fs::create_dir_all(&dir)?;
+        let mut progress = ProgressTarget {
+            model_id: lora.id.clone(),
+            offset: 0,
+            total: Some(lora.size_bytes()),
+        };
+        // The weights last: with them in place the folder counts as a LoRA.
+        let mut files: Vec<_> = lora.files.iter().collect();
+        files.sort_by_key(|f| f.name().ends_with(".safetensors"));
+        for file in files {
+            let url = format!(
+                "{host}/{}/resolve/{}/{}",
+                lora.repository, lora.revision, file.path
+            );
+            let partial = dir.join(format!("{}.partial", file.name()));
+            let outcome = self
+                .download_http_resumable(
+                    &progress,
+                    &url,
+                    &partial,
+                    Some(file.size),
+                    Some(&file.sha256),
+                    &cancel,
+                )
+                .await?;
+            if matches!(outcome, download::HttpDownloadOutcome::Cancelled) {
+                return Ok(());
+            }
+            fs::rename(&partial, dir.join(file.name()))?;
+            progress.offset += file.size;
+        }
+        Ok(())
+    }
+
+    pub fn is_downloading(&self, id: &str) -> bool {
+        self.cancel_flags.lock().unwrap().contains_key(id)
+    }
+
     pub fn cancel_download(&self, model_id: &str) -> Result<()> {
         debug!("ModelManager: cancel_download called for: {}", model_id);
 
@@ -2486,7 +2610,7 @@ mod tests {
     }
 
     fn catalog_model(id_prefix: &str) -> &'static ModelDescriptor {
-        crate::models::catalog::CATALOG
+        crate::models::catalog::models()
             .iter()
             .find(|d| d.id.starts_with(id_prefix))
             .unwrap_or_else(|| panic!("catalog has {id_prefix}"))
@@ -2956,7 +3080,7 @@ mod tests {
     #[test]
     fn test_discover_catalog_alternate_quant_in_models_dir() {
         // A real catalog model with more than one quant.
-        let desc = crate::models::catalog::CATALOG
+        let desc = crate::models::catalog::models()
             .iter()
             .find(|d| d.files.len() > 1)
             .expect("catalog offers multi-quant models");

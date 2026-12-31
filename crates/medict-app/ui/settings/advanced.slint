@@ -1,7 +1,7 @@
 import { SpinBox, ComboBox } from "std-widgets.slint";
 import { SettingsState, TargetInspection } from "state.slint";
 import { PageHeader, SectionTitle, SettingRow, Hint, Card, Divider } from "widgets.slint";
-import { Theme, Btn, RadioCard, Icon } from "../theme.slint";
+import { Theme, Btn, RadioCard, Icon, Toggle } from "../theme.slint";
 import { AboutCard } from "about.slint";
 
 /// One labelled number field of the chunking grid.
@@ -63,6 +63,7 @@ export component AdvancedPage inherits VerticalLayout {
     spacing: 24px;
 
     init => {
+        SettingsState.refresh-catalog();
         SettingsState.refresh-engine();
     }
 
@@ -94,22 +95,23 @@ export component AdvancedPage inherits VerticalLayout {
                 }
                 Divider { }
                 SettingRow {
-                    label: @tr("LoRA adapter");
-                    hint: @tr("Adapts the model you dictate with to a vocabulary or a way of speaking. Only the ones made for it are listed.");
-                    ComboBox {
-                        width: 280px;
-                        accessible-label: @tr("LoRA adapter");
-                        model: SettingsState.loras;
-                        current-index <=> SettingsState.lora;
-                        selected => {
-                            SettingsState.set-lora(self.current-index);
+                    label: @tr("LoRA adapters");
+                    hint: SettingsState.loras.length == 0 ? @tr("They adapt the model you dictate with to a vocabulary or a way of speaking. There are none for it yet.") : @tr("They adapt the model you dictate with to a vocabulary or a way of speaking. You can use several at once.");
+                }
+                for lora[i] in SettingsState.loras: SettingRow {
+                    label: lora.name;
+                    Toggle {
+                        label: lora.name;
+                        checked: lora.on;
+                        toggled => {
+                            SettingsState.set-lora(i, self.checked);
                         }
                     }
                 }
                 Divider { }
                 SettingRow {
                     label: @tr("LoRA folder");
-                    hint: @tr("Copy your LoRAs here (GGUF files, or PEFT folders for Whisper models), then check again.")
+                    hint: @tr("Copy your LoRAs here (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again.")
                         + (SettingsState.loras-unfit == 0 ? "" : " " + @tr("Not listed because this model cannot use them: {}.", SettingsState.loras-unfit));
                     Btn {
                         text: @tr("Open folder");
@@ -121,6 +123,35 @@ export component AdvancedPage inherits VerticalLayout {
                         text: @tr("Check again");
                         clicked => {
                             SettingsState.refresh-engine();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if SettingsState.lora-offers.length > 0: VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("LoRA adapters to download");
+        }
+        Hint {
+            text: @tr("Made by others for the model you dictate with; medict has not measured them. Once downloaded, switch them on above.");
+        }
+        Card {
+            VerticalLayout {
+                for offer[i] in SettingsState.lora-offers: VerticalLayout {
+                    if i > 0: Divider { }
+                    SettingRow {
+                        label: offer.name;
+                        hint: offer.description;
+                        Btn {
+                            text: offer.downloading ? round(offer.progress * 100) + " %" : @tr("Download");
+                            enabled: !offer.downloading;
+                            accessible-label: @tr("Download") + ": " + offer.name;
+                            clicked => {
+                                SettingsState.download-lora(offer.id);
+                            }
                         }
                     }
                 }

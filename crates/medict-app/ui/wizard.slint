@@ -38,6 +38,8 @@ export global WizardState {
     /// 0 none, 1 the download failed, 2 the model could not be loaded.
     in property <int> error-kind: 0;
     in property <string> error-detail;
+    // The models are on screen: look for a newer list.
+    callback refresh-catalog();
     callback download-model(string);
     callback cancel-download(string);
     callback select-model(string);
@@ -393,6 +395,9 @@ export component WizardWindow inherits Window {
 
                 if WizardState.step == 2: VerticalLayout {
                     spacing: 14px;
+                    init => {
+                        WizardState.refresh-catalog();
+                    }
                     StepTitle {
                         title: @tr("Speech model");
                     }

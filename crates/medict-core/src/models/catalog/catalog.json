@@ -38,6 +38,25 @@
     "fast": "parakeet-unified-en-0.6b",
     "accurate": "Qwen3-ASR-1.7B"
   },
+  "ranking": [
+    "parakeet-unified-en-0.6b",
+    "nemotron-3.5-asr-streaming-0.6b",
+    "canary-180m-flash",
+    "cohere-transcribe-03-2026",
+    "whisper-medium",
+    "Voxtral-Mini-4B-Realtime-2602",
+    "parakeet-tdt-0.6b-v3",
+    "parakeet-tdt-0.6b-v2",
+    "Qwen3-ASR-0.6B",
+    "Fun-ASR-MLT-Nano-2512"
+  ],
+  "recommended": [
+    "parakeet-unified-en-0.6b",
+    "nemotron-3.5-asr-streaming-0.6b",
+    "canary-180m-flash",
+    "cohere-transcribe-03-2026",
+    "whisper-medium"
+  ],
   "models": [
     {
       "id": "cohere-transcribe-2.0",
@@ -1030,74 +1049,6 @@
       }
     },
     {
-      "id": "gigaam-v3-e2e-ctc",
-      "name": "GigaAM v3 E2E-CTC",
-      "description": "Russian only.",
-      "repository": "handy-computer/gigaam-v3-e2e-ctc-gguf",
-      "revision": "075dff81f843cf23d22b4ce943ffdc4dd8650cd7",
-      "previousRevisions": [],
-      "license": "mit",
-      "family": "gigaam",
-      "parameters": "221M",
-      "languages": [
-        "ru"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [
-        "token"
-      ],
-      "maxAudioSeconds": null,
-      "longFormStrategy": "chunked-unbounded",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": true,
-      "minEngine": "0.2.4",
-      "files": {
-        "F32": {"filename": "gigaam-v3-e2e-ctc-F32.gguf", "size": 883603552, "sha256": "bf300323d1bc67bee5e9f177a5fae748d78077528c27de73ecc6d7a113e09ec5"},
-        "F16": {"filename": "gigaam-v3-e2e-ctc-F16.gguf", "size": 449098336, "sha256": "25a2fd66a50912645307bca1489b8c07e9060ef079b61a7cce0041248cc89b4a"},
-        "Q8_0": {"filename": "gigaam-v3-e2e-ctc-Q8_0.gguf", "size": 272151136, "sha256": "9ccce4750dc813a493d96ca15ee251712bedec15ac9a02fa3d2bd732f08ae5eb"},
-        "Q6_K": {"filename": "gigaam-v3-e2e-ctc-Q6_K.gguf", "size": 226439776, "sha256": "cb517247ae37589c5b281d6d9331ffb32124c77b789affe46a272be1428a5260"},
-        "Q5_K_M": {"filename": "gigaam-v3-e2e-ctc-Q5_K_M.gguf", "size": 204911200, "sha256": "d7c6a729f9bae8714d05cb7e66149e662c5098fe10b66206b70f4917f4f84004"},
-        "Q4_K_M": {"filename": "gigaam-v3-e2e-ctc-Q4_K_M.gguf", "size": 182497888, "sha256": "35581e11e048eef785657cff07e5fced794bba6d9c75143257f6452c8aeea655"}
-      }
-    },
-    {
-      "id": "gigaam-v3-e2e-rnnt",
-      "name": "GigaAM v3 E2E-RNN-T",
-      "description": "Best for Russian dictation. English may be unreliable.",
-      "repository": "handy-computer/gigaam-v3-e2e-rnnt-gguf",
-      "revision": "f719d70812344f4d0fb8c11c0887b190501a7465",
-      "previousRevisions": [],
-      "license": "mit",
-      "family": "gigaam",
-      "parameters": "223M",
-      "languages": [
-        "ru"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [
-        "token"
-      ],
-      "maxAudioSeconds": null,
-      "longFormStrategy": "chunked-unbounded",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": true,
-      "minEngine": "0.2.4",
-      "files": {
-        "F32": {"filename": "gigaam-v3-e2e-rnnt-F32.gguf", "size": 890138592, "sha256": "0de6fa626b8a3429dc80e4b34c4b03c0e85b02e2eca4c654efbeb27a8a0a4c5b"},
-        "F16": {"filename": "gigaam-v3-e2e-rnnt-F16.gguf", "size": 452381408, "sha256": "87b12fa3523939d3c47c4b427f587e415dda41dcafa9e4ba17f2a1cab2f0d5ad"},
-        "Q8_0": {"filename": "gigaam-v3-e2e-rnnt-Q8_0.gguf", "size": 273724832, "sha256": "78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a"},
-        "Q6_K": {"filename": "gigaam-v3-e2e-rnnt-Q6_K.gguf", "size": 227953952, "sha256": "1ef0f771d9ab0b0675c45ce67a3e5b79ac7497fe35ebb08a51704c4ee423edce"},
-        "Q5_K_M": {"filename": "gigaam-v3-e2e-rnnt-Q5_K_M.gguf", "size": 206392736, "sha256": "0f5969b05f7e196e8922e243c64963132025a5ae7ec2f83d028ae120d201594f"},
-        "Q4_K_M": {"filename": "gigaam-v3-e2e-rnnt-Q4_K_M.gguf", "size": 183948704, "sha256": "7d69952fb431a8d7800ed9910dc61fea37d8406bfe96d10bf24c8bd4b7c68623"}
-      }
-    },
-    {
       "id": "granite-speech-5.0-470m-turboctc",
       "name": "Granite Speech 5.0 470M TurboCTC",
       "description": "Extremely fast English transcription, best on GPU",
@@ -2066,8 +2017,11 @@
         "pt",
         "tt"
       ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
-      "streaming": null,
+      "capabilities": {"streaming": true, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
+      "streaming": {
+        "mode": null,
+        "presets": []
+      },
       "translation": null,
       "timestampGranularities": [
         "token"
@@ -2088,74 +2042,6 @@
       }
     },
     {
-      "id": "gigaam-v3-ctc",
-      "name": "GigaAM v3 CTC",
-      "description": "",
-      "repository": "handy-computer/gigaam-v3-ctc-gguf",
-      "revision": "c3c611444004820c21c3b68312a41c83c1e4813b",
-      "previousRevisions": [],
-      "license": "mit",
-      "family": "gigaam",
-      "parameters": "221M",
-      "languages": [
-        "ru"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [
-        "token"
-      ],
-      "maxAudioSeconds": null,
-      "longFormStrategy": "chunked-unbounded",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.2.4",
-      "files": {
-        "F32": {"filename": "gigaam-v3-ctc-F32.gguf", "size": 882913216, "sha256": "0feb1fdebf57d6b16769391e23d87e8bdba69549b6cf8864cbcbaa3b0f9caab6"},
-        "F16": {"filename": "gigaam-v3-ctc-F16.gguf", "size": 448750528, "sha256": "1d958ddf73abf722e320ee36212190e9bdfc6bfdc89778d2e4deeaaeb5bce443"},
-        "Q8_0": {"filename": "gigaam-v3-ctc-Q8_0.gguf", "size": 271803328, "sha256": "71e5c82890e9e243a6bd7575f129f5d1bd2c3ca3ae79aab75cfb1a6934c6a62b"},
-        "Q6_K": {"filename": "gigaam-v3-ctc-Q6_K.gguf", "size": 226091968, "sha256": "7556f1c8b9ed0f93b3e224d14a954b51cc331c5a3d2be0f5988bd0523b962c7f"},
-        "Q5_K_M": {"filename": "gigaam-v3-ctc-Q5_K_M.gguf", "size": 204563392, "sha256": "2002cd7603b99c318b52a88047d6676e69218083014f19b11c84da0223fb2023"},
-        "Q4_K_M": {"filename": "gigaam-v3-ctc-Q4_K_M.gguf", "size": 182150080, "sha256": "16b329fed3eaa197f2191506ac3cad72f46502297ed6a0f915c79d2ac08c404e"}
-      }
-    },
-    {
-      "id": "gigaam-v3-rnnt",
-      "name": "GigaAM v3 RNN-T",
-      "description": "",
-      "repository": "handy-computer/gigaam-v3-rnnt-gguf",
-      "revision": "8f30356b4607ae2d79353ab7dc9e5eea6dc46b48",
-      "previousRevisions": [],
-      "license": "mit",
-      "family": "gigaam",
-      "parameters": "222M",
-      "languages": [
-        "ru"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [
-        "token"
-      ],
-      "maxAudioSeconds": null,
-      "longFormStrategy": "chunked-unbounded",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.2.4",
-      "files": {
-        "F32": {"filename": "gigaam-v3-rnnt-F32.gguf", "size": 887573536, "sha256": "6e02744a354fd44e50af9a3cb555de417d7be7163ab79561ad7ff42796990df9"},
-        "F16": {"filename": "gigaam-v3-rnnt-F16.gguf", "size": 451084832, "sha256": "b1fe43be121c64934e464c2320c576d74de1466cb7e91f2d8c2aa1149ebe8572"},
-        "Q8_0": {"filename": "gigaam-v3-rnnt-Q8_0.gguf", "size": 273022880, "sha256": "130d54450be2922144b265d90d453b781fc2b5adaee52a16954b00f3686201f7"},
-        "Q6_K": {"filename": "gigaam-v3-rnnt-Q6_K.gguf", "size": 227252000, "sha256": "ee329ee6ef93b5da62e1915927278a9930b04ac95b2735e7c80e64b725f3f82d"},
-        "Q5_K_M": {"filename": "gigaam-v3-rnnt-Q5_K_M.gguf", "size": 205690784, "sha256": "3541b4e6b2c3909e99254bcb7c61565137038f24db5651a779885d0c08257348"},
-        "Q4_K_M": {"filename": "gigaam-v3-rnnt-Q4_K_M.gguf", "size": 183246752, "sha256": "33b09558330ccfdc5c156e6d6b57c89759a0ac3b653bcdfcd5f1e13f20fc1e76"}
-      }
-    },
-    {
       "id": "gigaam-v4-e2e-rnnt",
       "name": "GigaAM v4 E2E-RNN-T",
       "description": "",
@@ -2169,8 +2055,11 @@
         "ru",
         "en"
       ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
-      "streaming": null,
+      "capabilities": {"streaming": true, "translate": false, "languageDetection": false, "timestamps": true, "diarize": false},
+      "streaming": {
+        "mode": null,
+        "presets": []
+      },
       "translation": null,
       "timestampGranularities": [
         "token"
@@ -2523,192 +2412,6 @@
       }
     },
     {
-      "id": "moonshine-base-ar",
-      "name": "Moonshine Base Arabic",
-      "description": "",
-      "repository": "handy-computer/moonshine-base-ar-gguf",
-      "revision": "05f839ce58ee34eef666fb9725e2ef83dd81bb09",
-      "previousRevisions": [
-        "1ae85af52b16eac8bcebda0287e6195ed1956e86"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "62M",
-      "languages": [
-        "ar"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-base-ar-F32.gguf", "size": 247657152, "sha256": "6027467ca69de2e318f3fef3b94e53b1fe7a23279f5c2c55d674f43fed7849c6"},
-        "F16": {"filename": "moonshine-base-ar-F16.gguf", "size": 131789504, "sha256": "97195a5830c2a6c8719476d5c1109c2328cd7c7c7bc86938f18ff5bfc933c44f"},
-        "Q8_0": {"filename": "moonshine-base-ar-Q8_0.gguf", "size": 77476544, "sha256": "0724aee48dc1ec95c6faf8249ebd5f4bf71dd709ec3ca33ccf6d9d466119da69"}
-      }
-    },
-    {
-      "id": "moonshine-base-ja",
-      "name": "Moonshine Base Japanese",
-      "description": "",
-      "repository": "handy-computer/moonshine-base-ja-gguf",
-      "revision": "1674f5f93b7655000951d25d496dcfac947b3968",
-      "previousRevisions": [
-        "aac5cfff17ae28b6f17ae790a3e309ae0ca5911c"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "62M",
-      "languages": [
-        "ja"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-base-ja-F32.gguf", "size": 247657152, "sha256": "81676e6fbfaeead6372510b816e67a2fc6c52c165a1a83b8722925e12d157fec"},
-        "F16": {"filename": "moonshine-base-ja-F16.gguf", "size": 131789504, "sha256": "02501243bf4ffed4bdbe9d86cf19e693c6893e515d3a18614cdaba0b0d7a7ae2"},
-        "Q8_0": {"filename": "moonshine-base-ja-Q8_0.gguf", "size": 77476544, "sha256": "097c88175904208e0f22311212b9d95dee70cd84882a2a4fc04fa3f5a1165654"}
-      }
-    },
-    {
-      "id": "moonshine-base-ko",
-      "name": "Moonshine Base Korean",
-      "description": "",
-      "repository": "handy-computer/moonshine-base-ko-gguf",
-      "revision": "f18fb612b8ec33fc50a7afdb69a1fed9cb3ef46d",
-      "previousRevisions": [
-        "03813c71abe85b40cd0671d3cfa420e831d7e333"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "62M",
-      "languages": [
-        "ko"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-base-ko-F32.gguf", "size": 247657152, "sha256": "a854be12522c7f01e87a4a11220e89ee5f4bef2b5c2cdbcaa464cf2622a98d26"},
-        "F16": {"filename": "moonshine-base-ko-F16.gguf", "size": 131789504, "sha256": "c1f7689b361dbbaa1081f0c25fac4d4c3e51352c17b20f4ac77762f5e52e9aae"},
-        "Q8_0": {"filename": "moonshine-base-ko-Q8_0.gguf", "size": 77476544, "sha256": "f500024f8362c84baab53067d5b2946afbeec9d170ffc348d75690ca051a799f"}
-      }
-    },
-    {
-      "id": "moonshine-base-uk",
-      "name": "Moonshine Base Ukrainian",
-      "description": "",
-      "repository": "handy-computer/moonshine-base-uk-gguf",
-      "revision": "ab049e2593f5752db27e12d5d560a60082f1be8f",
-      "previousRevisions": [
-        "d6ec586909c5209c0c17243dc4f5e55164f85dfb"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "62M",
-      "languages": [
-        "uk"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-base-uk-F32.gguf", "size": 247657152, "sha256": "a4caa4372bc752f451ed6639b5c9fa95f9643d70ee8fb7c1487e668dcbf444fd"},
-        "F16": {"filename": "moonshine-base-uk-F16.gguf", "size": 131789504, "sha256": "b1a2b81fa2cc0f867944f6c781df29af53ed5e88c9bb56668653b5ca50b1096e"},
-        "Q8_0": {"filename": "moonshine-base-uk-Q8_0.gguf", "size": 77476544, "sha256": "186ca7089ee0606cb9952c73a130f7ba54895fd3053a34278aa0082ecb3c50ec"}
-      }
-    },
-    {
-      "id": "moonshine-base-vi",
-      "name": "Moonshine Base Vietnamese",
-      "description": "",
-      "repository": "handy-computer/moonshine-base-vi-gguf",
-      "revision": "9350464011cc379a91bfdcff6b63c150681320ec",
-      "previousRevisions": [
-        "76ccec93f5854ae16d2dab72d5b762fe10c0df81"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "62M",
-      "languages": [
-        "vi"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-base-vi-F32.gguf", "size": 247657152, "sha256": "163d3e23bb0ca7f4fdfb270972c808fbfbdcc6a3df46b39a1145d8fec36aeb2e"},
-        "F16": {"filename": "moonshine-base-vi-F16.gguf", "size": 131789504, "sha256": "810042d0776caea4920c33cc883deea7609bc4eef6f29cd4e955fe94632ffad6"},
-        "Q8_0": {"filename": "moonshine-base-vi-Q8_0.gguf", "size": 77476544, "sha256": "5197e3cbb7f6cac5a854b9d2ad23a4ead9b3f63cb79c131108424200316c4732"}
-      }
-    },
-    {
-      "id": "moonshine-base-zh",
-      "name": "Moonshine Base Chinese",
-      "description": "",
-      "repository": "handy-computer/moonshine-base-zh-gguf",
-      "revision": "0af85e91f10c82328194ee8fd0062c88b7045a30",
-      "previousRevisions": [
-        "64385c681d79767be73ce8591b4609854ac750c9"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "62M",
-      "languages": [
-        "zh"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-base-zh-F32.gguf", "size": 247657152, "sha256": "fd4efadcf4f299fc10e47cb6a969f8aefb85c607175eeef7685b5898777b77ed"},
-        "F16": {"filename": "moonshine-base-zh-F16.gguf", "size": 131789504, "sha256": "506f0d7e880ecae0b08080863f457163353cb0cbf862801133be43ce223bdaeb"},
-        "Q8_0": {"filename": "moonshine-base-zh-Q8_0.gguf", "size": 77476544, "sha256": "f2d0e167827aa2b17219902c4f524863913be25c33beffb42b416352d3194771"}
-      }
-    },
-    {
       "id": "moonshine-streaming-medium",
       "name": "Moonshine Streaming Medium",
       "description": "",
@@ -2831,192 +2534,6 @@
         "F32": {"filename": "moonshine-tiny-F32.gguf", "size": 109969056, "sha256": "67e50023e13f295d6efb8500b69a538019ff7c2dd4b577e425260048e8035418"},
         "F16": {"filename": "moonshine-tiny-F16.gguf", "size": 59244192, "sha256": "d115694627d146c347ac5209db69db48b3125b07971026a6119b1888db7563d3"},
         "Q8_0": {"filename": "moonshine-tiny-Q8_0.gguf", "size": 35466912, "sha256": "2fd348d7b38f97d309cc3ec6848f3f57f537b80244950f07d2637e463f95a3a1"}
-      }
-    },
-    {
-      "id": "moonshine-tiny-ar",
-      "name": "Moonshine Tiny Arabic",
-      "description": "",
-      "repository": "handy-computer/moonshine-tiny-ar-gguf",
-      "revision": "797a90bdb410bb11bee3fc44f0e13b79836ca93c",
-      "previousRevisions": [
-        "2360cb6893cb523da51875eaffc8050d2ca7b56d"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "27M",
-      "languages": [
-        "ar"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-tiny-ar-F32.gguf", "size": 109969120, "sha256": "61f0bab78e3fa9d1605cbd5f63c9c5a05245e1dc62638aa6f005945d2b12394d"},
-        "F16": {"filename": "moonshine-tiny-ar-F16.gguf", "size": 59244256, "sha256": "2786b380393ae11d52e17dca12b6792e223b61b8a8eca49cc73bd9f4e54a5c10"},
-        "Q8_0": {"filename": "moonshine-tiny-ar-Q8_0.gguf", "size": 35466976, "sha256": "6fefb5fd1a1bad78f1f2e946996313d5e343c902ddb5c4d42e6e42d2599ca953"}
-      }
-    },
-    {
-      "id": "moonshine-tiny-ja",
-      "name": "Moonshine Tiny Japanese",
-      "description": "",
-      "repository": "handy-computer/moonshine-tiny-ja-gguf",
-      "revision": "9bddc8011cdade1b88bfdb73921d061972ea578c",
-      "previousRevisions": [
-        "627aae63193d6c47cbdf316346119dcdc65d9b0d"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "27M",
-      "languages": [
-        "ja"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-tiny-ja-F32.gguf", "size": 109969120, "sha256": "a5565b829ac6ad75ee0dddfc4a2daa02060997eb51c5e9802d4a9362f822536a"},
-        "F16": {"filename": "moonshine-tiny-ja-F16.gguf", "size": 59244256, "sha256": "e092a8c336546e8a45b0ce0ab8eaf753430dd94408cca77dbdf17d1bb247ff23"},
-        "Q8_0": {"filename": "moonshine-tiny-ja-Q8_0.gguf", "size": 35466976, "sha256": "0983221896a7271aa48341cb04d7f00c91f561493c423d3086189ed0eeec679a"}
-      }
-    },
-    {
-      "id": "moonshine-tiny-ko",
-      "name": "Moonshine Tiny Korean",
-      "description": "",
-      "repository": "handy-computer/moonshine-tiny-ko-gguf",
-      "revision": "d090db2d9467b0c4cb91b9112b2da2d337a23ecc",
-      "previousRevisions": [
-        "b858a303948b69c8b2442f700e936a07ba5f64da"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "27M",
-      "languages": [
-        "ko"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-tiny-ko-F32.gguf", "size": 109969120, "sha256": "cbf9cfd94d489fe8164d7a60d1b964d7a9b3168f7a257924b0f038354f391ea1"},
-        "F16": {"filename": "moonshine-tiny-ko-F16.gguf", "size": 59244256, "sha256": "b3713566e68e60baa926982b8c5571fd453a43c209f49ca508b5bfcd67cd8af9"},
-        "Q8_0": {"filename": "moonshine-tiny-ko-Q8_0.gguf", "size": 35466976, "sha256": "8f237a01aca8c89b85c88b3483f31a21d26e997477cb2bd410daadaede05d7a9"}
-      }
-    },
-    {
-      "id": "moonshine-tiny-uk",
-      "name": "Moonshine Tiny Ukrainian",
-      "description": "",
-      "repository": "handy-computer/moonshine-tiny-uk-gguf",
-      "revision": "da669450485c6ba60a2e33cf7d0d17e85c2dd523",
-      "previousRevisions": [
-        "b4c991eb4223caa4de770843185476b0c86056b4"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "27M",
-      "languages": [
-        "uk"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-tiny-uk-F32.gguf", "size": 109969120, "sha256": "2fdd9bc257cd20d06d369061eb76b780adc9e59c6f3dbceb841e352af1d4159f"},
-        "F16": {"filename": "moonshine-tiny-uk-F16.gguf", "size": 59244256, "sha256": "de14b3ac235b4f57a8c4dde33fff011b8bdfcbff443e84be9999a7d755255177"},
-        "Q8_0": {"filename": "moonshine-tiny-uk-Q8_0.gguf", "size": 35466976, "sha256": "748eeee3a5892022e47c9fb30fd5d4089e335851fbd5728c2991bc6f3836353f"}
-      }
-    },
-    {
-      "id": "moonshine-tiny-vi",
-      "name": "Moonshine Tiny Vietnamese",
-      "description": "",
-      "repository": "handy-computer/moonshine-tiny-vi-gguf",
-      "revision": "4944164bf4fd69452ece61247f4a673de51e5a44",
-      "previousRevisions": [
-        "d97be0111a74a9058689beacc05b38969d2b68aa"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "27M",
-      "languages": [
-        "vi"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-tiny-vi-F32.gguf", "size": 109969120, "sha256": "a9255530bf5fca2057990bfa9ebebe1d1dcda45825917382c901b766d5b81281"},
-        "F16": {"filename": "moonshine-tiny-vi-F16.gguf", "size": 59244256, "sha256": "c3d2c789cac625cd8591ffb5fabe26b522b3d438c3a8c01b1697b1f3d344381f"},
-        "Q8_0": {"filename": "moonshine-tiny-vi-Q8_0.gguf", "size": 35466976, "sha256": "40729a03b6dc5ceaf51ddab399fc8fc74c1b08c655ea610f4a2f49b0e407bc5d"}
-      }
-    },
-    {
-      "id": "moonshine-tiny-zh",
-      "name": "Moonshine Tiny Chinese",
-      "description": "",
-      "repository": "handy-computer/moonshine-tiny-zh-gguf",
-      "revision": "6dbc7db4b3bc8aec307df4302f26f2fc7b30daee",
-      "previousRevisions": [
-        "2aca379ba0dc978d878b84b76231d5ba5550e738"
-      ],
-      "license": "other",
-      "family": "moonshine",
-      "parameters": "27M",
-      "languages": [
-        "zh"
-      ],
-      "capabilities": {"streaming": false, "translate": false, "languageDetection": false, "timestamps": false, "diarize": false},
-      "streaming": null,
-      "translation": null,
-      "timestampGranularities": [],
-      "maxAudioSeconds": 48.5,
-      "longFormStrategy": "soft-window",
-      "quant": "Q8_0",
-      "role": "asr",
-      "curated": false,
-      "minEngine": "0.4.1",
-      "files": {
-        "F32": {"filename": "moonshine-tiny-zh-F32.gguf", "size": 109969120, "sha256": "28053ddcce6b79bffa6fe85462aae71b30a8c87833d83c226907b78da8facec8"},
-        "F16": {"filename": "moonshine-tiny-zh-F16.gguf", "size": 59244256, "sha256": "5fc54e2e7a8301fd2f2ef1f9bcff56e2f99c5ec22778479e249a227b45cc6d18"},
-        "Q8_0": {"filename": "moonshine-tiny-zh-Q8_0.gguf", "size": 35466976, "sha256": "3dbe630122d3c90a332da35942c09fc4ef1b320e3e6539c0f10faa6ae1a22121"}
       }
     },
     {
@@ -4566,6 +4083,555 @@
       }
     }
   ],
+  "loras": [
+    {
+      "id": "whisper-large-v3-chileno-lora",
+      "name": "Chilean Spanish, phone calls",
+      "description": "Spontaneous Chilean Spanish over the phone. Its author measured 21.2% word errors, 34.8% without it",
+      "repository": "hablaip/whisper-large-v3-chileno-lora",
+      "revision": "2dbb15d56791c5c9a2a80bdc7989c0833abf6b1e",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-large-v3"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 62969640,
+          "sha256": "5523d314a59fa2eb42bd8da922a3415e15d3a6b1b1452f742c5a9697be503fa4"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1028,
+          "sha256": "b2078d77d53bc7d7e8cc70293e61ea0b95ee825ea7ab95605ae4fa6bac495cf9"
+        }
+      ]
+    },
+    {
+      "id": "whisper-es-pr-pe-lora-unsloth-large-turbo-v10",
+      "name": "Spanish of Puerto Rico and Peru",
+      "description": "Its author measured 4.7% word errors on their own recordings",
+      "repository": "rcastrovexler/whisper-es-pr-pe-lora-unsloth-large-turbo-v10",
+      "revision": "1f023d52731251e19a647bce1016f80ef016ec83",
+      "license": "mit",
+      "models": [
+        "whisper-large-v3-turbo"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 52451624,
+          "sha256": "58a48054973a116597ee3a2cb6a627bc3e0e1d63f2992e6b8d1ad66262cdf88a"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1105,
+          "sha256": "adc272ebd45620e6d716cebc7e3fcbcdae746917f486a6994b335f7d623458c3"
+        }
+      ]
+    },
+    {
+      "id": "whisper-es-pr-pe-lora-unsloth-small-v11",
+      "name": "Spanish of Puerto Rico and Peru",
+      "description": "Its author measured 7.8% word errors on their own recordings",
+      "repository": "rcastrovexler/whisper-es-pr-pe-lora-unsloth-small-v11",
+      "revision": "6b5d1d8999810ff01bc71c1b75c0c8fef214aec4",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-small"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 28331952,
+          "sha256": "925dd8947d418f91a72c9ab39a6c5df80dad46d700ad4a96f376cbff5d90222d"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1096,
+          "sha256": "c31cd43ee234aa0dda3bdbf24e1e6055796eeb93376f8753794a40b168b5a6df"
+        }
+      ]
+    },
+    {
+      "id": "openai-whisper-large-LoRA32-es_ecu911_adapter",
+      "name": "Ecuadorian emergency calls",
+      "description": "Calls to the ECU 911 service. No published accuracy",
+      "repository": "UDA-LIDI/openai-whisper-large-LoRA32-es_ecu911_adapter",
+      "revision": "3eb947e2255e854f05c5117d61b0635a398d4528",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-large"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 62969640,
+          "sha256": "92f7be8c00a864cea3aacd62ac765e65e820739089615d309388730af1f12eaa"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 768,
+          "sha256": "a5c656435c1d1c48f76e15c24130f68ffd70683b845955f85ad3d006167e43d7"
+        }
+      ]
+    },
+    {
+      "id": "openai-whisper-medium-LoRA32-es_ecu911",
+      "name": "Ecuadorian emergency calls",
+      "description": "Calls to the ECU 911 service. No published accuracy",
+      "repository": "flima/openai-whisper-medium-LoRA32-es_ecu911",
+      "revision": "a06ac97eccc940bb16039d276c7171d1352b9a2e",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-medium"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 37789960,
+          "sha256": "b8510c9936e413d8874927baaa231b771370f6145b73158960e088aec123036d"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 769,
+          "sha256": "6bdb60b6a95c8627fbc1ff8b21cdf1b6aa54c73e9a973195fc5867daab5db410"
+        }
+      ]
+    },
+    {
+      "id": "whisper-v3-LORA-spanish",
+      "name": "Spanish",
+      "description": "General Spanish. Its author publishes no details",
+      "repository": "adriana98/whisper-v3-LORA-spanish",
+      "revision": "cfa04bfce1c55afd89cdab23801a6c4d8dbf1363",
+      "license": null,
+      "models": [
+        "whisper-large-v3"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 62969640,
+          "sha256": "b683fe622a7e334fcadf30796f687c0712d38501aeff95748eef6f3405cc4819"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 721,
+          "sha256": "d6caaa824773baeb32598b75184864992bd2b68532347f8a938f6e990a32bac4"
+        }
+      ]
+    },
+    {
+      "id": "openai-whisper-small-LORA-runpod-es-co",
+      "name": "Colombian Spanish",
+      "description": "Its author publishes no details",
+      "repository": "rcastrovexler/openai-whisper-small-LORA-runpod-es-co",
+      "revision": "110129435f0e417b698be700fcd978ba79904741",
+      "license": null,
+      "models": [
+        "whisper-small"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 14176064,
+          "sha256": "85a5cce206c1ac9974ad5d2e991daee2985861093b99e6d5302e8b41c10ac092"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 795,
+          "sha256": "12def741cf6f18f703c3788d4c6b8d09e5e5df4bb3bd4fd3ced2b65caf2c4166"
+        }
+      ]
+    },
+    {
+      "id": "lost-in-transcription-spanish-english",
+      "name": "Spanish mixed with English",
+      "description": "Conversations that switch between Spanish and English. Its author measured 15.1% word errors, 20.1% without it",
+      "repository": "Ronochieng/lost-in-transcription-spanish-english",
+      "revision": "5471600d90f8445e2c69f843cee2e87dd0c904e6",
+      "license": "mpl-2.0",
+      "models": [
+        "Qwen3-ASR-1.7B"
+      ],
+      "languages": [
+        "es",
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapters/selected/adapter_model.safetensors",
+          "size": 69785520,
+          "sha256": "7b48809a93468428cd071b6442ec5135c170389375baf8d6a6baedb7ffea1f21"
+        },
+        {
+          "path": "adapters/selected/adapter_config.json",
+          "size": 1143,
+          "sha256": "b1ffa096e478d720be4904236a3369ef2b2655a332256f8f1f7c849621e1771c"
+        }
+      ]
+    },
+    {
+      "id": "lost-in-transcription-spanish-nahuatl",
+      "name": "Spanish mixed with Nahuatl",
+      "description": "Conversations that switch between Spanish and Nahuatl",
+      "repository": "Ronochieng/lost-in-transcription-spanish-nahuatl",
+      "revision": "c1b96f6faada3928835dd98a47a6679cd9410323",
+      "license": "mpl-2.0",
+      "models": [
+        "Qwen3-ASR-1.7B"
+      ],
+      "languages": [
+        "es"
+      ],
+      "files": [
+        {
+          "path": "adapters/selected/adapter_model.safetensors",
+          "size": 69785520,
+          "sha256": "212af5f51573a1cc84a06e0bbb1ea5ed8d92de3c018f9b73eb600dca2dcd7221"
+        },
+        {
+          "path": "adapters/selected/adapter_config.json",
+          "size": 1143,
+          "sha256": "b1ffa096e478d720be4904236a3369ef2b2655a332256f8f1f7c849621e1771c"
+        }
+      ]
+    },
+    {
+      "id": "cbx-healthcare-speech-to-text-0.6B",
+      "name": "Medical consultations",
+      "description": "English doctor-patient conversations. Its author measured 94.6% of conditions right, 83.9% without it",
+      "repository": "CobuildX-AI/cbx-healthcare-speech-to-text-0.6B",
+      "revision": "498ca64478858c61858b8dbfda35638cd4e495d8",
+      "license": "apache-2.0",
+      "models": [
+        "Qwen3-ASR-0.6B"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 40425304,
+          "sha256": "91e44fb2266e90dd91e90c4c0840d08d1caaa19803c67cfc4557a213bf1ff8ae"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1294,
+          "sha256": "24c0055a861e912c316d17cde0f40a23af882bf3a5a482d7d29ddf0774e809e6"
+        }
+      ]
+    },
+    {
+      "id": "whisper-small-med-rx",
+      "name": "Medication names",
+      "description": "Spoken medication names in English, learnt from synthetic voices. For research, according to its author",
+      "repository": "elparko1/whisper-small-med-rx",
+      "revision": "182027f54eeb29821bc4e71b1d2a0730ae5cd167",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-small"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 14196448,
+          "sha256": "b631e3f36de65a41cc40dec4fad1e375e5c59f025e6c02f5f62f5c9fa2ee969f"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1275,
+          "sha256": "df8f6e4aad8dc43bb1d66e3f0c6bb7626cc6ba9c683a664c6a754e92f13f8c36"
+        }
+      ]
+    },
+    {
+      "id": "whisper-BASE-LORA-med",
+      "name": "Medical English",
+      "description": "Its author measured 21.5% word errors on medical recordings",
+      "repository": "Tiberiw/whisper-BASE-LORA-med",
+      "revision": "6ba1b9ad7617d207901ade08ce23d55f7b6afda1",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-base"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 17327976,
+          "sha256": "41b444115e8eb849508ba98801af163ee2b9e29c0abb24c40a76aa0c7d689280"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 947,
+          "sha256": "627143b8a40d131786a2dff6a05de7f72cdee88d36be66c5228f31adfd094b69"
+        }
+      ]
+    },
+    {
+      "id": "whisper-large-v3-lora-med",
+      "name": "Medical English",
+      "description": "Learnt from medical recordings. No published accuracy",
+      "repository": "Tiberiw/whisper-large-v3-lora-med",
+      "revision": "626627835a4c7c68f7acb70d7f8395b1df21fb2a",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-large-v3"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 62969640,
+          "sha256": "68088c6df3f6faca36c70addcd9ccc10dd34b58d3570253da7fed6b8096b2133"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 900,
+          "sha256": "285b996fbd6971aaddb0ae38235d68cb5ebf660853baa4080170015f5d4b201f"
+        }
+      ]
+    },
+    {
+      "id": "whisper-medical-data",
+      "name": "Medical English",
+      "description": "Its author measured 29.3% word errors on medical recordings",
+      "repository": "ShivamChadha/whisper-medical-data",
+      "revision": "4742532b7d8a9bd4acc2db6e11fce88c902a0df8",
+      "license": "apache-2.0",
+      "models": [
+        "whisper-small.en"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 14176064,
+          "sha256": "27a56e656985df9494e34ee771ac01b5042a629ac12243e42cd86c2a16b6eca6"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 771,
+          "sha256": "3f1b9ea61a6d73106ce745aeb66f7fc283022928ac8abd9640250df234738c21"
+        }
+      ]
+    },
+    {
+      "id": "whisper-medium-lora-afrispeech-clinical",
+      "name": "Clinical English, African accents",
+      "description": "Learnt from the clinical part of AfriSpeech-200. No published accuracy",
+      "repository": "robello2/whisper-medium-lora-afrispeech-clinical",
+      "revision": "9388e15feacd94cdb4b57c3dda7f4e47601a9d5f",
+      "license": null,
+      "models": [
+        "whisper-medium"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "final/adapter_model.safetensors",
+          "size": 18915424,
+          "sha256": "d6ad94127f967b1b76c594f2c5b1b53ab2ab3760e7ebd826cf39541429860c4e"
+        },
+        {
+          "path": "final/adapter_config.json",
+          "size": 1145,
+          "sha256": "d6465d83571f4dafae3c9f6dc98816fcee2bb43e4a5b4fb342f8f9d0abff21d4"
+        }
+      ]
+    },
+    {
+      "id": "whisper-large-v3-turbo-us-atc-v3",
+      "name": "Air traffic control, United States",
+      "description": "Live radio of US airports. Its author measured 20.6% word errors",
+      "repository": "thomaseibner/whisper-large-v3-turbo-us-atc-v3",
+      "revision": "d1ec48290647ea6daf0602c48ef77c7d288d5983",
+      "license": "mit",
+      "models": [
+        "whisper-large-v3-turbo"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 55769968,
+          "sha256": "106d8fec0cbcdc4814440033fbcc8208d467723951a238d66d560383d26a0bbb"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1269,
+          "sha256": "8ed928605434a848eb1b381eee2ed2eed1fb060e1ea243fc4fe4eb43452cf68f"
+        }
+      ]
+    },
+    {
+      "id": "whisper-small-atco2-lora-v3-best",
+      "name": "Air traffic control",
+      "description": "Air traffic radio (ATCO2). Its author publishes no details",
+      "repository": "thanhvinh2005/whisper-small-atco2-lora-v3-best",
+      "revision": "3af41f7782151c95db95606e5a19441c71162761",
+      "license": null,
+      "models": [
+        "whisper-small"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 14176064,
+          "sha256": "fec85ac6eeb93f12fbed5656a409c53e17b616ea75bb5f4f480dd7952a49675c"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1139,
+          "sha256": "86bf6a4939bcebce3f26232d118fed2a0db0a59be04ce6a85e3521b77860591b"
+        }
+      ]
+    },
+    {
+      "id": "whisper-small-atc-lora",
+      "name": "Air traffic control",
+      "description": "Air traffic radio. Commercial use not allowed",
+      "repository": "xuejianma/whisper-small-atc-lora",
+      "revision": "be62b74b4a77fd71a5178c6dff0b0a28220475b2",
+      "license": "cc-by-nc-4.0",
+      "models": [
+        "whisper-small.en"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 14176064,
+          "sha256": "0055af617d423f6b88e12194850ea7386b5f9c3bdad0e9bc72ee2145592a1de3"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1192,
+          "sha256": "d26e8ce053803251ea73f16333ac266874a6f72c88ba279c8e6b520491922c84"
+        }
+      ]
+    },
+    {
+      "id": "qwen3-asr-radio-1.7b-lora",
+      "name": "Aviation radio",
+      "description": "Degraded VHF radio. Its author measured 31.7% word errors, 76.6% without it",
+      "repository": "chrullis/qwen3-asr-radio-1.7b-lora",
+      "revision": "5572938ea2eab7f9ab378e49124490b1bc66f1f0",
+      "license": "other",
+      "models": [
+        "Qwen3-ASR-1.7B"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 99018648,
+          "sha256": "1bca3520c342953788bd024634cac7f3d142e859c1a2b06bd99a22a746da7f24"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1298,
+          "sha256": "28ff4fb0bcdb1e1fe0bd99028c4feabcd2fdc41e065ee96f90fe3bd6cd5dc36f"
+        }
+      ]
+    },
+    {
+      "id": "Qwen3-ASR-0.6B-SG-Finance-LoRA",
+      "name": "Banking and finance, Singapore",
+      "description": "Vocabulary of banking and wealth management, several accents of English",
+      "repository": "mundasuto/Qwen3-ASR-0.6B-SG-Finance-LoRA",
+      "revision": "a3e556b336ee992a4faa162912f9d5f2a927daee",
+      "license": "apache-2.0",
+      "models": [
+        "Qwen3-ASR-0.6B"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 40666168,
+          "sha256": "5fc7ea122df270d6ea99f8a2c2a3f56886b4566c364764f61a25176b00ef1cf3"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 1398,
+          "sha256": "8cb4fae3f7f1bbaaf87e0954b5cb3a79138dd6eb3bcf73b219692235bad8aff1"
+        }
+      ]
+    },
+    {
+      "id": "legacyagent-qwen3-asr-lora",
+      "name": "Legal English",
+      "description": "Hearings of the Supreme Court of the United States",
+      "repository": "rir-i/legacyagent-qwen3-asr-lora",
+      "revision": "b81911bbacf40152c19b7148d987b2106a7e51aa",
+      "license": null,
+      "models": [
+        "Qwen3-ASR-1.7B"
+      ],
+      "languages": [
+        "en"
+      ],
+      "files": [
+        {
+          "path": "adapter_model.safetensors",
+          "size": 51413688,
+          "sha256": "478ee65550aaf1b23f999b39d1da412e0de72722acb1c1a5dee0644589e4986c"
+        },
+        {
+          "path": "adapter_config.json",
+          "size": 5013,
+          "sha256": "7852c0ef636ea2640b8fab20a2bfbb668b94047e359d15c8ec37263e4f03eee6"
+        }
+      ]
+    }
+  ],
   "results": {
     "cohere-transcribe-2.0": {
       "accuracy": {
@@ -4964,18 +5030,6 @@
         "zh": {"error": 8.59, "ciLower": 7.59}
       },
       "performance": {"accelerated": 10.73, "cpu": 7.945}
-    },
-    "gigaam-v3-e2e-ctc": {
-      "accuracy": {
-        "ru": {"error": 5.53, "ciLower": 5.01}
-      },
-      "performance": {"accelerated": 33.91, "cpu": 18.225}
-    },
-    "gigaam-v3-e2e-rnnt": {
-      "accuracy": {
-        "ru": {"error": 5.35, "ciLower": 4.85}
-      },
-      "performance": {"accelerated": 14.73, "cpu": 10.675}
     },
     "granite-speech-5.0-470m-turboctc": {
       "accuracy": {
@@ -5381,18 +5435,6 @@
       },
       "performance": {"accelerated": 9.69, "cpu": 7.785}
     },
-    "gigaam-v3-ctc": {
-      "accuracy": {
-        "ru": {"error": 8.42, "ciLower": 7.64}
-      },
-      "performance": {"accelerated": 37.49, "cpu": 19.615}
-    },
-    "gigaam-v3-rnnt": {
-      "accuracy": {
-        "ru": {"error": 8.07, "ciLower": 7.34}
-      },
-      "performance": {"accelerated": 25.605, "cpu": 15.63}
-    },
     "gigaam-v4-e2e-rnnt": {
       "accuracy": {
         "en": {"error": 4.92, "ciLower": 4.48},
@@ -5443,42 +5485,6 @@
       },
       "performance": {"accelerated": 35.59, "cpu": 23.49}
     },
-    "moonshine-base-ar": {
-      "accuracy": {
-        "ar": {"error": 24.62, "ciLower": 21.58}
-      },
-      "performance": {"accelerated": 17.94, "cpu": 11.005}
-    },
-    "moonshine-base-ja": {
-      "accuracy": {
-        "ja": {"error": 11.11, "ciLower": 10.05}
-      },
-      "performance": {"accelerated": 23.41, "cpu": 14.885}
-    },
-    "moonshine-base-ko": {
-      "accuracy": {
-        "ko": {"error": 8.12, "ciLower": 6.89}
-      },
-      "performance": {"accelerated": 17.47, "cpu": 11.22}
-    },
-    "moonshine-base-uk": {
-      "accuracy": {
-        "uk": {"error": 14.38, "ciLower": 13.42}
-      },
-      "performance": {"accelerated": 26.79, "cpu": 17.375}
-    },
-    "moonshine-base-vi": {
-      "accuracy": {
-        "vi": {"error": 9.96, "ciLower": 9.25}
-      },
-      "performance": {"accelerated": 23.93, "cpu": 15.035}
-    },
-    "moonshine-base-zh": {
-      "accuracy": {
-        "zh": {"error": 17.79, "ciLower": 15.81}
-      },
-      "performance": {"accelerated": 28.02, "cpu": 18.29}
-    },
     "moonshine-streaming-medium": {
       "accuracy": {
         "en": {"error": 7.87, "ciLower": 6.97}
@@ -5502,42 +5508,6 @@
         "en": {"error": 14.13, "ciLower": 12.44}
       },
       "performance": {"accelerated": 60.43, "cpu": 41.32}
-    },
-    "moonshine-tiny-ar": {
-      "accuracy": {
-        "ar": {"error": 26.7, "ciLower": 24.08}
-      },
-      "performance": {"accelerated": 29.575, "cpu": 19.72}
-    },
-    "moonshine-tiny-ja": {
-      "accuracy": {
-        "ja": {"error": 13.44, "ciLower": 12.64}
-      },
-      "performance": {"accelerated": 41.175, "cpu": 27.015}
-    },
-    "moonshine-tiny-ko": {
-      "accuracy": {
-        "ko": {"error": 9, "ciLower": 7.86}
-      },
-      "performance": {"accelerated": 30.35, "cpu": 20.495}
-    },
-    "moonshine-tiny-uk": {
-      "accuracy": {
-        "uk": {"error": 18.76, "ciLower": 17.7}
-      },
-      "performance": {"accelerated": 44.96, "cpu": 30.715}
-    },
-    "moonshine-tiny-vi": {
-      "accuracy": {
-        "vi": {"error": 13.37, "ciLower": 12.57}
-      },
-      "performance": {"accelerated": 39.54, "cpu": 26.955}
-    },
-    "moonshine-tiny-zh": {
-      "accuracy": {
-        "zh": {"error": 13.88, "ciLower": 12.83}
-      },
-      "performance": {"accelerated": 42.93, "cpu": 28.42}
     },
     "MOSS-Transcribe-Diarize": {
       "accuracy": {

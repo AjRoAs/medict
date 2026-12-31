@@ -475,30 +475,31 @@ impl TranscriptionManager {
             path: model_path.clone(),
             backend,
             device,
-            lora: None,
+            loras: Vec::new(),
         };
         // An adapter that can't be used must not keep the user from dictating.
-        let adapted = match self.adapters.enabled_for(model_id, &model_path) {
-            Some(Ok(lora)) => {
-                spec.lora = Some(lora);
-                let result = self.engine.load(spec.clone());
-                spec.lora = None;
-                Some(result.map_err(|e| e.to_string()))
+        let enabled = self.adapters.enabled_for(model_id, &model_path);
+        let mut problems = enabled.problems.clone();
+        spec.loras = enabled.paths();
+        let mut adapted = None;
+        if !spec.loras.is_empty() {
+            match self.engine.load(spec.clone()) {
+                Ok(info) => adapted = Some(info),
+                Err(e) => problems.push(e.to_string()),
             }
-            Some(Err(e)) => Some(Err(format!("{e:#}"))),
-            None => None,
-        };
-        if let Some(Err(e)) = &adapted {
-            warn!("Loading '{model_id}' without its adapter: {e}");
-            self.host
-                .notice(Notice::new(NoticeCode::AdapterNotApplied).with_detail(e.clone()));
-        } else {
+            spec.loras.clear();
+        }
+        if problems.is_empty() {
             self.host
                 .emit(CoreEvent::NoticeCleared(NoticeCode::AdapterNotApplied));
+        } else {
+            let detail = problems.join("; ");
+            warn!("'{model_id}' without all its adapters: {detail}");
+            self.host
+                .notice(Notice::new(NoticeCode::AdapterNotApplied).with_detail(detail));
         }
-        let with_adapter = matches!(adapted, Some(Ok(_)));
+        let with_adapter = adapted.is_some();
         let info = adapted
-            .and_then(Result::ok)
             .map_or_else(|| self.engine.load(spec), Ok)
             // The worker's error already says it failed to load.
             .map_err(|e| fail(e.to_string()))?;
@@ -1846,7 +1847,7 @@ mod tests {
     /// However a model writes its languages, it is told the chosen one.
     #[test]
     fn every_catalog_model_that_hears_the_language_is_told_it() {
-        for model in crate::models::catalog::CATALOG.iter() {
+        for model in crate::models::catalog::models() {
             let (id, heard) = (&model.id, model.caps.languages.clone().unwrap_or_default());
             for chosen in ["es", "en"] {
                 let hears = heard.iter().any(|l| l.split('-').next() == Some(chosen));

@@ -1762,9 +1762,6 @@ msgstr "Cannot undo the last dictation"
 msgid "Processor (CPU)"
 msgstr "Processor (CPU)"
 
-msgid "None"
-msgstr "None"
-
 msgid "Trained here"
 msgstr "Trained here"
 
@@ -1780,20 +1777,29 @@ msgstr "A graphics card is usually faster with large models. Changes apply from 
 msgid "Now running on: {}."
 msgstr "Now running on: {}."
 
-msgid "LoRA adapter"
-msgstr "LoRA adapter"
-
-msgid "Adapts the model you dictate with to a vocabulary or a way of speaking. Only the ones made for it are listed."
-msgstr "Adapts the model you dictate with to a vocabulary or a way of speaking. Only the ones made for it are listed."
-
 msgid "LoRA folder"
 msgstr "LoRA folder"
 
-msgid "Copy your LoRAs here (GGUF files, or PEFT folders for Whisper models), then check again."
-msgstr "Copy your LoRAs here (GGUF files, or PEFT folders for Whisper models), then check again."
+msgid "Copy your LoRAs here (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again."
+msgstr "Copy your LoRAs here (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again."
 
 msgid "Not listed because this model cannot use them: {}."
 msgstr "Not listed because this model cannot use them: {}."
 
 msgid "Open folder"
 msgstr "Open folder"
+
+msgid "LoRA adapters"
+msgstr "LoRA adapters"
+
+msgid "They adapt the model you dictate with to a vocabulary or a way of speaking. There are none for it yet."
+msgstr "They adapt the model you dictate with to a vocabulary or a way of speaking. There are none for it yet."
+
+msgid "They adapt the model you dictate with to a vocabulary or a way of speaking. You can use several at once."
+msgstr "They adapt the model you dictate with to a vocabulary or a way of speaking. You can use several at once."
+
+msgid "LoRA adapters to download"
+msgstr "LoRA adapters to download"
+
+msgid "Made by others for the model you dictate with; medict has not measured them. Once downloaded, switch them on above."
+msgstr "Made by others for the model you dictate with; medict has not measured them. Once downloaded, switch them on above."

@@ -80,6 +80,7 @@ binaries = [{ path = "medict", main = true }]
 # Same layout build.rs stages for dev runs: <exe dir>/resources/{models/*.gguf, *.wav}.
 resources = [
   { src = "assets/models/silero-vad-v6.2-F32.gguf", target = "resources/models/silero-vad-v6.2-F32.gguf" },
+  { src = "../medict-core/src/models/catalog/catalog.json", target = "resources/catalog.json" },
   { src = "assets/*.wav", target = "resources" },
 ]
 

@@ -625,3 +625,119 @@ async fn progress_events_emitted() {
     assert_eq!(last_progress, ("m".to_string(), 11, 11));
     assert!(events.contains(&CoreEvent::ModelsChanged));
 }
+
+/// A new model in the published list is offered without a restart, and still
+/// is after one; the same list again is no news.
+#[tokio::test]
+async fn published_catalog_brings_new_models() {
+    use crate::events::CoreEvent;
+    use crate::host::{Host, Paths};
+    use crate::settings::SettingsStore;
+
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/models/catalog/catalog.json");
+    let mut catalog: serde_json::Value =
+        serde_json::from_slice(&fs::read(source).unwrap()).unwrap();
+    let models = catalog["models"].as_array_mut().unwrap();
+    let mut new = models
+        .iter()
+        .find(|m| m["id"] == "whisper-tiny")
+        .unwrap()
+        .clone();
+    new["id"] = "brand-new".into();
+    new["repository"] = "handy-computer/brand-new-gguf".into();
+    models.push(new);
+    let body = serde_json::to_vec(&catalog).unwrap();
+
+    let dir = TempDir::new().unwrap();
+    let (host, rx) = Host::new(Paths::in_dir(dir.path()));
+    let settings = SettingsStore::load(&host);
+    let manager = ModelManager::new(host.clone(), settings.clone()).unwrap();
+    let offered = |m: &ModelManager| {
+        m.get_available_models()
+            .iter()
+            .any(|m| m.id.starts_with("handy-computer/brand-new-gguf/"))
+    };
+    let changes = || {
+        rx.try_iter()
+            .filter(|e| *e == CoreEvent::ModelsChanged)
+            .count()
+    };
+    changes();
+    for expected in [1, 0] {
+        let length = [format!("Content-Length: {}", body.len())];
+        let (url, server) = serve_once(http_response("200 OK", &length, &body)).await;
+        manager.refresh_catalog_from(&url).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(changes(), expected);
+        assert!(offered(&manager));
+    }
+    let (url, _server) = serve_once(http_response("404 Not Found", &[], b"")).await;
+    assert!(manager.refresh_catalog_from(&url).await.is_err());
+    assert!(offered(&ModelManager::new(host, settings).unwrap()));
+}
+
+/// The folder counts as a LoRA (it has its weights) only once complete.
+#[tokio::test]
+async fn catalog_lora_is_saved_in_its_folder() {
+    use crate::host::{Host, Paths};
+    use crate::models::catalog::{CatalogLora, LoraFile};
+    use crate::settings::SettingsStore;
+
+    let (config, weights) = (b"{}".as_slice(), b"weights".as_slice());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let mut asked = Vec::new();
+        for body in [config, b"garbage", weights] {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let head = read_request_head(&mut sock).await;
+            asked.push(head.split(' ').nth(1).unwrap().to_string());
+            let length = [format!("Content-Length: {}", body.len())];
+            let _ = sock
+                .write_all(&http_response("200 OK", &length, body))
+                .await;
+            let _ = sock.shutdown().await;
+        }
+        asked
+    });
+    let file = |path: &str, body: &[u8]| LoraFile {
+        path: path.into(),
+        size: body.len() as u64,
+        sha256: sha_hex(body),
+    };
+    let mut lora = CatalogLora {
+        id: "spanish".into(),
+        name: String::new(),
+        description: String::new(),
+        repository: "someone/spanish".into(),
+        revision: "abc".into(),
+        license: None,
+        models: Vec::new(),
+        files: vec![
+            file("final/adapter_model.safetensors", weights),
+            file("final/adapter_config.json", config),
+        ],
+    };
+    let dir = TempDir::new().unwrap();
+    let (host, _rx) = Host::new(Paths::in_dir(dir.path()));
+    let settings = SettingsStore::load(&host);
+    let manager = ModelManager::new(host, settings).unwrap();
+    let loras = dir.path().join("loras");
+    let saved = loras.join("spanish/adapter_model.safetensors");
+
+    let download = || manager.download_lora_from(&host_url, &lora, &loras);
+    assert!(download().await.is_err(), "wrong contents");
+    assert!(!saved.exists() && !manager.is_downloading("spanish"));
+    lora.files.pop();
+    manager
+        .download_lora_from(&host_url, &lora, &loras)
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&saved).unwrap(), weights);
+    assert!(loras.join("spanish/adapter_config.json").exists());
+    let asked = server.await.unwrap();
+    assert_eq!(
+        asked[1],
+        "/someone/spanish/resolve/abc/final/adapter_model.safetensors"
+    );
+}

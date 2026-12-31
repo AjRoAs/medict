@@ -29,6 +29,22 @@ export struct ModelRow {
     progress: float,
 }
 
+/// A LoRA the selected model can use.
+export struct LoraRow {
+    name: string,
+    on: bool,
+}
+
+/// A LoRA of the catalog that can be downloaded.
+export struct LoraOffer {
+    id: string,
+    name: string,
+    description: string,
+    downloading: bool,
+    /// 0..1.
+    progress: float,
+}
+
 export struct ProfileRow {
     id: string,
     name: string,
@@ -164,6 +180,8 @@ export global SettingsState {
     in property <[ModelRow]> models: [];
     /// `models` as the Models page lists them: filtered and sorted.
     in property <[ModelRow]> listed-models: [];
+    // The models are on screen: look for a newer list.
+    callback refresh-catalog();
     callback download-model(string);
     callback cancel-download(string);
     callback select-model(string);
@@ -239,16 +257,16 @@ export global SettingsState {
     out property <string> processor-label: @tr("Processor (CPU)");
     /// What the loaded model runs on (empty: none loaded).
     in property <string> running-on;
-    /// Entry 0 is `no-lora-label`, then the ones the selected model takes.
-    in property <[string]> loras: [];
-    in-out property <int> lora: 0;
-    out property <string> no-lora-label: @tr("None");
+    /// The ones the selected model takes, and the catalog's for it.
+    in property <[LoraRow]> loras: [];
+    in property <[LoraOffer]> lora-offers: [];
     out property <string> trained-lora-prefix: @tr("Trained here");
     /// Files in the folder that the selected model doesn't take.
     in property <int> loras-unfit: 0;
     callback refresh-engine();
     callback set-compute-device(int);
-    callback set-lora(int);
+    callback set-lora(int, bool);
+    callback download-lora(string);
     callback open-lora-folder();
     in-out property <int> chunk-target: 30;
     in-out property <int> chunk-min: 5;

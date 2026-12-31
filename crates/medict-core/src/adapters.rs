@@ -4,9 +4,10 @@
 //! engine checks the architecture and the shapes alone, so that check is made
 //! here.
 //!
-//! LoRAs made elsewhere are files the user puts in `<data_dir>/loras/`:
-//! `chosen.json` there says which one each model uses. They fit any model the
-//! engine takes them with.
+//! LoRAs made elsewhere are files in `<data_dir>/loras/`, put there by the
+//! user or downloaded from the catalog: `chosen.json` there says which ones
+//! each model uses. They fit any model the engine takes them with, and add up
+//! with each other and with the trained one.
 
 use crate::engine::check_lora;
 use crate::models::ModelManager;
@@ -100,8 +101,31 @@ pub struct LoraChoices {
     pub files: Vec<String>,
     /// How many files in the folder don't fit the model.
     pub unfit: usize,
-    /// The one in use.
-    pub current: Option<LoraId>,
+    /// The ones in use.
+    pub current: Vec<LoraId>,
+}
+
+/// The LoRAs switched on for a model.
+#[derive(Debug, Default)]
+pub struct EnabledLoras {
+    pub files: Vec<PathBuf>,
+    pub trained: Option<PathBuf>,
+    /// Why the others can't be used.
+    pub problems: Vec<String>,
+}
+
+impl EnabledLoras {
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.files.iter().chain(&self.trained).cloned().collect()
+    }
+}
+
+/// `chosen.json` held one name per model until several could be used.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Names {
+    One(String),
+    Many(Vec<String>),
 }
 
 pub struct AdapterStore {
@@ -181,28 +205,43 @@ impl AdapterStore {
         adapters
     }
 
-    /// The weights to load with the model file `model` of `model_id`: `None`
-    /// when no adapter is switched on, an error when the one that is can't be
-    /// used with that file.
-    pub fn enabled_for(&self, model_id: &str, model: &Path) -> Option<Result<PathBuf>> {
-        if let Some(name) = self.chosen().remove(model_id) {
-            return Some(self.file(&name));
+    /// What to load with the model file `model` of `model_id`.
+    pub fn enabled_for(&self, model_id: &str, model: &Path) -> EnabledLoras {
+        let mut enabled = EnabledLoras::default();
+        for name in self.chosen().remove(model_id).unwrap_or_default() {
+            let fits = self.file(&name).and_then(|path| {
+                check_lora(model, &path)
+                    .map_err(anyhow::Error::msg)
+                    .with_context(|| name.clone())?;
+                Ok(path)
+            });
+            match fits {
+                Ok(path) => enabled.files.push(path),
+                Err(e) => enabled.problems.push(format!("{e:#}")),
+            }
         }
-        let adapter = self
+        if let Some(adapter) = self
             .list()
             .into_iter()
-            .find(|a| a.enabled && a.model_id == model_id)?;
-        let weights = self.weights(&adapter.id);
-        Some(match adapter.base.is(model) {
-            Ok(true) if weights.exists() => Ok(weights),
-            Ok(true) => Err(anyhow::anyhow!("{} is missing", weights.display())),
-            Ok(false) => Err(anyhow::anyhow!("trained on another version of the model")),
-            Err(e) => Err(e),
-        })
+            .find(|a| a.enabled && a.model_id == model_id)
+        {
+            let weights = self.weights(&adapter.id);
+            match adapter.base.is(model) {
+                Ok(true) if weights.exists() => enabled.trained = Some(weights),
+                Ok(true) => enabled
+                    .problems
+                    .push(format!("{} is missing", weights.display())),
+                Ok(false) => enabled
+                    .problems
+                    .push("trained on another version of the model".into()),
+                Err(e) => enabled.problems.push(format!("{e:#}")),
+            }
+        }
+        enabled
     }
 
     /// Adds an adapter whose weights are already in place; an enabled one
-    /// replaces the model's current one.
+    /// replaces the model's current trained one.
     pub fn add(&self, adapter: &Adapter) -> Result<()> {
         let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
         if adapter.enabled {
@@ -211,7 +250,8 @@ impl AdapterStore {
         self.write(adapter)
     }
 
-    /// Switches an adapter on (and the model's other one off) or off.
+    /// Switches an adapter on (and the model's other trained one off: both
+    /// learnt from the same dictations) or off.
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
         let mut adapter = self.find(id)?;
@@ -267,16 +307,21 @@ impl AdapterStore {
             .with_context(|| format!("{name} is not in {}", self.files_dir.display()))
     }
 
-    /// The file each model uses.
-    fn chosen(&self) -> BTreeMap<String, String> {
-        match std::fs::read(self.chosen_path()) {
+    /// The files each model uses.
+    fn chosen(&self) -> BTreeMap<String, Vec<String>> {
+        let chosen: BTreeMap<String, Names> = match std::fs::read(self.chosen_path()) {
             Ok(json) => serde_json::from_slice(&json).unwrap_or_else(|e| {
                 warn!("Skipping {}: {e}", self.chosen_path().display());
                 BTreeMap::new()
             }),
             // Nothing chosen yet.
             Err(_) => BTreeMap::new(),
-        }
+        };
+        let names = |n| match n {
+            Names::One(name) => vec![name],
+            Names::Many(names) => names,
+        };
+        chosen.into_iter().map(|(m, n)| (m, names(n))).collect()
     }
 
     fn chosen_path(&self) -> PathBuf {
@@ -302,13 +347,16 @@ impl AdapterStore {
                     }
                 });
         let files: Vec<String> = files.into_iter().map(|(name, _)| name).collect();
-        let current = match self.chosen().remove(model_id) {
-            Some(name) => files.contains(&name).then_some(LoraId::File(name)),
-            None => trained
-                .iter()
-                .find(|a| a.enabled)
-                .map(|a| LoraId::Trained(a.id.clone())),
-        };
+        let trained_on = trained.iter().find(|a| a.enabled);
+        let current = self
+            .chosen()
+            .remove(model_id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|name| files.contains(name))
+            .map(LoraId::File)
+            .chain(trained_on.map(|a| LoraId::Trained(a.id.clone())))
+            .collect();
         LoraChoices {
             trained: trained.into_iter().map(|a| (a.id, a.created_at)).collect(),
             files,
@@ -317,26 +365,26 @@ impl AdapterStore {
         }
     }
 
-    /// Makes `model_id` use this LoRA instead of any other, or none.
-    pub fn choose(&self, model_id: &str, lora: Option<&LoraId>) -> Result<()> {
-        match lora {
-            Some(LoraId::Trained(id)) => self.set_enabled(id, true),
-            Some(LoraId::File(name)) => {
-                self.file(name)?;
-                let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
-                self.switch_off(model_id)?;
-                let mut chosen = self.chosen();
-                chosen.insert(model_id.to_string(), name.clone());
-                self.write_chosen(&chosen)
-            }
-            None => {
-                let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
-                self.switch_off(model_id)
-            }
+    /// Makes `model_id` use this LoRA too, or stop using it.
+    pub fn choose(&self, model_id: &str, lora: &LoraId, on: bool) -> Result<()> {
+        let name = match lora {
+            LoraId::Trained(id) => return self.set_enabled(id, on),
+            LoraId::File(name) => name,
+        };
+        if on {
+            self.file(name)?;
         }
+        let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        let mut chosen = self.chosen();
+        let names = chosen.entry(model_id.to_string()).or_default();
+        names.retain(|n| n != name);
+        if on {
+            names.push(name.clone());
+        }
+        self.write_chosen(&chosen)
     }
 
-    fn write_chosen(&self, chosen: &BTreeMap<String, String>) -> Result<()> {
+    fn write_chosen(&self, chosen: &BTreeMap<String, Vec<String>>) -> Result<()> {
         atomic_write(&self.chosen_path(), &serde_json::to_vec_pretty(chosen)?)
     }
 
@@ -348,10 +396,6 @@ impl AdapterStore {
     }
 
     fn switch_off(&self, model_id: &str) -> Result<()> {
-        let mut chosen = self.chosen();
-        if chosen.remove(model_id).is_some() {
-            self.write_chosen(&chosen)?;
-        }
         for mut other in self.list() {
             if other.enabled && other.model_id == model_id {
                 other.enabled = false;
@@ -405,7 +449,10 @@ mod tests {
         let store = AdapterStore::open(dir.path());
         let id = add(&store, "canary", &model, true);
 
-        let fits = |model_id: &str| store.enabled_for(model_id, &model).map(|r| r.is_ok());
+        let fits = |model_id: &str| {
+            let e = store.enabled_for(model_id, &model);
+            (e.trained.is_some() || !e.problems.is_empty()).then_some(e.problems.is_empty())
+        };
         assert_eq!(fits("canary"), Some(true));
         assert_eq!(fits("parakeet"), None);
 
@@ -430,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn a_model_uses_one_lora_its_own_or_a_file() {
+    fn a_model_uses_several_loras_at_once() {
         use transcribe_core::gguf::{GgufWriter, MetaValue};
         use transcribe_core::lora::{LoraAdapter, LoraPair};
         let dir = tempfile::tempdir().expect("tempdir");
@@ -444,6 +491,7 @@ mod tests {
         std::fs::create_dir_all(store.files_dir()).expect("folder");
         for (name, arch, in_dim) in [
             ("fits.gguf", "whisper", 3),
+            ("too.gguf", "whisper", 3),
             ("shape.gguf", "whisper", 4),
             ("arch.gguf", "canary", 3),
         ] {
@@ -464,29 +512,37 @@ mod tests {
         }
         let trained = add(&store, "whisper", &model, true);
         let now = || store.choices("whisper", &model);
-        assert_eq!((now().files, now().unfit), (vec!["fits.gguf".into()], 2));
-        assert_eq!(now().current, Some(LoraId::Trained(trained.clone())));
+        assert_eq!(now().files, ["fits.gguf", "too.gguf"]);
+        assert_eq!(now().unfit, 2);
+        let own = LoraId::Trained(trained.clone());
+        assert_eq!(now().current, std::slice::from_ref(&own));
 
-        let file = LoraId::File("fits.gguf".into());
-        store.choose("whisper", Some(&file)).expect("choose");
-        assert_eq!(now().current, Some(file.clone()));
-        assert!(!store.find(&trained).expect("find").enabled);
-        let used = store.enabled_for("whisper", &model).expect("one");
-        assert_eq!(used.expect("path"), store.files_dir().join("fits.gguf"));
+        // As written when a model used only one.
+        std::fs::write(store.chosen_path(), r#"{"whisper": "fits.gguf"}"#).expect("write");
+        let (fits, too) = (
+            LoraId::File("fits.gguf".into()),
+            LoraId::File("too.gguf".into()),
+        );
+        assert_eq!(now().current, [fits.clone(), own.clone()]);
+        let choose = |lora: &LoraId, on| store.choose("whisper", lora, on);
+        choose(&too, true).expect("on");
+        choose(&too, true).expect("still on");
+        assert_eq!(now().current, [fits.clone(), too.clone(), own.clone()]);
+        let used = store.enabled_for("whisper", &model);
+        assert_eq!((used.paths().len(), used.problems.len()), (3, 0));
 
-        store
-            .choose("whisper", Some(&LoraId::Trained(trained.clone())))
-            .expect("choose");
-        assert_eq!(now().current, Some(LoraId::Trained(trained)));
-        store.choose("whisper", Some(&file)).expect("choose");
-        store.choose("whisper", None).expect("none");
-        assert!(now().current.is_none() && store.enabled_for("whisper", &model).is_none());
+        choose(&own, false).expect("off");
+        choose(&fits, false).expect("off");
+        assert_eq!(now().current, [too]);
 
-        let outside = LoraId::File("../model.gguf".into());
-        assert!(store.choose("whisper", Some(&outside)).is_err());
-        store.choose("whisper", Some(&file)).expect("choose");
-        std::fs::remove_file(store.files_dir().join("fits.gguf")).expect("remove");
-        assert!(store.enabled_for("whisper", &model).expect("one").is_err());
+        assert!(choose(&LoraId::File("../model.gguf".into()), true).is_err());
+        // The one that is gone doesn't take the others with it.
+        choose(&fits, true).expect("on");
+        std::fs::remove_file(store.files_dir().join("too.gguf")).expect("remove");
+        let used = store.enabled_for("whisper", &model);
+        assert_eq!((used.paths().len(), used.problems.len()), (1, 1));
+        choose(&LoraId::File("too.gguf".into()), false).expect("off");
+        assert!(store.enabled_for("whisper", &model).problems.is_empty());
     }
 
     #[test]
@@ -504,7 +560,7 @@ mod tests {
         assert_eq!((on(&first), on(&second), on(&other)), (true, false, true));
 
         store.delete(&first).expect("delete");
-        assert!(store.enabled_for("canary", &model).is_none());
+        assert!(store.enabled_for("canary", &model).paths().is_empty());
         assert!(store.delete(&first).is_err());
         assert!(store.delete("../model").is_err());
 

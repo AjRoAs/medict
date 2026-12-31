@@ -114,8 +114,8 @@ pub struct LoadSpec {
     pub path: PathBuf,
     pub backend: Backend,
     pub device: DeviceSelector,
-    /// LoRA adapter (GGUF) applied to the model.
-    pub lora: Option<PathBuf>,
+    /// LoRA adapters applied to the model.
+    pub loras: Vec<PathBuf>,
 }
 
 impl LoadSpec {
@@ -134,7 +134,7 @@ impl LoadSpec {
             path: self.path.clone(),
             backend: Backend::Cpu,
             device: DeviceSelector::Auto,
-            lora: self.lora.clone(),
+            loras: self.loras.clone(),
         }
     }
 }
@@ -1266,7 +1266,7 @@ impl Worker {
             path: spec.path.clone(),
             backend: spec.backend,
             device: spec.device.clone(),
-            lora: spec.lora.clone(),
+            loras: spec.loras.clone(),
         };
         match self.call(&request, None, LOAD_TIMEOUT)? {
             Response::Loaded(info) => {
@@ -1578,7 +1578,7 @@ mod tests {
             path: env_path("MEDICT_TEST_MODEL"),
             backend: Backend::Auto,
             device: DeviceSelector::Auto,
-            lora: None,
+            loras: Vec::new(),
         }
     }
 
@@ -2086,7 +2086,7 @@ mod tests {
             path: spec.path,
             backend: spec.backend,
             device: spec.device,
-            lora: None,
+            loras: Vec::new(),
         };
         worker.call(&load, None, LOAD_TIMEOUT).unwrap();
         let run = Request::Run {

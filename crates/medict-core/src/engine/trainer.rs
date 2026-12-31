@@ -71,13 +71,13 @@ impl Trainer {
         Ok(trainer)
     }
 
-    /// Loads `model`, with the `lora` adapter if any.
-    pub fn load(&mut self, model: &Path, lora: Option<&Path>) -> Result<(), EngineError> {
+    /// Loads `model`, with the `loras` adapters.
+    pub fn load(&mut self, model: &Path, loras: &[PathBuf]) -> Result<(), EngineError> {
         let request = Request::Load {
             path: model.to_path_buf(),
             backend: Backend::Cpu,
             device: DeviceSelector::Auto,
-            lora: lora.map(Path::to_path_buf),
+            loras: loras.to_vec(),
         };
         match self.call(&request, None)? {
             Response::Loaded(_) => Ok(()),

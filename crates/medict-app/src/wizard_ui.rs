@@ -303,6 +303,16 @@ fn connect(ctl: &Handle, state: &WizardState<'_>) {
             }
         }
     };
+    state.on_refresh_catalog({
+        let ctl = Arc::clone(ctl);
+        move || {
+            ctl.job(|c| {
+                if let Some(core) = c.core() {
+                    core.refresh_catalog();
+                }
+            })
+        }
+    });
     state.on_download_model({
         let (ctl, clear) = (Arc::clone(ctl), clear_error.clone());
         move |id| {

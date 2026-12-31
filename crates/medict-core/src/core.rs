@@ -10,6 +10,7 @@ use crate::dictation::{self, Dictation, DictationError, Pipeline};
 use crate::engine::{DeviceInfo, EngineSupervisor};
 use crate::events::{CoreEvent, DictationState, Notice, NoticeCode};
 use crate::host::{Host, Paths};
+use crate::models::catalog::{self, CatalogLora};
 use crate::models::{ModelInfo, ModelManager};
 use crate::output::{
     active_window_id, clipboard, focus_window, MainThread, Output, PasteConfig, PasteOutcome,
@@ -1126,7 +1127,7 @@ impl Core {
         self.tm.adapters().list()
     }
 
-    /// Switches an adapter on (and its model's other one off) or off, from
+    /// Switches an adapter on (and its model's other trained one off) or off, from
     /// the next dictation on.
     pub fn set_adapter_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         self.tm.adapters().set_enabled(id, enabled)?;
@@ -1142,12 +1143,40 @@ impl Core {
             .unwrap_or_default()
     }
 
-    /// Makes the selected model use this LoRA, or none, from the next
-    /// dictation on.
-    pub fn choose_lora(&self, lora: Option<&LoraId>) -> Result<()> {
+    /// Makes the selected model use this LoRA too, or stop using it, from the
+    /// next dictation on.
+    pub fn choose_lora(&self, lora: &LoraId, on: bool) -> Result<()> {
         let (id, _) = self.selected_model_file().context("no model is selected")?;
-        self.tm.adapters().choose(&id, lora)?;
+        self.tm.adapters().choose(&id, lora, on)?;
         self.tm.reload_model_on_next_use();
+        Ok(())
+    }
+
+    /// The LoRAs of the catalog made for the selected model that aren't in the
+    /// folder yet, and whether each is being downloaded.
+    pub fn lora_offers(&self) -> Vec<(&'static CatalogLora, bool)> {
+        let Some((id, _)) = self.selected_model_file() else {
+            return Vec::new();
+        };
+        let dir = self.tm.adapters().files_dir();
+        catalog::loras_for(&id)
+            .into_iter()
+            .filter(|l| !dir.join(&l.id).join("adapter_model.safetensors").exists())
+            .map(|l| (l, self.models.is_downloading(&l.id)))
+            .collect()
+    }
+
+    /// Starts downloading a LoRA of the catalog. Events as for
+    /// [`download_model`](Self::download_model).
+    pub fn download_lora(&self, id: &str) -> Result<()> {
+        let dir = self.loras_dir()?.to_path_buf();
+        let models = Arc::clone(&self.models);
+        let id = id.to_string();
+        self.runtime.spawn(async move {
+            if let Err(e) = models.download_lora(&id, &dir).await {
+                warn!("Download of the LoRA {id} ended: {e:#}");
+            }
+        });
         Ok(())
     }
 
@@ -1456,6 +1485,17 @@ impl Core {
 
     pub fn models(&self) -> Vec<ModelInfo> {
         self.models.get_available_models()
+    }
+
+    /// Fetches the published model list in the background; `ModelsChanged`
+    /// follows if it is a new one. Without network the list stays as it is.
+    pub fn refresh_catalog(&self) {
+        let models = Arc::clone(&self.models);
+        self.runtime.spawn(async move {
+            if let Err(e) = models.refresh_catalog().await {
+                warn!("Model catalog not updated: {e:#}");
+            }
+        });
     }
 
     /// The model loaded in the engine, if any.

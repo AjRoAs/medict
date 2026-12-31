@@ -9,6 +9,7 @@
 //!
 //! * `resources/models/silero-vad-v6.2-F32.gguf` from
 //!   `crates/medict-app/assets/models/` (the VAD every recording needs),
+//! * `resources/catalog.json` (the model list) from `medict-core`,
 //! * `resources/*.wav` (feedback sounds) from `crates/medict-app/assets/`.
 //!
 //! Tray and window icons are embedded with `@image-url`, so they need no copy.
@@ -59,6 +60,10 @@ fn copy_dev_resources() {
         );
     }
 
+    let catalog = manifest_dir.join("../medict-core/src/models/catalog/catalog.json");
+    println!("cargo:rerun-if-changed={}", catalog.display());
+    copy_if_changed(&catalog, &resources.join("catalog.json"));
+
     let assets = manifest_dir.join("assets");
     println!("cargo:rerun-if-changed={}", assets.display());
     if let Ok(entries) = std::fs::read_dir(&assets) {
@@ -74,10 +79,10 @@ fn copy_dev_resources() {
     }
 }
 
-/// Copies unless the destination already has the same size.
+/// Copies unless the destination already has the same contents.
 fn copy_if_changed(from: &Path, to: &Path) {
-    let same = match (std::fs::metadata(from), std::fs::metadata(to)) {
-        (Ok(a), Ok(b)) => a.len() == b.len(),
+    let same = match (std::fs::read(from), std::fs::read(to)) {
+        (Ok(a), Ok(b)) => a == b,
         _ => false,
     };
     if same {

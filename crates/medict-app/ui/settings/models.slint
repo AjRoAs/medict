@@ -228,6 +228,9 @@ component QueryCombo inherits VerticalLayout {
 export component ModelsPage inherits VerticalLayout {
     private property <bool> any-filter: SettingsState.model-language != 0 || SettingsState.model-family != 0 || SettingsState.model-downloaded || SettingsState.model-streaming || SettingsState.model-vocabulary || SettingsState.model-trainable;
     spacing: 20px;
+    init => {
+        SettingsState.refresh-catalog();
+    }
     PageHeader {
         title: @tr("Models");
         subtitle: @tr("Models run on this computer. Streaming models show the text while you speak.");

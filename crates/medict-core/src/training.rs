@@ -253,14 +253,11 @@ impl Training {
         use TrainingPhase::{MeasuringAfter, MeasuringBefore};
         // Against what the user dictates with now: a new adapter must not
         // replace a better one.
-        let current = self
-            .adapters
-            .enabled_for(model_id, model)
-            .and_then(Result::ok);
+        let current = self.adapters.enabled_for(model_id, model);
         let errors_before = self.measure(
             &mut trainer,
             model,
-            current.as_deref(),
+            &current.paths(),
             &held_out,
             MeasuringBefore,
         )?;
@@ -272,13 +269,11 @@ impl Training {
             weights.to_path_buf(),
             |done, total| self.report(TrainingPhase::Training, done, total, started),
         )?;
-        let errors_after = self.measure(
-            &mut trainer,
-            model,
-            Some(weights),
-            &held_out,
-            MeasuringAfter,
-        )?;
+        // The new one takes the place of the trained one, not of the files.
+        let mut with_new = current.files;
+        with_new.push(weights.to_path_buf());
+        let errors_after =
+            self.measure(&mut trainer, model, &with_new, &held_out, MeasuringAfter)?;
 
         let mut adapter = Adapter {
             id,
@@ -305,13 +300,13 @@ impl Training {
         &self,
         trainer: &mut Trainer,
         model: &Path,
-        lora: Option<&Path>,
+        loras: &[PathBuf],
         examples: &[TrainingExample],
         phase: TrainingPhase,
     ) -> Result<usize, Stop> {
         let started = Instant::now();
         self.report(phase, 0, examples.len(), started);
-        trainer.load(model, lora)?;
+        trainer.load(model, loras)?;
         let mut errors = 0;
         for (i, e) in examples.iter().enumerate() {
             let options = RunOptions {

@@ -1,11 +1,12 @@
-//! The bundled, offline model catalog.
+//! The model catalog: a file of its own, not part of the program.
 //!
-//! `catalog.json` is a verbatim copy of the `@handy-computer/models` package's
-//! catalog, now maintained in this repository. It lists every model transcribe.cpp publishes
+//! `catalog.json` started as a copy of the `@handy-computer/models` package's
+//! catalog and is now maintained in this repository. It lists every model transcribe.cpp publishes
 //! and a few by other publishers (TinyASR, TheWhisper, Fluid Speech, Rumble),
 //! with pinned revisions, per-quant hashes and benchmark results, and marks
-//! the curated subset. It is compiled into the binary so Medict ships a
-//! complete model list with zero network access.
+//! the curated subset. Medict is installed with a copy in its resources, so the
+//! list is complete without network access, and downloads the one on GitHub
+//! ([`CATALOG_URL`]) into the data directory when the models are shown.
 //!
 //! Every supported transcription model is offered for download and mirrored
 //! at the package's default quant, independently of recommendation ranking.
@@ -18,10 +19,15 @@
 //! which is why the two are interchangeable (the catalog is a baked probe).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
+use anyhow::{ensure, Context, Result};
+use log::warn;
 use once_cell::sync::Lazy;
 use serde::Deserialize;
 
+use crate::host::Paths;
 use crate::models::model::{default_quant_file, ModelDescriptor, ModelSource, QuantFile};
 use crate::models::model_capabilities::{CapabilityProbe, Compatibility, KNOWN_ARCHES};
 
@@ -29,30 +35,18 @@ use crate::models::model_capabilities::{CapabilityProbe, Compatibility, KNOWN_AR
 /// breaking change; additive fields are ignored.
 const SCHEMA: u32 = 2;
 
+const FILE_NAME: &str = "catalog.json";
+
+/// The published list: what is on `main` is what installed copies download.
+pub(crate) const CATALOG_URL: &str = "https://raw.githubusercontent.com/AjRoAs/medict/main/crates/medict-core/src/models/catalog/catalog.json";
+
 /// Base URLs tried in order when the Hugging Face download fails. The full
 /// file URL is `{mirror}/{repo_id}/{revision}/{filename}` — the same three
 /// values that form the HF resolve URL, so a mirror is a plain static host.
 /// `scripts/mirror_models.py` populates it from this catalog.
 const MIRRORS: &[&str] = &["https://blob.handy.computer"];
 
-/// Medict's list order and onboarding set, keyed by catalog id. Kept from the
-/// previous generator until onboarding moves to the package's recommendations.
-/// `(id, rank, recommended)`: rank is the editorial sort position (lower =
-/// higher); recommended is the small badged onboarding subset.
-const MEDICT_RANKING: &[(&str, u32, bool)] = &[
-    ("parakeet-unified-en-0.6b", 1, true),
-    ("nemotron-3.5-asr-streaming-0.6b", 2, true),
-    ("canary-180m-flash", 3, true),
-    ("cohere-transcribe-03-2026", 4, true),
-    ("whisper-medium", 5, true),
-    ("Voxtral-Mini-4B-Realtime-2602", 6, false),
-    ("parakeet-tdt-0.6b-v3", 7, false),
-    ("parakeet-tdt-0.6b-v2", 8, false),
-    ("Qwen3-ASR-0.6B", 9, false),
-    ("Fun-ASR-MLT-Nano-2512", 10, false),
-];
-
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct CatalogRoot {
     schema: u32,
@@ -65,6 +59,63 @@ struct CatalogRoot {
     /// Benchmark results keyed by catalog id.
     #[serde(default)]
     results: HashMap<String, ModelResults>,
+    /// Medict's list order: catalog ids, best first.
+    #[serde(default)]
+    ranking: Vec<String>,
+    /// The small badged onboarding subset, as catalog ids.
+    #[serde(default)]
+    recommended: Vec<String>,
+    #[serde(default)]
+    loras: Vec<CatalogLora>,
+}
+
+/// A LoRA adapter on Hugging Face, in PEFT format.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CatalogLora {
+    /// Also the name of its folder.
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub repository: String,
+    pub revision: String,
+    pub license: Option<String>,
+    /// Catalog ids of the models it was made for.
+    pub models: Vec<String>,
+    pub files: Vec<LoraFile>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LoraFile {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+impl LoraFile {
+    /// The name it is saved with.
+    pub fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
+}
+
+impl CatalogLora {
+    /// Its id and files name what is written: nothing outside its folder.
+    fn is_safe(&self) -> bool {
+        !self.id.is_empty()
+            && !self.id.starts_with('.')
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+            && self
+                .files
+                .iter()
+                .all(|f| ["adapter_model.safetensors", "adapter_config.json"].contains(&f.name()))
+    }
+
+    pub fn size_bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
 }
 
 /// One model as written in `catalog.json`. Only the fields Medict needs are
@@ -146,7 +197,7 @@ impl CatalogModel {
             && KNOWN_ARCHES.contains(&self.family.as_str())
             && self
                 .default_file()
-                .is_some_and(|file| !file.filename.contains('/'))
+                .is_some_and(|file| !file.filename.contains(['/', '\\', ':']))
     }
 
     /// Files ordered largest first, so the list reads F32 → Q4 like the HF repo.
@@ -251,8 +302,8 @@ fn generated_description(model: &CatalogModel) -> String {
     }
 }
 
-impl From<&CatalogModel> for ModelDescriptor {
-    fn from(m: &CatalogModel) -> Self {
+impl CatalogRoot {
+    fn descriptor(&self, m: &CatalogModel) -> ModelDescriptor {
         // The default download file. Its name is folded into the id so a catalog
         // entry collides (dedups) with the very same file later discovered in
         // the HF cache — both compute `"{repo_id}/{filename}"`.
@@ -260,8 +311,8 @@ impl From<&CatalogModel> for ModelDescriptor {
         let default_filename = default_quant_file(&files, Some(&m.quant))
             .map(|f| f.filename.clone())
             .unwrap_or_default();
-        let ranking = MEDICT_RANKING.iter().find(|(id, _, _)| *id == m.id);
-        let results = ROOT.results.get(&m.id);
+        let rank = self.ranking.iter().position(|id| *id == m.id);
+        let results = self.results.get(&m.id);
 
         ModelDescriptor {
             id: format!("{}/{}", m.repository, default_filename),
@@ -292,29 +343,122 @@ impl From<&CatalogModel> for ModelDescriptor {
             // ModelInfo / the UI bars use 0.0–1.0.
             speed_score: speed_score(results) / 100.0,
             accuracy_score: accuracy_score(m, results) / 100.0,
-            recommended_rank: ranking.map(|(_, rank, _)| *rank),
-            recommended: ranking.is_some_and(|(_, _, recommended)| *recommended),
+            recommended_rank: rank.map(|i| i as u32 + 1),
+            recommended: self.recommended.contains(&m.id),
         }
     }
 }
 
-/// The raw parsed catalog. Kept alive (not consumed) so data that deliberately
-/// stays out of [`ModelDescriptor`] (mirrors, results) can
-/// be looked up separately.
-static ROOT: Lazy<CatalogRoot> = Lazy::new(|| {
-    let root: CatalogRoot = serde_json::from_str(include_str!("catalog.json"))
-        .expect("bundled catalog.json is valid JSON matching the catalog schema");
-    assert_eq!(
-        root.schema, SCHEMA,
-        "bundled catalog.json has an unsupported schema"
-    );
-    root
+/// A parsed catalog and what is looked up in it.
+#[derive(Default)]
+struct Catalog {
+    /// Kept for data that deliberately stays out of [`ModelDescriptor`]
+    /// (mirrors, results).
+    root: CatalogRoot,
+    models: Vec<ModelDescriptor>,
+    ranks: HashMap<String, u32>,
+    languages: HashSet<String>,
+}
+
+impl Catalog {
+    fn parse(json: &[u8]) -> Result<Catalog> {
+        let root: CatalogRoot = serde_json::from_slice(json)?;
+        ensure!(
+            root.schema == SCHEMA,
+            "unsupported catalog schema {}",
+            root.schema
+        );
+        let models: Vec<ModelDescriptor> = root
+            .models
+            .iter()
+            .filter(|m| m.is_offered())
+            .map(|m| root.descriptor(m))
+            .collect();
+        ensure!(!models.is_empty(), "the catalog offers no models");
+        Ok(Catalog {
+            ranks: models
+                .iter()
+                .filter_map(|d| d.recommended_rank.map(|r| (d.id.clone(), r)))
+                .collect(),
+            languages: root
+                .models
+                .iter()
+                .filter(|m| m.role == "asr")
+                .flat_map(|m| m.languages.iter().map(|l| language_identity(l)))
+                .collect(),
+            models,
+            root,
+        })
+    }
+
+    /// The newest readable one of `files`.
+    fn newest(files: &[PathBuf]) -> Option<Catalog> {
+        let mut files: Vec<_> = files
+            .iter()
+            .filter_map(|f| Some((std::fs::metadata(f).ok()?.modified().ok()?, f)))
+            .collect();
+        files.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+        files.into_iter().find_map(|(_, file)| {
+            std::fs::read(file)
+                .map_err(anyhow::Error::from)
+                .and_then(|json| Catalog::parse(&json))
+                .map_err(|e| warn!("Model catalog {} not used: {e:#}", file.display()))
+                .ok()
+        })
+    }
+}
+
+/// The catalog in use. Replaced ones are leaked, so that lookups can hand out
+/// `'static` references: a few hundred KB each time the published list changes.
+static CURRENT: Lazy<RwLock<&'static Catalog>> = Lazy::new(|| {
+    // Tests have no resources directory.
+    #[cfg(debug_assertions)]
+    let catalog = Catalog::newest(&[
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/models/catalog/catalog.json")
+    ]);
+    #[cfg(not(debug_assertions))]
+    let catalog = None;
+    RwLock::new(Box::leak(Box::new(catalog.unwrap_or_default())))
 });
+
+fn current() -> &'static Catalog {
+    *CURRENT.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn install(catalog: Catalog) {
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Box::leak(Box::new(catalog));
+}
+
+fn downloaded_file(paths: &Paths) -> PathBuf {
+    paths.data_dir.join(FILE_NAME)
+}
+
+/// Reads the installed catalog or the downloaded one, whichever is newer: an
+/// update of the program can bring a later list than the last download.
+pub(crate) fn load(paths: &Paths) {
+    match Catalog::newest(&[downloaded_file(paths), paths.resources_dir.join(FILE_NAME)]) {
+        Some(catalog) => install(catalog),
+        None => warn!("No model catalog in {}", paths.resources_dir.display()),
+    }
+}
+
+/// Keeps `json` as the downloaded catalog and uses it from now on. `false` if
+/// it is the one already kept; an unusable one changes nothing.
+pub(crate) fn update(paths: &Paths, json: &[u8]) -> Result<bool> {
+    let file = downloaded_file(paths);
+    if std::fs::read(&file).is_ok_and(|kept| kept == json) {
+        return Ok(false);
+    }
+    let catalog = Catalog::parse(json).context("the downloaded model catalog")?;
+    crate::settings::atomic_write(&file, json)?;
+    install(catalog);
+    Ok(true)
+}
 
 /// Transcription models: the only role Medict can load. Language ID, VAD and
 /// diarization models are published alongside them but produce no text.
 fn transcription_models() -> impl Iterator<Item = &'static CatalogModel> {
-    ROOT.models.iter().filter(|m| m.role == "asr")
+    current().root.models.iter().filter(|m| m.role == "asr")
 }
 
 /// FLEURS test error percentage for the exact catalog download and language.
@@ -326,37 +470,55 @@ pub fn fleurs_error(id: &str, language: &str) -> Option<f64> {
             && m.quant == "Q8_0"
             && m.default_file().is_some_and(|f| f.filename == filename)
     })?;
-    ROOT.results
+    current()
+        .root
+        .results
         .get(&model.id)?
         .accuracy
         .get(&language_identity(language))
         .map(|cell| cell.error)
 }
 
-/// Every language a transcription model in the catalog hears, as identities:
-/// the languages the frontend's picker offers (its `LANGUAGES`).
-static LANGUAGES: Lazy<HashSet<String>> = Lazy::new(|| {
-    transcription_models()
-        .flat_map(|m| m.languages.iter().map(|l| language_identity(l)))
-        .collect()
-});
-
 /// Whether the picker offers this language identity.
 pub fn offers_language(identity: &str) -> bool {
-    LANGUAGES.contains(identity)
+    current().languages.contains(identity)
+}
+
+/// The LoRAs made for a model, by its registry id (any of its quants).
+pub fn loras_for(model_id: &str) -> Vec<&'static CatalogLora> {
+    let root = &current().root;
+    let Some(model) = transcription_models().find(|m| {
+        model_id
+            .strip_prefix(m.repository.as_str())
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|file| m.files.values().any(|f| f.filename == file))
+    }) else {
+        return Vec::new();
+    };
+    root.loras
+        .iter()
+        .filter(|l| l.models.contains(&model.id) && l.is_safe())
+        .collect()
+}
+
+/// The LoRA with this id.
+pub fn lora(id: &str) -> Option<&'static CatalogLora> {
+    current()
+        .root
+        .loras
+        .iter()
+        .find(|l| l.id == id && l.is_safe())
 }
 
 /// Every transcription model Medict can download, normalised into descriptors.
-pub static CATALOG: Lazy<Vec<ModelDescriptor>> = Lazy::new(|| {
-    transcription_models()
-        .filter(|m| m.is_offered())
-        .map(ModelDescriptor::from)
-        .collect()
-});
+pub fn models() -> &'static [ModelDescriptor] {
+    &current().models
+}
 
 /// A mirror copy of a catalog model's file, with the expected content hash for
 /// end-to-end verification. Mirrors are untrusted bit-pipes: the sha256 here
-/// (from the catalog compiled into the binary) is the trust anchor.
+/// (from the catalog, which comes from Medict's own repository) is the trust
+/// anchor.
 pub struct MirrorFile {
     pub url: String,
     pub sha256: String,
@@ -422,8 +584,7 @@ pub fn file_in_catalog(
     filename: &str,
     repo_id: Option<&str>,
 ) -> Option<(&'static ModelDescriptor, &'static QuantFile)> {
-    let catalog: &'static Vec<ModelDescriptor> = Lazy::force(&CATALOG);
-    catalog.iter().find_map(|d| {
+    models().iter().find_map(|d| {
         if let Some(repo) = repo_id {
             match &d.source {
                 ModelSource::HuggingFace { repo_id: r, .. } if r == repo => {}
@@ -437,19 +598,10 @@ pub fn file_in_catalog(
     })
 }
 
-/// Editorial recommended rank keyed by descriptor id (the same id the model
-/// registry uses). Built once from the catalog.
-static RANK_BY_ID: Lazy<HashMap<String, u32>> = Lazy::new(|| {
-    CATALOG
-        .iter()
-        .filter_map(|d| d.recommended_rank.map(|r| (d.id.clone(), r)))
-        .collect()
-});
-
 /// Recommended rank for a model id (lower = higher priority). Returns
 /// `u32::MAX` for unranked/unknown ids so they sort last in an ascending sort.
 pub fn rank_of(model_id: &str) -> u32 {
-    RANK_BY_ID.get(model_id).copied().unwrap_or(u32::MAX)
+    current().ranks.get(model_id).copied().unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]
@@ -458,12 +610,12 @@ mod tests {
 
     #[test]
     fn catalog_parses_and_offers_models() {
-        assert!(!CATALOG.is_empty(), "bundled catalog should offer models");
+        assert!(!models().is_empty(), "the catalog should offer models");
     }
 
     #[test]
     fn ids_are_unique() {
-        let mut ids: Vec<&str> = CATALOG.iter().map(|d| d.id.as_str()).collect();
+        let mut ids: Vec<&str> = models().iter().map(|d| d.id.as_str()).collect();
         ids.sort_unstable();
         let before = ids.len();
         ids.dedup();
@@ -476,7 +628,7 @@ mod tests {
         // (sortformer) models are published but produce no transcription text.
         for arch in ["ecapa_tdnn", "silero_vad", "sortformer"] {
             assert!(
-                CATALOG
+                models()
                     .iter()
                     .all(|d| d.caps.architecture.as_deref() != Some(arch)),
                 "{arch} must not be in the transcription catalog"
@@ -491,7 +643,7 @@ mod tests {
                 && m.default_file().is_some_and(|f| !f.filename.contains('/'))
         }) {
             let id = format!("{}/{}", m.repository, m.default_file().unwrap().filename);
-            let desc = CATALOG
+            let desc = models()
                 .iter()
                 .find(|d| d.id == id)
                 .expect("ASR model is offered");
@@ -505,7 +657,7 @@ mod tests {
 
     #[test]
     fn scores_are_normalised_0_to_1() {
-        for d in CATALOG.iter() {
+        for d in models().iter() {
             assert!((0.0..=1.0).contains(&d.speed_score), "{} speed", d.id);
             assert!((0.0..=1.0).contains(&d.accuracy_score), "{} acc", d.id);
         }
@@ -513,30 +665,100 @@ mod tests {
 
     #[test]
     fn every_description_is_filled() {
-        for d in CATALOG.iter() {
+        for d in models().iter() {
             assert!(!d.description.is_empty(), "{}: empty description", d.id);
         }
     }
 
     #[test]
-    fn medict_ranking_names_offered_models() {
-        for (id, _, _) in MEDICT_RANKING {
+    fn ranking_names_offered_models() {
+        let root = &current().root;
+        assert!(!root.recommended.is_empty());
+        for id in root.ranking.iter().chain(&root.recommended) {
             let model = transcription_models()
                 .find(|m| m.id == *id)
                 .unwrap_or_else(|| panic!("ranked model {id} is not in the catalog"));
             assert!(model.is_offered(), "ranked model {id} is not offered");
         }
-        assert_eq!(
-            CATALOG.iter().filter(|d| d.recommended).count(),
-            MEDICT_RANKING.iter().filter(|(_, _, r)| *r).count()
-        );
+    }
+
+    #[test]
+    fn every_lora_is_for_an_offered_model_and_stays_in_its_folder() {
+        let loras = &current().root.loras;
+        assert!(!loras.is_empty());
+        let ids: HashSet<_> = loras.iter().map(|l| &l.id).collect();
+        assert_eq!(ids.len(), loras.len());
+        for l in loras {
+            assert!(l.is_safe() && l.files.len() == 2, "{}", l.id);
+            assert!(l.files.iter().all(|f| f.sha256.len() == 64), "{}", l.id);
+            for id in &l.models {
+                let model = transcription_models().find(|m| m.id == *id).unwrap();
+                let file = &model.default_file().unwrap().filename;
+                let registry_id = format!("{}/{file}", model.repository);
+                assert!(loras_for(&registry_id).iter().any(|o| o.id == l.id));
+            }
+        }
+        let large = "handy-computer/whisper-large-v3-gguf/whisper-large-v3-Q8_0.gguf";
+        assert!(loras_for(large)
+            .iter()
+            .any(|l| l.id == "whisper-large-v3-chileno-lora"));
+
+        let mut bad = loras[0].clone();
+        bad.id = "../models".into();
+        assert!(!bad.is_safe());
+        bad.id = "fine".into();
+        bad.files[0].path = "../chosen.json".into();
+        assert!(!bad.is_safe());
+    }
+
+    #[test]
+    fn an_unusable_download_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::in_dir(dir.path());
+        for json in [
+            "404: Not Found",
+            r#"{"schema": 3, "models": []}"#,
+            r#"{"schema": 2, "models": []}"#,
+        ] {
+            assert!(update(&paths, json.as_bytes()).is_err(), "{json}");
+        }
+        assert!(!downloaded_file(&paths).exists());
+        assert!(!models().is_empty());
+    }
+
+    #[test]
+    fn the_newest_readable_catalog_is_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/models/catalog/catalog.json");
+        let json = std::fs::read_to_string(source).unwrap();
+        let file = |name: &str, text: &str, age: u64| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            let time = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+            path
+        };
+        let files = [
+            file("old", &json, 300),
+            file("new", &json.replace("whisper-tiny.en", "renamed"), 200),
+            file("broken", "{", 100),
+            dir.path().join("missing"),
+        ];
+        let catalog = Catalog::newest(&files).unwrap();
+        assert!(catalog.root.models.iter().any(|m| m.id == "renamed"));
+        assert!(Catalog::newest(&files[2..]).is_none());
     }
 
     #[test]
     fn every_offered_model_has_mirror_fallbacks_with_hashes() {
         // The mirror fallback is the safety net for HF outages and blocked
         // networks; an offered entry without one silently loses that net.
-        for d in CATALOG.iter() {
+        for d in models().iter() {
             let mirrors = mirror_fallbacks(&d.id);
             assert!(!mirrors.is_empty(), "{}: no mirror fallbacks", d.id);
             for m in &mirrors {
@@ -549,7 +771,7 @@ mod tests {
 
     #[test]
     fn catalog_architectures_are_known_to_capability_probe() {
-        let missing: BTreeSet<&str> = CATALOG
+        let missing: BTreeSet<&str> = models()
             .iter()
             .filter_map(|d| d.caps.architecture.as_deref())
             .filter(|arch| !KNOWN_ARCHES.contains(arch))
@@ -564,10 +786,10 @@ mod tests {
 
     #[test]
     fn generated_descriptions_read_naturally() {
-        let gigaam = transcription_models()
-            .find(|m| m.id == "gigaam-v3-ctc")
+        let english = transcription_models()
+            .find(|m| m.id == "whisper-tiny.en")
             .unwrap();
-        assert!(generated_description(gigaam).starts_with("Russian speech-to-text"));
+        assert!(generated_description(english).starts_with("English speech-to-text"));
         let whisper = transcription_models()
             .find(|m| m.id == "whisper-tiny")
             .unwrap();
