@@ -73,7 +73,7 @@ The system font, at 14px (`default-font-size: 14px` on every app window). Do not
 | Page or wizard step title | 26px | 700 |
 | Title inside a card (profile, device) | 18px | 600 |
 | Wordmark | 17px | 700 |
-| Item title (model card) | 16px | 600 |
+| Item title (model, person) | 14px | 600 |
 | Live text in the overlay, About title | 15px | 400 / 600 |
 | Row label | 14px | 500 |
 | Block title, radio card title, primary button | 14px | 600 |
@@ -134,7 +134,8 @@ Rounder means bigger container. Pills and circles use half their height.
 
 | Control | Size |
 |---|---|
-| `Btn`, segment, filter pill | 36px high |
+| `Btn`, segment | 36px high |
+| `Btn` with `small`, filter pill | 30px high: only in dense lists and cards (Models page) |
 | `IconBtn` | 34 × 30px |
 | Notepad toolbar button | 30 × 28px |
 | `Toggle` | 44 × 24px |
@@ -194,7 +195,7 @@ Every interactive component defines all of these:
 
 ### Destructive actions
 
-Confirm in place, not in a modal window. The first click swaps the button for a `danger` confirmation that names the act ("Delete files?", "Delete everything?") next to a way out ("Keep", "Cancel"). In the notepad, the question goes in a `warn-soft` bar under the header. If it cannot be undone, say so in the hint.
+Confirm in place, not in a modal window. The first click swaps the button for a `danger` confirmation that names the act ("Delete?", "Delete everything?") next to a way out ("Keep", "Cancel"). In the notepad, the question goes in a `warn-soft` bar under the header. If it cannot be undone, say so in the hint.
 
 ### Progress and errors
 
@@ -202,7 +203,7 @@ Confirm in place, not in a modal window. The first click swaps the button for a 
 - Transcribing has no known length: three bouncing dots, never a fake percentage.
 - An error says what failed in translated text, then the technical detail. It appears in the window where the action was taken.
 - Background failures are a `Notice`. Core sends the code; `NoticeText` in `notice.slint` holds the title.
-- An empty list says so in a `Hint` ("No model matches these filters.").
+- An empty list says so in a `Hint` ("Nothing matches this search and these filters.").
 
 ## Motion
 
@@ -227,7 +228,7 @@ Page changes and hover are instant. Endless animations run only while their wind
 ## Text
 
 - Every user-facing string goes through `@tr("...")`, with the English text as the msgid and an entry in every `.po`. Product names, language names ("Español", "English") and units are the exception.
-- Sentence case: "Text and profiles", not "Text and Profiles". Notice titles (`notice.slint`) are the exception: they use title case. The app is always "medict", in lower case.
+- Sentence case: "Data and privacy", not "Data and Privacy". Notice titles (`notice.slint`) are the exception: they use title case. The app is always "medict", in lower case.
 - Plain words about what happens to the user, not how it works inside. A hint says what the setting does or when to use it, in one or two sentences.
 - Spanish addresses the user as "tú".
 - Use the `…` character, not three dots: for work in progress, and for an action that opens more questions ("Export…").
@@ -239,9 +240,17 @@ Page changes and hover are instant. Endless animations run only while their wind
 
 ### Settings window
 
-980 × 700px, at least 760 × 520px. A 240px `rail` sidebar (mark, what dictation uses now, tabs, privacy line, version), a hairline, and one scrolling page.
+1220 × 760px, at least 900 × 520px. A 240px `rail` sidebar, a hairline, and one scrolling page. The sidebar starts with the person who dictates (avatar, name and mode): it opens the list of people to switch, or add one. "My profile" comes next, then the pages that are the same for everyone on this computer, the privacy line and the version.
 
-A page is a `PageHeader` (title and one-line subtitle), then sections: `SectionTitle` above a `Card`. Settings apply at once. Only the profile editor has a Save button, because it edits a draft.
+A page is a `PageHeader` (title and one-line subtitle), then sections: `SectionTitle` above a `Card`. Settings apply at once: there is no Save button.
+
+**My profile.** A profile is a person, not a kind of dictation. What is theirs (language, model, microphone, shortcut, LoRAs, words, what medict learns from them) is on this page and changes with the person. How the text is written goes in their modes.
+
+**Models.** The page has the whole height: search, filters and the list; the chosen model in a 360px drawer on the right; and, while something is downloaded, a bar on `rail` with each download and the speed over the last minute.
+
+- Models and LoRAs share the list, as cards or rows, in two groups: on this computer, and available. A LoRA has a row for each model it is for, and a badge says it is one.
+- A model is used by one button, because there is one at a time. A LoRA has a `Toggle`, because several can be on.
+- When the page is too narrow for both, the drawer covers the list.
 
 ### Wizard
 
@@ -251,7 +260,7 @@ A page is a `PageHeader` (title and one-line subtitle), then sections: `SectionT
 
 760 × 580px, at least 560 × 360px. From top to bottom:
 
-1. Header on `surface`: dictate button, level, destination, profile, document actions, and Send as the only text `primary`.
+1. Header on `surface`: dictate button, level, destination, mode, document actions, and Send as the only text `primary`.
 2. Confirmation bar, when there is a question.
 3. Editor card with its toolbar. The border turns `accent` while the editor has the focus.
 4. Doubtful words, when there are any.
@@ -261,7 +270,7 @@ The dictate button is the floating microphone (`DictationFace`): the same 40px d
 
 ### Vocabulary and prompts
 
-1120 × 780px, at least 900 × 560px. Opened from the profile editor in Settings. The only place where vocabulary, contexts and instructions are edited.
+1120 × 780px, at least 900 × 560px. Opened from My profile in Settings. The only place where vocabulary, contexts and instructions are edited.
 
 - Header on `surface`: title, what the chosen model accepts, and the model picker. The picker changes what the window shows, not the model that dictates; a badge says whether it is the one in use.
 - Profiles on a 190px `rail`, three tabs in the middle (vocabulary, context, instruction), and on the right a preview of what the model receives.
@@ -271,7 +280,7 @@ The dictate button is the floating microphone (`DictationFace`): the same 40px d
 
 ### Text format
 
-1120 × 800px, at least 1040 × 560px so the four tab names fit, with the same frame as Vocabulary and prompts (`editor.slint`). Opened from the profile editor in Settings. The only place where punctuation, dictated commands, capitals, numbers, replacements and fillers are edited.
+1120 × 800px, at least 1040 × 560px so the four tab names fit, with the same frame as Vocabulary and prompts (`editor.slint`). Opened from My profile in Settings. The only place where punctuation, dictated commands, capitals, numbers, replacements and fillers are edited.
 
 - Four tabs: punctuation, numbers, replacements, cleanup. Every option works with every model: medict does what the model can't, and a line under the choice says who does it.
 - The user's own commands and replacements are rows edited in place, above medict's read-only lists. A built-in command replaced by one of the user's is `muted`, like one the mode doesn't follow.
@@ -291,7 +300,7 @@ The floating microphone starts at bottom centre. A 48px target handles click to 
 
 - The idle icon uses the full-colour medict mark. Recording, transcribing and warnings use light glyphs on a dark taskbar and dark glyphs on a light one.
 - The warning badge only marks the idle icon. The tooltip carries the notice title.
-- Order: the dictation action, then profile, notepad and anchor, a separator, Settings, Disable/Enable medict, Quit.
+- Order: the dictation action, then profile, mode, notepad and anchor, a separator, Settings, Disable/Enable medict, Quit.
 - While disabled the icon stays idle and the tooltip says so.
 
 ## Known deviations
@@ -299,11 +308,11 @@ The floating microphone starts at bottom centre. A 48px target handles click to 
 The current code breaks these rules. Do not copy them. Fixing one is a change of its own: do it when asked, not in passing.
 
 **Accessibility**
-- No keyboard focus: sidebar tabs (`settings/window.slint`), `FilterPill` (`settings/models.slint`), `IconButton` and profile rows (`settings/text.slint`), `CopyRow` and the doubtful-word chips (`notepad.slint`), and the "Other models" link (`wizard.slint`).
+- No keyboard focus: sidebar tabs (`settings/window.slint`), `FilterPill` (`settings/models.slint`), `CopyRow` and the doubtful-word chips (`notepad.slint`), and the "Other models" link (`wizard.slint`).
 - Under 3:1 on white: the toggle track when off (1.8, only without glass) and the unchecked `RadioCard` ring `#9AA4AE` (2.5).
 
 **Behaviour**
-- Confirmation order varies: `settings/models.slint` and `prompts.slint` put the destructive button first; `settings/privacy.slint` and `settings/text.slint` put it last.
+- Confirmation order varies: `prompts.slint` puts the destructive button first; the settings pages put it last.
 
 **Colour**
 - One-off literals that should be tokens or reuse one: `#C9D0D7` (`settings/devices.slint`), and `#C98A00`, `#BC2C28` and `#A82522` (`notepad.slint`).
@@ -311,7 +320,6 @@ The current code breaks these rules. Do not copy them. Fixing one is a change of
 **Components**
 - `Progress` (`settings/models.slint`), `Hint`, `Card` and `Divider` (through `settings/widgets.slint`) are imported by the wizard from the settings folder.
 - `FilterPill` fills with `text` when selected, unlike every other selected state, and `ButtonChip` (`settings/devices.slint`) has a glow when pressed.
-- `IconButton` in `settings/text.slint` duplicates `IconBtn`, and has no tooltip.
 - `settings/devices.slint` puts 22px between sections instead of 20px or 24px.
 
 **Text**

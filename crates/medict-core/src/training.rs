@@ -118,15 +118,15 @@ impl Training {
     }
 
     /// Trains an adapter for `model_id` (the file `model`, which hears
-    /// `languages`) in the background.
-    /// Fails if a run is in progress. `switched_on` runs when the new adapter
-    /// is to be used from now on.
+    /// `languages`) with the dictations of `profile_id`, in the background.
+    /// Fails if a run is in progress. `keep` stores the finished adapter.
     pub fn start(
         &self,
         model_id: &str,
         model: PathBuf,
         languages: Vec<String>,
-        switched_on: impl FnOnce() + Send + 'static,
+        profile_id: String,
+        keep: impl FnOnce(&Adapter) -> Result<()> + Send + 'static,
     ) -> Result<()> {
         let cancel = TrainingCancel::default();
         let progress = TrainingProgress {
@@ -154,7 +154,9 @@ impl Training {
         let model_id = model_id.to_string();
         let spawned = std::thread::Builder::new()
             .name("training".into())
-            .spawn(move || training.finish(&model_id, &model, &languages, &cancel, switched_on));
+            .spawn(move || {
+                training.finish(&model_id, &model, &languages, profile_id, &cancel, keep)
+            });
         if let Err(e) = spawned {
             *self.run() = None;
             self.host
@@ -169,15 +171,20 @@ impl Training {
         model_id: &str,
         model: &Path,
         languages: &[String],
+        profile_id: String,
         cancel: &TrainingCancel,
-        switched_on: impl FnOnce(),
+        keep: impl FnOnce(&Adapter) -> Result<()>,
     ) {
         let result = self
             .adapters
             .reserve()
             .map_err(Stop::from)
             .and_then(|(id, weights)| {
-                self.train(id, &weights, model_id, model, languages, cancel)
+                self.train(id, &weights, model_id, model, languages, profile_id, cancel)
+                    .and_then(|adapter| {
+                        keep(&adapter)?;
+                        Ok(adapter)
+                    })
                     .inspect_err(|_| {
                         // Not there unless training got to the end.
                         let _ = std::fs::remove_file(&weights);
@@ -193,9 +200,6 @@ impl Training {
                     adapter.errors_after,
                     adapter.held_out_words
                 );
-                if adapter.enabled {
-                    switched_on();
-                }
                 TrainingStatus::Finished(adapter)
             }
             Err(Stop::Cancelled) => {
@@ -212,6 +216,7 @@ impl Training {
         self.host.emit(CoreEvent::Training(status));
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn train(
         &self,
         id: String,
@@ -219,9 +224,12 @@ impl Training {
         model_id: &str,
         model: &Path,
         languages: &[String],
+        profile_id: String,
         cancel: &TrainingCancel,
     ) -> Result<Adapter, Stop> {
-        let TrainingPlan { train, held_out } = self.store.training_plan(model_id)?;
+        // Read first: another person may take over during the run.
+        let current = self.adapters.enabled_for(model_id, model);
+        let TrainingPlan { train, held_out } = self.store.training_plan(model_id, &profile_id)?;
         let base = ModelFile::of(model)?;
         let mut trainer = Trainer::start(cancel)?;
 
@@ -253,7 +261,6 @@ impl Training {
         use TrainingPhase::{MeasuringAfter, MeasuringBefore};
         // Against what the user dictates with now: a new adapter must not
         // replace a better one.
-        let current = self.adapters.enabled_for(model_id, model);
         let errors_before = self.measure(
             &mut trainer,
             model,
@@ -277,6 +284,7 @@ impl Training {
 
         let mut adapter = Adapter {
             id,
+            profile_id: Some(profile_id),
             model_id: model_id.to_string(),
             base,
             created_at: chrono::Utc::now().timestamp_millis(),
@@ -291,7 +299,6 @@ impl Training {
         if cancel.is_cancelled() {
             return Err(Stop::Cancelled);
         }
-        self.adapters.add(&adapter)?;
         Ok(adapter)
     }
 

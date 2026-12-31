@@ -265,8 +265,8 @@ export component NotepadWindow inherits Window {
     out property <int> anchor: editor.anchor-position-byte-offset;
     /// Dictation goes into the notepad.
     in-out property <bool> destination: true;
-    in property <[string]> profiles;
-    in-out property <int> profile-index;
+    in property <[string]> modes;
+    in-out property <int> mode-index;
     /// The window "Send" pastes into ("" when there is none yet).
     in property <string> target-name;
     in property <[DoubtfulWord]> doubtful;
@@ -295,8 +295,8 @@ export component NotepadWindow inherits Window {
     in property <image> corona;
     /// Mic level while recording, 0..1.
     in property <float> level;
-    /// The profile entry that means "the active profile" (for Rust).
-    out property <string> same-profile-label: @tr("Active profile");
+    /// The entry that means "the mode in use" (for Rust).
+    out property <string> same-mode-label: @tr("Mode in use");
     // View styles (only the look; Rust keeps them in the settings).
     /// 0 sans, 1 serif, 2 mono.
     in-out property <int> font-index;
@@ -322,7 +322,7 @@ export component NotepadWindow inherits Window {
     callback undo();
     callback redo();
     callback destination-toggled(bool);
-    callback profile-selected(int);
+    callback mode-selected(int);
     callback on-top-toggled(bool);
     callback send();
     callback copy-all();
@@ -409,7 +409,7 @@ export component NotepadWindow inherits Window {
                 overflow: elide;
             }
         }
-        // Header: dictation, destination, profile, send. Above the editor, so
+        // Header: dictation, destination, mode, send. Above the editor, so
         // the microphone's glow is not cut at its lower edge.
         Rectangle {
             z: 1;
@@ -453,10 +453,11 @@ export component NotepadWindow inherits Window {
                 }
                 ComboBox {
                     min-width: 150px;
-                    model: root.profiles;
-                    current-index <=> root.profile-index;
+                    accessible-label: @tr("Mode");
+                    model: root.modes;
+                    current-index <=> root.mode-index;
                     selected => {
-                        root.profile-selected(self.current-index);
+                        root.mode-selected(self.current-index);
                     }
                 }
                 Rectangle {

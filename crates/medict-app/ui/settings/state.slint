@@ -35,19 +35,52 @@ export struct LoraRow {
     on: bool,
 }
 
-/// A LoRA of the catalog that can be downloaded.
-export struct LoraOffer {
+/// A model or a LoRA on the Models page.
+export struct LibraryRow {
+    /// Of a LoRA: its file or folder name, or its id when it was trained here.
     id: string,
+    lora: bool,
     name: string,
     description: string,
+    /// Of a LoRA: the model it is for and its name (empty: none here takes it).
+    model: string,
+    model-name: string,
+    family: string,
+    languages: string,
+    language-count: int,
+    streaming: bool,
+    vocabulary: bool,
+    trainable: bool,
+    size-mb: int,
+    /// 0 when not measured.
+    error-percent: float,
+    /// Out of 10; 0 when not measured.
+    speed: int,
+    /// On this computer.
+    downloaded: bool,
     downloading: bool,
-    /// 0..1.
+    progress: float,
+    /// The model in use, or a LoRA its model uses.
+    on: bool,
+    /// Of a LoRA: from the catalog, from the user's folder or trained here.
+    source: int,
+    /// Of a trained one: wrong test words before and after.
+    errors-before: int,
+    errors-after: int,
+}
+
+export struct DownloadRow {
+    id: string,
+    name: string,
     progress: float,
 }
 
 export struct ProfileRow {
     id: string,
     name: string,
+    initials: string,
+    /// The mode in use.
+    mode: string,
     active: bool,
 }
 
@@ -130,12 +163,15 @@ export global SettingsState {
     out property <string> default-mic-label: @tr("System default");
     out property <string> profile-prefix: @tr("Profile");
     out property <string> new-profile-name: @tr("New profile");
+    out property <string> new-mode-name: @tr("New mode");
+    out property <string> no-context-label: @tr("None");
+    out property <string> choose-model-label: @tr("Choose a model");
     out property <[string]> fixed-action-labels: [
         @tr("Start / stop recording"),
         @tr("Hold to record"),
         @tr("Stop and paste"),
         @tr("Cancel"),
-        @tr("Next profile"),
+        @tr("Next mode"),
         @tr("Open / close the notepad"),
         @tr("Play / pause the dictation"),
         @tr("Stop playback"),
@@ -156,7 +192,6 @@ export global SettingsState {
     in-out property <string> shortcut;
     in-out property <bool> capturing: false;
     in-out property <int> activation: 2;
-    in-out property <int> language: 0;
     in-out property <bool> autostart: false;
     in-out property <bool> start-hidden: false;
     in-out property <bool> dark-mode: false;
@@ -167,7 +202,6 @@ export global SettingsState {
     callback set-microphone(int);
     callback capture-shortcut();
     callback set-activation(int);
-    callback set-language(int);
     callback set-autostart(bool);
     callback set-start-hidden(bool);
     callback set-dark-mode(bool);
@@ -177,55 +211,96 @@ export global SettingsState {
     callback set-use-device-microphone(bool);
 
     // Models
-    in property <[ModelRow]> models: [];
-    /// `models` as the Models page lists them: filtered and sorted.
-    in property <[ModelRow]> listed-models: [];
-    // The models are on screen: look for a newer list.
+    /// The Models page: what is on this computer and what can be downloaded,
+    /// filtered and sorted.
+    in property <[LibraryRow]> shelf: [];
+    in property <[LibraryRow]> store: [];
+    // The page is on screen: opens the model in use when there is room.
+    callback library-shown();
+    // Looks for a newer list.
     callback refresh-catalog();
-    callback download-model(string);
+    callback download(string, bool);
     callback cancel-download(string);
     callback select-model(string);
-    callback delete-model(string);
+    callback delete-item(LibraryRow);
+    callback toggle-lora(LibraryRow, bool);
+    /// Everything, models or LoRAs.
+    in-out property <int> library-kind: 0;
+    in-out property <string> library-search;
+    in-out property <bool> library-cards: true;
     /// The list's sort (index into the sort combo) and filters.
     in-out property <int> model-sort: 0;
     /// Filter choices; entry 0 is `model-any`.
     in property <[string]> model-languages: [];
-    in property <[string]> model-families: [];
     in-out property <int> model-language: 0;
-    in-out property <int> model-family: 0;
     in-out property <bool> model-downloaded: false;
     in-out property <bool> model-streaming: false;
     in-out property <bool> model-vocabulary: false;
     in-out property <bool> model-trainable: false;
-    out property <string> model-any: @tr("Any");
+    /// The language of the error percentages.
+    in property <string> error-language;
+    out property <string> model-any: @tr("Any language");
     callback model-query-changed();
-    callback move-model(int, int);
+    callback move-model(string, int);
+    /// The model in the drawer and its LoRAs.
+    in property <bool> detail-open: false;
+    in property <LibraryRow> detail;
+    in property <[LibraryRow]> detail-loras: [];
+    in property <int> detail-loras-on: 0;
+    callback open-detail(string);
+    callback close-detail();
+    /// What is being downloaded.
+    in property <[DownloadRow]> downloads: [];
+    in property <float> download-speed;
+    /// Seconds left; -1 while unknown.
+    in property <int> download-left: -1;
+    /// The speed over the last minute, drawn in 210 × 34.
+    in property <string> download-line;
+    in property <string> download-area;
 
-    // Text and profiles
+    // My profile
     in property <[ProfileRow]> profiles: [];
-    in-out property <string> editing-id;
-    in-out property <string> edit-name;
-    in-out property <int> edit-language: 1;
-    /// What the profile being edited has in the vocabulary window (as saved).
+    /// The one in use, shown on the page.
+    in property <string> profile-id;
+    in property <string> profile-name;
+    in property <string> profile-initials;
+    in-out property <int> profile-language: 1;
+    /// The downloaded models.
+    in property <[string]> profile-models: [];
+    in-out property <int> profile-model: -1;
     in property <int> own-words: 0;
+    /// The first of them.
+    in property <[string]> sample-words: [];
     in property <bool> pack-medical: false;
     in property <bool> pack-radiology: false;
-    in property <string> context-name;
-    /// The profile being edited has never been saved.
-    in property <bool> editing-new: false;
-    /// What it has in the text format window (as saved): automatic, dictated
-    /// or hybrid; digits, words or unchanged.
-    in property <int> punctuation: 0;
-    in property <int> numbers: 0;
     in property <int> own-replacements: 0;
+    in property <int> own-commands: 0;
+    in property <[string]> modes: [];
+    in-out property <int> mode-index: 0;
+    in property <string> mode-name;
+    /// Entry 0 is `no-context-label`.
+    in property <[string]> contexts: [];
+    in-out property <int> context-index: 0;
+    /// Automatic, dictated or hybrid.
+    in-out property <int> punctuation: 0;
+    /// Digits, words or unchanged.
+    in-out property <int> numbers: 0;
     callback activate-profile(string);
-    callback edit-profile(string);
     callback new-profile();
-    callback save-profile();
+    callback rename-profile(string);
     callback delete-profile();
-    /// Opens the vocabulary window on the profile being edited.
+    callback set-profile-language(int);
+    callback set-profile-model(int);
+    callback set-mode(int);
+    callback add-mode();
+    callback rename-mode(string);
+    callback delete-mode();
+    callback set-context(int);
+    callback set-punctuation(int);
+    callback set-numbers(int);
+    /// Opens the vocabulary window on this profile.
     callback open-prompts();
-    /// Opens the text format window on the profile being edited.
+    /// Opens the text format window on this profile.
     callback open-format();
 
     // Dictation devices
@@ -257,16 +332,12 @@ export global SettingsState {
     out property <string> processor-label: @tr("Processor (CPU)");
     /// What the loaded model runs on (empty: none loaded).
     in property <string> running-on;
-    /// The ones the selected model takes, and the catalog's for it.
+    /// The ones the selected model takes.
     in property <[LoraRow]> loras: [];
-    in property <[LoraOffer]> lora-offers: [];
     out property <string> trained-lora-prefix: @tr("Trained here");
-    /// Files in the folder that the selected model doesn't take.
-    in property <int> loras-unfit: 0;
     callback refresh-engine();
     callback set-compute-device(int);
     callback set-lora(int, bool);
-    callback download-lora(string);
     callback open-lora-folder();
     in-out property <int> chunk-target: 30;
     in-out property <int> chunk-min: 5;

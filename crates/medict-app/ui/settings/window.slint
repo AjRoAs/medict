@@ -2,11 +2,11 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { SettingsState } from "state.slint";
-import { ErrorBar, Keycap } from "widgets.slint";
-import { Theme, Icon, LogoMark } from "../theme.slint";
+import { ErrorBar, Avatar, Hint } from "widgets.slint";
+import { Theme, Icon, Divider } from "../theme.slint";
 import { GeneralPage } from "general.slint";
 import { ModelsPage } from "models.slint";
-import { TextPage } from "text.slint";
+import { ProfilePage } from "profile.slint";
 import { DevicesPage } from "devices.slint";
 import { AdvancedPage } from "advanced.slint";
 import { PrivacyPage } from "privacy.slint";
@@ -14,6 +14,228 @@ import { GlassBackdrop, WindowButtons } from "../frame.slint";
 import { Glass } from "../glass.slint";
 
 export { SettingsState, SettingsError } from "state.slint";
+
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> checked;
+    callback clicked();
+    height: 40px;
+    border-radius: 8px;
+    background: root.checked ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
+    drop-shadow-blur: root.checked ? 2px : 0px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: #10182814;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        root.clicked();
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: root.icon;
+                tint: root.checked ? Theme.text : Theme.text-2;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.label;
+            overflow: elide;
+            font-size: 14px;
+            color: root.checked ? Theme.text : Theme.text-2;
+            font-weight: root.checked ? 600 : 500;
+        }
+    }
+}
+
+/// A person in the menu of people.
+component PersonRow inherits Rectangle {
+    in property <string> name;
+    in property <string> initials;
+    in property <bool> active;
+    callback clicked();
+    height: 40px;
+    border-radius: 6px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    accessible-role: radio-button;
+    accessible-label: root.name;
+    accessible-checked: root.active;
+    accessible-action-default => {
+        root.clicked();
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                size: 26px;
+                initials: root.initials;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.name;
+            color: Theme.text;
+            font-weight: root.active ? 600 : 400;
+            overflow: elide;
+        }
+        if root.active: VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 14px;
+                height: 14px;
+                tint: Theme.accent-ink;
+                stroke-width: 2px;
+                commands: "M5 12l5 5l9-10";
+            }
+        }
+    }
+}
+
+/// Who is dictating and in which mode; opens the menu of people.
+component PersonButton inherits Rectangle {
+    /// A person was chosen or created: show their page.
+    callback changed-person();
+    private property <string> mode: @tr("Mode: {}", SettingsState.mode-name);
+    height: 54px;
+    border-radius: 10px;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus ? Theme.outline : Theme.card-border;
+    background: ta.pressed ? Theme.pressed : ta.has-hover ? Theme.ground : Theme.surface;
+    accessible-role: button;
+    accessible-label: SettingsState.profile-name;
+    accessible-description: root.mode;
+    accessible-action-default => {
+        people.show();
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                people.show();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                people.show();
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                initials: SettingsState.profile-initials;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: SettingsState.profile-name;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.mode;
+                font-size: 12px;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 14px;
+                height: 14px;
+                tint: Theme.muted;
+                stroke-width: 2px;
+                commands: "M8 9l4-4l4 4 M8 15l4 4l4-4";
+            }
+        }
+    }
+    people := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        Rectangle {
+            background: Theme.popup;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.control-border;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #1018282E;
+            VerticalLayout {
+                padding: 4px;
+                for p in SettingsState.profiles: PersonRow {
+                    name: p.name;
+                    initials: p.initials;
+                    active: p.active;
+                    clicked => {
+                        SettingsState.activate-profile(p.id);
+                        root.changed-person();
+                    }
+                }
+                Divider { }
+                Rectangle {
+                    height: 36px;
+                    border-radius: 6px;
+                    background: new-ta.has-hover ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: @tr("New profile");
+                    accessible-action-default => {
+                        SettingsState.new-profile();
+                        root.changed-person();
+                    }
+                    new-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            SettingsState.new-profile();
+                            root.changed-person();
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        Text {
+                            vertical-alignment: center;
+                            text: "+  " + @tr("New profile");
+                            color: Theme.text;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 component Sidebar inherits Rectangle {
     in property <string> version;
@@ -23,128 +245,81 @@ component Sidebar inherits Rectangle {
         padding: 20px;
         padding-left: 14px;
         padding-right: 14px;
-        spacing: 20px;
+        spacing: 16px;
 
         HorizontalLayout {
             padding-left: 6px;
-            spacing: 10px;
-            alignment: start;
-            LogoMark { }
-            VerticalLayout {
-                alignment: center;
-                Text {
-                    text: "medict";
-                    font-size: 17px;
-                    font-weight: 700;
-                    color: Theme.text;
-                }
-                Text {
-                    text: @tr("Offline dictation");
-                    font-size: 11px;
-                    color: Theme.muted;
-                }
+            Text {
+                text: "medict";
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
             }
         }
 
-        // What dictation will use right now.
-        Rectangle {
-            vertical-stretch: 0;
-            background: Theme.surface;
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: Theme.card-border;
-            // No spacing here: the hidden (not loaded) rows would still get it.
-            VerticalLayout {
-                padding: 12px;
-                for m in SettingsState.models: HorizontalLayout {
-                    visible: m.loaded;
-                    height: m.loaded ? self.preferred-height : 0px;
-                    padding-bottom: 8px;
-                    spacing: 8px;
-                    VerticalLayout {
-                        alignment: start;
-                        padding-top: 5px;
-                        Rectangle {
-                            width: 8px;
-                            height: 8px;
-                            border-radius: 4px;
-                            background: Theme.ok;
-                        }
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: m.name;
-                        font-size: 13px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        wrap: word-wrap;
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    Keycap {
-                        text: SettingsState.shortcut;
-                        font-size: 11px;
-                    }
-                    Text {
-                        vertical-alignment: center;
-                        text: @tr("to dictate");
-                        font-size: 11px;
-                        color: Theme.muted;
-                    }
-                }
+        PersonButton {
+            changed-person => {
+                root.page = 2;
             }
         }
 
         VerticalLayout {
             spacing: 2px;
-            for item[i] in [
-                { label: @tr("General"), icon: "M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M16 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M10 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z" },
-                { label: @tr("Models"), icon: "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4" },
-                { label: @tr("Text and profiles"), icon: "M4 6h16 M4 11h16 M4 16h10 M4 21h6" },
-                { label: @tr("Dictation microphones"), icon: "M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0v-6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v4" },
-                { label: @tr("Advanced"), icon: "M14.7 6.3a4 4 0 0 0-5.4 5.4l-6.3 6.3l3 3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5l-2.4-0.6l-0.6-2.4z" },
-                { label: @tr("Data and privacy"), icon: "M12 3l8 3v6c0 5-3.5 8-8 9c-4.5-1-8-4-8-9v-6z M9 12l2 2l4-4" },
-            ]: Rectangle {
-                height: 40px;
-                border-radius: 8px;
-                background: root.page == i ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
-                drop-shadow-blur: root.page == i ? 2px : 0px;
-                drop-shadow-offset-y: 1px;
-                drop-shadow-color: #10182814;
-                accessible-role: tab;
-                accessible-label: item.label;
-                accessible-checked: root.page == i;
-                accessible-action-default => {
-                    root.page = i;
+            Tab {
+                label: @tr("My profile");
+                icon: "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M5 20a7 7 0 0 1 14 0";
+                checked: root.page == 2;
+                clicked => {
+                    root.page = 2;
                 }
-                ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.page = i;
-                    }
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-top: 12px;
+                padding-bottom: 4px;
+                Hint {
+                    text: @tr("For everyone on this computer");
+                    font-size: 12px;
                 }
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 10px;
-                    VerticalLayout {
-                        alignment: center;
-                        Icon {
-                            commands: item.icon;
-                            tint: root.page == i ? Theme.text : Theme.text-2;
-                        }
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        vertical-alignment: center;
-                        text: item.label;
-                        overflow: elide;
-                        font-size: 14px;
-                        color: root.page == i ? Theme.text : Theme.text-2;
-                        font-weight: root.page == i ? 600 : 500;
-                    }
+            }
+            Tab {
+                label: @tr("General");
+                icon: "M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M16 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M10 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z";
+                checked: root.page == 0;
+                clicked => {
+                    root.page = 0;
+                }
+            }
+            Tab {
+                label: @tr("Models");
+                icon: "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4";
+                checked: root.page == 1;
+                clicked => {
+                    root.page = 1;
+                }
+            }
+            Tab {
+                label: @tr("Dictation microphones");
+                icon: "M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0v-6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v4";
+                checked: root.page == 3;
+                clicked => {
+                    root.page = 3;
+                }
+            }
+            Tab {
+                label: @tr("Advanced");
+                icon: "M14.7 6.3a4 4 0 0 0-5.4 5.4l-6.3 6.3l3 3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5l-2.4-0.6l-0.6-2.4z";
+                checked: root.page == 4;
+                clicked => {
+                    root.page = 4;
+                }
+            }
+            Tab {
+                label: @tr("Data and privacy");
+                icon: "M12 3l8 3v6c0 5-3.5 8-8 9c-4.5-1-8-4-8-9v-6z M9 12l2 2l4-4";
+                checked: root.page == 5;
+                clicked => {
+                    root.page = 5;
                 }
             }
         }
@@ -185,16 +360,17 @@ component Sidebar inherits Rectangle {
 export component SettingsWindow inherits Window {
     title: "medict";
     icon: @image-url("../../assets/icon.png");
-    preferred-width: 980px;
-    preferred-height: 700px;
-    min-width: 760px;
+    preferred-width: 1220px;
+    preferred-height: 760px;
+    min-width: 900px;
     min-height: 520px;
     background: Theme.window;
     no-frame: Glass.titlebar;
     default-font-size: 14px;
 
     in property <string> version;
-    in-out property <int> page: 0;
+    /// General, Models, My profile, Dictation microphones, Advanced, Data.
+    in-out property <int> page: 2;
 
     // The design is light only; keep the std widgets (lists, fields) light too.
     changed page => {
@@ -217,7 +393,17 @@ export component SettingsWindow inherits Window {
             width: 1px;
             background: Theme.line;
         }
-        VerticalLayout {
+        if root.page == 1: Rectangle {
+            // Placed by hand: what it shows depends on its width.
+            ModelsPage {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                room: parent.width;
+            }
+        }
+        if root.page != 1: VerticalLayout {
             padding-top: max(28px, Glass.bar + 4px);
             padding-left: 40px;
             padding-right: 16px;
@@ -229,8 +415,7 @@ export component SettingsWindow inherits Window {
                     padding-bottom: 32px;
                     alignment: start;
                     if root.page == 0: GeneralPage { }
-                    if root.page == 1: ModelsPage { }
-                    if root.page == 2: TextPage { }
+                    if root.page == 2: ProfilePage { }
                     if root.page == 3: DevicesPage { }
                     if root.page == 4: AdvancedPage {
                         version: root.version;

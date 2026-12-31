@@ -20,7 +20,6 @@ use crate::Tray;
 use log::{debug, info, warn};
 use medict_core::{
     ButtonAction, Core, CoreEvent, DictationInput, DictationState, InputSource, Notice, NoticeCode,
-    Profile,
 };
 use medict_devices::{DeviceEvent, DeviceId, DeviceInfo, DeviceMonitor, DictationButton, Led};
 use std::collections::BTreeMap;
@@ -30,7 +29,7 @@ use std::sync::{mpsc, Arc, Mutex, Weak};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ButtonCommand {
     Input(DictationInput),
-    NextProfile,
+    NextMode,
     SetProfile(String),
     ToggleNotepad,
     Play,
@@ -63,7 +62,7 @@ pub fn map_button(
         (ButtonAction::ToggleRecording, true) => input(DictationInput::Toggle(source())),
         (ButtonAction::StopAndPaste, true) if recording => input(DictationInput::Toggle(source())),
         (ButtonAction::Cancel, true) => input(DictationInput::Cancel(source())),
-        (ButtonAction::NextProfile, true) => Some(ButtonCommand::NextProfile),
+        (ButtonAction::NextMode, true) => Some(ButtonCommand::NextMode),
         (ButtonAction::SetProfile(id), true) => Some(ButtonCommand::SetProfile(id.clone())),
         (ButtonAction::ToggleNotepad, true) => Some(ButtonCommand::ToggleNotepad),
         (ButtonAction::PlayDictationAudio, true) => Some(ButtonCommand::Play),
@@ -75,16 +74,6 @@ pub fn map_button(
         (ButtonAction::ReviewLastDictation, true) => Some(ButtonCommand::ReviewLast),
         _ => None,
     }
-}
-
-/// The profile after `active` in list order, wrapping around (the first one
-/// when `active` isn't in the list).
-pub fn next_profile_id(profiles: &[Profile], active: &str) -> Option<String> {
-    let next = match profiles.iter().position(|p| p.id == active) {
-        Some(i) => (i + 1) % profiles.len(),
-        None => 0,
-    };
-    profiles.get(next).map(|p| p.id.clone())
 }
 
 /// Which device owns the current recording, for the disconnect rule.
@@ -209,8 +198,10 @@ fn core_event_loop(
             CoreEvent::Level(_) | CoreEvent::Spectrum(_) | CoreEvent::LiveText { .. } => {}
             CoreEvent::SettingsChanged | CoreEvent::ProfilesChanged => {
                 if let Some(core) = core.upgrade() {
-                    let items = tray::profile_items(&core.profiles(), &core.active_profile().id);
-                    let _ = tray.upgrade_in_event_loop(move |t| tray::apply_profiles(&t, items));
+                    let (profiles, active) = (core.profiles(), core.active_profile());
+                    let _ = tray.upgrade_in_event_loop(move |t| {
+                        tray::apply_profiles(&t, &profiles, &active);
+                    });
                 }
             }
             CoreEvent::DownloadProgress { .. }
@@ -304,10 +295,11 @@ fn device_event_loop(
                         lock(&session).on_device_input(&device, &input);
                         core.input(input);
                     }
-                    Some(ButtonCommand::NextProfile) => {
-                        let active = core.active_profile().id;
-                        if let Some(next) = next_profile_id(&core.profiles(), &active) {
-                            set_profile(&core, &next);
+                    Some(ButtonCommand::NextMode) => {
+                        let mode = core.active_profile().next_mode();
+                        match core.set_mode(&mode) {
+                            Ok(()) => info!("Mode changed"),
+                            Err(e) => warn!("Changing the mode: {e:#}"),
                         }
                     }
                     Some(ButtonCommand::SetProfile(id)) => set_profile(&core, &id),
@@ -426,10 +418,10 @@ mod tests {
             input(DictationInput::Cancel(src()))
         );
         assert_eq!(map(DictationButton::F4, false, true), None);
-        // F1 moves to the next profile.
+        // F1 moves to the next mode.
         assert_eq!(
             map(DictationButton::F1, true, false),
-            Some(ButtonCommand::NextProfile)
+            Some(ButtonCommand::NextMode)
         );
         assert_eq!(map(DictationButton::F1, false, false), None);
     }
@@ -514,18 +506,5 @@ mod tests {
         assert_eq!(led_for(false, true), Led::Standby);
         assert_eq!(led_for(true, false), Led::Off);
         assert_eq!(led_for(false, false), Led::Off);
-    }
-
-    #[test]
-    fn next_profile_cycles() {
-        let p = |id: &str| Profile {
-            id: id.into(),
-            ..Profile::general()
-        };
-        let profiles = vec![p("a"), p("b"), p("c")];
-        assert_eq!(next_profile_id(&profiles, "a").as_deref(), Some("b"));
-        assert_eq!(next_profile_id(&profiles, "c").as_deref(), Some("a"));
-        assert_eq!(next_profile_id(&profiles, "missing").as_deref(), Some("a"));
-        assert_eq!(next_profile_id(&[], "a"), None);
     }
 }

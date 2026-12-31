@@ -344,10 +344,7 @@ fn run(
 
     // Tray: initial contents, then the menu's callbacks.
     tray::apply(&tray, &tray::TrayModel::default());
-    tray::apply_profiles(
-        &tray,
-        tray::profile_items(&core.profiles(), &core.active_profile().id),
-    );
+    tray::apply_profiles(&tray, &core.profiles(), &core.active_profile());
     {
         let core = Arc::downgrade(&core);
         tray.on_toggle_dictation(move || {
@@ -362,6 +359,16 @@ fn run(
             if let Some(core) = core.upgrade() {
                 if let Err(e) = core.set_active_profile(&id) {
                     warn!("Selecting profile {id}: {e:#}");
+                }
+            }
+        });
+    }
+    {
+        let core = Arc::downgrade(&core);
+        tray.on_select_mode(move |mode| {
+            if let Some(core) = core.upgrade() {
+                if let Err(e) = core.set_mode(&mode) {
+                    warn!("Changing the mode: {e:#}");
                 }
             }
         });

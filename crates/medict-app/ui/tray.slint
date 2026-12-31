@@ -1,7 +1,7 @@
 // The tray icon and its menu (spec §6.1).
 //
 // Everything the tray shows is fed from Rust (`src/tray.rs`): the dictation
-// state, the active notice and the profile list. The icons are embedded in
+// state, the active notice, the profiles and the modes. The icons are embedded in
 // the binary with `@image-url`, so the tray never depends on files next to
 // the executable.
 
@@ -23,6 +23,8 @@ export component Tray inherits SystemTrayIcon {
     /// The taskbar is light, so the tray needs the dark glyphs.
     in property <bool> light-taskbar: false;
     in property <[ProfileItem]> profiles;
+    /// The modes of the profile in use.
+    in property <[ProfileItem]> modes;
     /// Dictation goes into the notepad.
     in property <bool> notepad: false;
     /// The anchored application; empty when there is no anchor.
@@ -32,6 +34,7 @@ export component Tray inherits SystemTrayIcon {
 
     callback toggle-dictation();
     callback select-profile(string);
+    callback select-mode(string);
     callback open-settings();
     callback open-notepad();
     callback anchor-field();
@@ -68,6 +71,15 @@ export component Tray inherits SystemTrayIcon {
                 checkable: true;
                 checked: profile.active;
                 activated => { root.select-profile(profile.id); }
+            }
+        }
+        Menu {
+            title: @tr("Mode");
+            for mode in root.modes: MenuItem {
+                title: mode.name;
+                checkable: true;
+                checked: mode.active;
+                activated => { root.select-mode(mode.id); }
             }
         }
         MenuItem {

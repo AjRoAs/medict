@@ -1,8 +1,10 @@
-//! Dictation profiles (`profiles/*.toml`).
+//! Profiles (`profiles/*.toml`): one per person who dictates. Each has one or
+//! more modes ("Reports", "Letters") that say how the text is written.
 
+use crate::adapters::LoraSelection;
 use crate::events::{CoreEvent, Notice, NoticeCode};
 use crate::host::Host;
-use crate::settings::atomic_write;
+use crate::settings::{atomic_write, Activation, Settings};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -126,6 +128,64 @@ pub struct OwnCommand {
     pub text: String,
 }
 
+/// How the text is written for one kind of dictation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mode {
+    pub name: String,
+    #[serde(default)]
+    pub punctuation: PunctuationMode,
+    #[serde(default)]
+    pub capitals: Capitals,
+    #[serde(default)]
+    pub numbers: NumberStyle,
+    #[serde(default)]
+    pub digit_kinds: DigitKinds,
+    #[serde(default)]
+    pub decimal_separator: Option<char>,
+    #[serde(default = "on")]
+    pub units: bool,
+    #[serde(default = "on")]
+    pub remove_fillers: bool,
+    #[serde(default = "on")]
+    pub collapse_repeats: bool,
+    #[serde(default)]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub instructions: BTreeMap<String, String>,
+}
+
+/// The settings a person takes along: while their profile is active they are
+/// the ones in [`Settings`] and the LoRA store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setup {
+    #[serde(default)]
+    pub microphone: Option<String>,
+    #[serde(default)]
+    pub use_device_microphone: bool,
+    pub shortcut: String,
+    pub activation: Activation,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub loras: LoraSelection,
+}
+
+impl Setup {
+    pub fn of(s: &Settings, loras: LoraSelection) -> Setup {
+        Setup {
+            microphone: s.microphone.clone(),
+            use_device_microphone: s.use_device_microphone,
+            shortcut: s.shortcut.clone(),
+            activation: s.activation,
+            model: s.model.clone(),
+            loras,
+        }
+    }
+}
+
+/// A person. The fields about the text format are those of the mode in use,
+/// so the text pipeline reads them without knowing about modes; the other
+/// modes wait in `other_modes`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     /// File name without `.toml`; not stored inside the file.
@@ -172,6 +232,21 @@ pub struct Profile {
     /// The instruction in use per model id; a model without one transcribes.
     #[serde(default)]
     pub instructions: BTreeMap<String, String>,
+    /// The mode in use. Names are unique within the profile.
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    /// Its place among the modes.
+    #[serde(default)]
+    pub mode_at: usize,
+    #[serde(default)]
+    pub other_modes: Vec<Mode>,
+    /// What the person had when they last left; `None` until then.
+    #[serde(default)]
+    pub setup: Option<Setup>,
+}
+
+fn default_mode() -> String {
+    "General".to_string()
 }
 
 fn default_language() -> String {
@@ -205,7 +280,139 @@ impl Profile {
             packs: Vec::new(),
             context: None,
             instructions: BTreeMap::new(),
+            mode: default_mode(),
+            mode_at: 0,
+            other_modes: Vec::new(),
+            setup: None,
         }
+    }
+
+    /// The mode in use, taken out of the profile's own fields.
+    fn current_mode(&self) -> Mode {
+        Mode {
+            name: self.mode.clone(),
+            punctuation: self.punctuation,
+            capitals: self.capitals,
+            numbers: self.numbers,
+            digit_kinds: self.digit_kinds,
+            decimal_separator: self.decimal_separator,
+            units: self.units,
+            remove_fillers: self.remove_fillers,
+            collapse_repeats: self.collapse_repeats,
+            context: self.context.clone(),
+            instructions: self.instructions.clone(),
+        }
+    }
+
+    /// Every mode, in the user's order.
+    pub fn modes(&self) -> Vec<Mode> {
+        let mut modes = self.other_modes.clone();
+        modes.insert(self.mode_at.min(modes.len()), self.current_mode());
+        modes
+    }
+
+    /// Where the mode in use is in [`modes`](Self::modes).
+    pub fn mode_index(&self) -> usize {
+        self.mode_at.min(self.other_modes.len())
+    }
+
+    /// Makes `modes[at]` the mode in use. Destructured so a new field can't
+    /// be forgotten.
+    fn put_modes(&mut self, mut modes: Vec<Mode>, at: usize) {
+        let Mode {
+            name,
+            punctuation,
+            capitals,
+            numbers,
+            digit_kinds,
+            decimal_separator,
+            units,
+            remove_fillers,
+            collapse_repeats,
+            context,
+            instructions,
+        } = modes.remove(at);
+        self.mode = name;
+        self.punctuation = punctuation;
+        self.capitals = capitals;
+        self.numbers = numbers;
+        self.digit_kinds = digit_kinds;
+        self.decimal_separator = decimal_separator;
+        self.units = units;
+        self.remove_fillers = remove_fillers;
+        self.collapse_repeats = collapse_repeats;
+        self.context = context;
+        self.instructions = instructions;
+        self.mode_at = at;
+        self.other_modes = modes;
+    }
+
+    /// Changes to the mode called `name`; `false` if there is none.
+    pub fn use_mode(&mut self, name: &str) -> bool {
+        let modes = self.modes();
+        let Some(at) = modes.iter().position(|m| m.name == name) else {
+            return false;
+        };
+        self.put_modes(modes, at);
+        true
+    }
+
+    /// The name of the mode after the one in use, wrapping around.
+    pub fn next_mode(&self) -> String {
+        let modes = self.modes();
+        modes[(self.mode_index() + 1) % modes.len()].name.clone()
+    }
+
+    fn unused_mode_name(&self, name: &str) -> String {
+        let taken = |n: &str| self.other_modes.iter().any(|m| m.name == n);
+        std::iter::once(name.to_string())
+            .chain((2..).map(|i| format!("{name} {i}")))
+            .find(|n| !taken(n) && *n != self.mode)
+            .unwrap_or_default()
+    }
+
+    /// Adds a mode that writes like the one in use, and changes to it.
+    pub fn add_mode(&mut self, name: &str) {
+        let mut modes = self.modes();
+        modes.push(Mode {
+            name: self.unused_mode_name(name),
+            ..self.current_mode()
+        });
+        let at = modes.len() - 1;
+        self.put_modes(modes, at);
+    }
+
+    /// Renames the mode in use; `false` if the name is empty or taken.
+    pub fn rename_mode(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() || self.other_modes.iter().any(|m| m.name == name) {
+            return false;
+        }
+        self.mode = name.to_string();
+        true
+    }
+
+    /// Deletes the mode in use and changes to the one before it; `false` if
+    /// it is the only one.
+    pub fn remove_mode(&mut self) -> bool {
+        if self.other_modes.is_empty() {
+            return false;
+        }
+        let at = self.mode_index().saturating_sub(1);
+        self.put_modes(self.other_modes.clone(), at);
+        true
+    }
+
+    /// Changes the mode called `name`, in use or not; `false` if there is
+    /// none. `f` sees the profile as if that mode were in use.
+    pub fn edit_mode(&mut self, name: &str, f: impl FnOnce(&mut Profile)) -> bool {
+        let in_use = self.mode.clone();
+        if !self.use_mode(name) {
+            return false;
+        }
+        f(self);
+        self.use_mode(&in_use);
+        true
     }
 
     /// What the engine is biased with: the profile's own words first (they
@@ -386,6 +593,55 @@ mod tests {
         let pack = packs::terms(packs::RADIOLOGY, "es");
         assert_eq!(vocab.len(), 2 + pack.len() - 1);
         assert!(!vocab.iter().any(|t| t == "ecotomografía"));
+    }
+
+    #[test]
+    fn a_file_from_before_the_modes_is_a_person_with_one_mode() {
+        let p: Profile = toml::from_str("name = \"General\"\npunctuation = \"dictated\"").unwrap();
+        assert_eq!(p.modes().len(), 1);
+        assert_eq!(p.mode, "General");
+        assert_eq!(p.modes()[0].punctuation, PunctuationMode::Dictated);
+        assert_eq!(p.setup, None);
+    }
+
+    #[test]
+    fn modes_keep_their_order_and_format() {
+        let names = |p: &Profile| p.modes().into_iter().map(|m| m.name).collect::<Vec<_>>();
+        let mut p = Profile::general();
+        p.vocabulary = vec!["Couinaud".into()];
+        assert!(!p.remove_mode());
+        p.add_mode("Informes");
+        p.numbers = NumberStyle::Words;
+        p.context = Some("tc".into());
+        p.add_mode("Informes");
+        assert_eq!(names(&p), ["General", "Informes", "Informes 2"]);
+        // A new mode starts like the one it was made from.
+        assert_eq!(p.numbers, NumberStyle::Words);
+        assert_eq!(p.next_mode(), "General");
+
+        assert!(p.use_mode("General"));
+        assert!(!p.use_mode("gone"));
+        assert_eq!(names(&p), ["General", "Informes", "Informes 2"]);
+        assert_eq!(
+            (p.numbers, p.context.as_deref()),
+            (NumberStyle::Digits, None)
+        );
+        assert_eq!(p.vocabulary, ["Couinaud"]);
+
+        assert!(!p.rename_mode("Informes") && !p.rename_mode(" "));
+        assert!(p.rename_mode(" Notas "));
+        assert!(p.edit_mode("Informes", |m| m.units = false));
+        assert!(!p.edit_mode("General", |_| ()));
+        assert_eq!((p.mode.as_str(), p.units), ("Notas", true));
+        assert!(!p.modes()[1].units);
+
+        // It survives the file.
+        let read: Profile = toml::from_str(&toml::to_string_pretty(&p).unwrap()).unwrap();
+        assert_eq!(read.modes(), p.modes());
+
+        assert!(p.use_mode("Informes 2") && p.remove_mode());
+        assert_eq!((p.mode.as_str(), p.mode_index()), ("Informes", 1));
+        assert_eq!(names(&p), ["Notas", "Informes"]);
     }
 
     #[test]

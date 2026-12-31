@@ -205,9 +205,6 @@ msgstr "Hold or press (automatic)"
 msgid "Language"
 msgstr "Language"
 
-msgid "Language the model listens for."
-msgstr "Language the model listens for."
-
 msgid "Automatic"
 msgstr "Automatic"
 
@@ -247,17 +244,11 @@ msgstr "Use this model"
 msgid "Delete"
 msgstr "Delete"
 
-msgid "Delete files?"
-msgstr "Delete files?"
-
 msgid "Keep"
 msgstr "Keep"
 
 msgid "Models"
 msgstr "Models"
-
-msgid "Models run on this computer. Streaming models show the text while you speak."
-msgstr "Models run on this computer. Streaming models show the text while you speak."
 
 msgid "System default"
 msgstr "System default"
@@ -274,29 +265,11 @@ msgstr "Hold to record"
 msgid "Stop and paste"
 msgstr "Stop and paste"
 
-msgid "Next profile"
-msgstr "Next profile"
-
 msgid "Nothing"
 msgstr "Nothing"
 
-msgid "Active"
-msgstr "Active"
-
-msgid "Make active"
-msgstr "Make active"
-
-msgid "Text and profiles"
-msgstr "Text and profiles"
-
-msgid "Edit profile"
-msgstr "Edit profile"
-
 msgid "Name"
 msgstr "Name"
-
-msgid "Profile language"
-msgstr "Profile language"
 
 msgid "Punctuation"
 msgstr "Punctuation"
@@ -324,9 +297,6 @@ msgstr "Delete profile"
 
 msgid "Delete this profile?"
 msgstr "Delete this profile?"
-
-msgid "Save profile"
-msgstr "Save profile"
 
 msgid "The shortcut could not be changed"
 msgstr "The shortcut could not be changed"
@@ -451,23 +421,11 @@ msgstr "All"
 msgid "Delete replacement"
 msgstr "Delete replacement"
 
-msgid "Downloaded"
-msgstr "Downloaded"
-
 msgid "Fine adjustments. The defaults suit almost everyone."
 msgstr "Fine adjustments. The defaults suit almost everyone."
 
-msgid "How medict hears you and how each dictation starts."
-msgstr "How medict hears you and how each dictation starts."
-
-msgid "In use · loaded"
-msgstr "In use · loaded"
-
 msgid "Live"
 msgstr "Live"
-
-msgid "Offline dictation"
-msgstr "Offline dictation"
 
 msgid "One press starts recording and another ends it. Handy for long dictations."
 msgstr "One press starts recording and another ends it. Handy for long dictations."
@@ -477,9 +435,6 @@ msgstr "Pastes through the clipboard and restores it afterwards."
 
 msgid "Records while you hold the shortcut; letting go transcribes."
 msgstr "Records while you hold the shortcut; letting go transcribes."
-
-msgid "Shortcut and activation"
-msgstr "Shortcut and activation"
 
 msgid "Switches to your SpeechMike or PowerMic as soon as it is plugged in."
 msgstr "Switches to your SpeechMike or PowerMic as soon as it is plugged in."
@@ -504,9 +459,6 @@ msgstr "Works in most programs."
 
 msgid "Your audio never leaves this computer"
 msgstr "Your audio never leaves this computer"
-
-msgid "to dictate"
-msgstr "to dictate"
 
 msgid "Dictation Not Saved to History"
 msgstr "Dictation Not Saved to History"
@@ -600,9 +552,6 @@ msgstr "Stop"
 
 msgid "Always on top"
 msgstr "Always on top"
-
-msgid "Active profile"
-msgstr "Active profile"
 
 msgid "Open / close the notepad"
 msgstr "Open / close the notepad"
@@ -772,9 +721,6 @@ msgstr "Exported {} dictations ({} examples, {} min) to {}"
 msgid "Playback"
 msgstr "Playback"
 
-msgid "Any"
-msgstr "Any"
-
 msgid "Trainable"
 msgstr "Trainable"
 
@@ -795,9 +741,6 @@ msgstr "Most languages"
 
 msgid "Type"
 msgstr "Type"
-
-msgid "No model matches these filters."
-msgstr "No model matches these filters."
 
 msgid "Stop dictation"
 msgstr "Stop dictation"
@@ -1178,17 +1121,6 @@ msgstr "Discard"
 msgid "Save"
 msgstr "Save"
 
-msgid "Save the profile to add its vocabulary."
-msgstr "Save the profile to add its vocabulary."
-
-msgid "{n} word of your own"
-msgid_plural "{n} words of your own"
-msgstr[0] "{n} word of your own"
-msgstr[1] "{n} words of your own"
-
-msgid "context “{}”"
-msgstr "context “{}”"
-
 msgid "Open"
 msgstr "Open"
 
@@ -1546,34 +1478,10 @@ msgstr "{} puts no signs. With “Automatic” the text comes out without punctu
 msgid "Use “Dictated”"
 msgstr "Use “Dictated”"
 
-msgid "Save the profile to set its format."
-msgstr "Save the profile to set its format."
-
-msgid "Automatic punctuation"
-msgstr "Automatic punctuation"
-
-msgid "Dictated punctuation"
-msgstr "Dictated punctuation"
-
-msgid "Hybrid punctuation"
-msgstr "Hybrid punctuation"
-
-msgid "numbers as digits"
-msgstr "numbers as digits"
-
-msgid "numbers in words"
-msgstr "numbers in words"
-
-msgid "numbers unchanged"
-msgstr "numbers unchanged"
-
 msgid "{n} replacement"
 msgid_plural "{n} replacements"
 msgstr[0] "{n} replacement"
 msgstr[1] "{n} replacements"
-
-msgid "A profile sets the language, vocabulary and text format applied to each dictation."
-msgstr "A profile sets the language, vocabulary and text format applied to each dictation."
 
 msgid "Dark mode"
 msgstr "Dark mode"
@@ -1591,29 +1499,11 @@ msgctxt "punctuation"
 msgid "Automatic"
 msgstr "Automatic"
 
-msgid "Model training"
-msgstr "Model training"
-
-msgid "Train the model with your corrections"
-msgstr "Train the model with your corrections"
-
-msgid "Train {} with your corrections"
-msgstr "Train {} with your corrections"
-
-msgid "Choose a model on the Models page first."
-msgstr "Choose a model on the Models page first."
-
 msgid "This model cannot be trained. The Models page can list the ones that can."
 msgstr "This model cannot be trained. The Models page can list the ones that can."
 
 msgid "Turn on the history of dictations: medict learns from the ones you correct."
 msgstr "Turn on the history of dictations: medict learns from the ones you correct."
-
-msgid "medict learns the words it got wrong from the dictations you corrected. Corrected examples: {} to learn from ({} needed) and {} to test the result ({} needed)."
-msgstr "medict learns the words it got wrong from the dictations you corrected. Corrected examples: {} to learn from ({} needed) and {} to test the result ({} needed)."
-
-msgid "Train…"
-msgstr "Train…"
 
 msgid "Your dictations contain patient data (voices and reports). Train only if you are allowed to use them for this. Nothing leaves this computer, but the result is saved unencrypted and keeps what it learned even if you delete the dictations later."
 msgstr "Your dictations contain patient data (voices and reports). Train only if you are allowed to use them for this. Nothing leaves this computer, but the result is saved unencrypted and keeps what it learned even if you delete the dictations later."
@@ -1683,15 +1573,6 @@ msgstr "Personal order"
 
 msgid "Lowest error"
 msgstr "Lowest error"
-
-msgid "Available to download"
-msgstr "Available to download"
-
-msgid "FLEURS error ({}): {}%"
-msgstr "FLEURS error ({}): {}%"
-
-msgid "FLEURS test: lower error is better. Choose a language to compare results. The default is English. Models without results come last in each group."
-msgstr "FLEURS test: lower error is better. Choose a language to compare results. The default is English. Models without results come last in each group."
 
 msgid "Use the arrows to reorder each group. Changes are saved automatically."
 msgstr "Use the arrows to reorder each group. Changes are saved automatically."
@@ -1777,29 +1658,214 @@ msgstr "A graphics card is usually faster with large models. Changes apply from 
 msgid "Now running on: {}."
 msgstr "Now running on: {}."
 
-msgid "LoRA folder"
-msgstr "LoRA folder"
-
-msgid "Copy your LoRAs here (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again."
-msgstr "Copy your LoRAs here (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again."
-
-msgid "Not listed because this model cannot use them: {}."
-msgstr "Not listed because this model cannot use them: {}."
-
 msgid "Open folder"
 msgstr "Open folder"
 
 msgid "LoRA adapters"
 msgstr "LoRA adapters"
 
-msgid "They adapt the model you dictate with to a vocabulary or a way of speaking. There are none for it yet."
-msgstr "They adapt the model you dictate with to a vocabulary or a way of speaking. There are none for it yet."
+msgid "Add mode"
+msgstr "Add mode"
 
-msgid "They adapt the model you dictate with to a vocabulary or a way of speaking. You can use several at once."
-msgstr "They adapt the model you dictate with to a vocabulary or a way of speaking. You can use several at once."
+msgid "Also: {}"
+msgstr "Also: {}"
 
-msgid "LoRA adapters to download"
-msgstr "LoRA adapters to download"
+msgid "Choose a model first."
+msgstr "Choose a model first."
 
-msgid "Made by others for the model you dictate with; medict has not measured them. Once downloaded, switch them on above."
-msgstr "Made by others for the model you dictate with; medict has not measured them. Once downloaded, switch them on above."
+msgid "Context the model reads"
+msgstr "Context the model reads"
+
+msgid "Delete mode"
+msgstr "Delete mode"
+
+msgid "Delete this mode?"
+msgstr "Delete this mode?"
+
+msgid "Digits"
+msgstr "Digits"
+
+msgid "Download one on the Models page."
+msgstr "Download one on the Models page."
+
+msgid "Each dictation you correct teaches medict how you speak. Corrected so far: {} to learn from ({} needed) and {} to test the result ({} needed)."
+msgstr "Each dictation you correct teaches medict how you speak. Corrected so far: {} to learn from ({} needed) and {} to test the result ({} needed)."
+
+msgid "Everything on this page is only yours and changes when you switch profiles."
+msgstr "Everything on this page is only yours and changes when you switch profiles."
+
+msgid "For everyone on this computer"
+msgstr "For everyone on this computer"
+
+msgid "How medict looks and starts on this computer."
+msgstr "How medict looks and starts on this computer."
+
+msgid "How you speak"
+msgstr "How you speak"
+
+msgid "How you start dictating"
+msgstr "How you start dictating"
+
+msgid "How you write, by mode"
+msgstr "How you write, by mode"
+
+msgid "Mode"
+msgstr "Mode"
+
+msgid "Mode in use"
+msgstr "Mode in use"
+
+msgid "Mode: {}"
+msgstr "Mode: {}"
+
+msgid "More format options"
+msgstr "More format options"
+
+msgid "My profile"
+msgstr "My profile"
+
+msgid "Name of the mode"
+msgstr "Name of the mode"
+
+msgid "New mode"
+msgstr "New mode"
+
+msgid "Next mode"
+msgstr "Next mode"
+
+msgid "None"
+msgstr "None"
+
+msgid "Profiles have no password: whoever uses this session of the computer can open them."
+msgstr "Profiles have no password: whoever uses this session of the computer can open them."
+
+msgid "Replacements and commands"
+msgstr "Replacements and commands"
+
+msgid "This deletes the vocabulary, the settings and what medict learned from the corrections of {}. The dictations are kept."
+msgstr "This deletes the vocabulary, the settings and what medict learned from the corrections of {}. The dictations are kept."
+
+msgid "Train with my corrections…"
+msgstr "Train with my corrections…"
+
+msgid "What medict learns from you"
+msgstr "What medict learns from you"
+
+msgid "Your name"
+msgstr "Your name"
+
+msgid "Your words"
+msgstr "Your words"
+
+msgid "medict can learn the words it got wrong from the dictations you corrected."
+msgstr "medict can learn the words it got wrong from the dictations you corrected."
+
+msgid "word of your own"
+msgid_plural "words of your own"
+msgstr[0] "word of your own"
+msgstr[1] "words of your own"
+
+msgid "{n} command"
+msgid_plural "{n} commands"
+msgstr[0] "{n} command"
+msgstr[1] "{n} commands"
+
+msgid "{n} corrected dictation"
+msgid_plural "{n} corrected dictations"
+msgstr[0] "{n} corrected dictation"
+msgstr[1] "{n} corrected dictations"
+
+msgid "Choose a model"
+msgstr "Choose a model"
+
+msgid "Any language"
+msgstr "Any language"
+
+msgid "Available"
+msgstr "Available"
+
+msgid "Cards"
+msgstr "Cards"
+
+msgid "Catalog"
+msgstr "Catalog"
+
+msgid "Delete?"
+msgstr "Delete?"
+
+msgid "Download speed over the last minute"
+msgstr "Download speed over the last minute"
+
+msgid "Error ({})"
+msgstr "Error ({})"
+
+msgid "FLEURS test: lower error is better. Without a language chosen, it is your profile's. Models without results come last in each group."
+msgstr "FLEURS test: lower error is better. Without a language chosen, it is your profile's. Models without results come last in each group."
+
+msgid "Languages"
+msgstr "Languages"
+
+msgid "List"
+msgstr "List"
+
+msgid "Look for new models"
+msgstr "Look for new models"
+
+msgid "No downloaded model takes it"
+msgstr "No downloaded model takes it"
+
+msgid "Nothing matches this search and these filters."
+msgstr "Nothing matches this search and these filters."
+
+msgid "On this computer"
+msgstr "On this computer"
+
+msgid "Search a model or a LoRA"
+msgstr "Search a model or a LoRA"
+
+msgid "Size"
+msgstr "Size"
+
+msgid "Speed"
+msgstr "Speed"
+
+msgid "There are none for this model yet. Copy yours to the folder (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again."
+msgstr "There are none for this model yet. Copy yours to the folder (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again."
+
+msgid "Use"
+msgstr "Use"
+
+msgid "You can use several at once. To add yours, copy them to the folder and check again. Those of the catalog were made by others; medict has not measured them."
+msgstr "You can use several at once. To add yours, copy them to the folder and check again. Those of the catalog were made by others; medict has not measured them."
+
+msgid "Your folder"
+msgstr "Your folder"
+
+msgid "errors {} → {}"
+msgstr "errors {} → {}"
+
+msgid "for {}"
+msgstr "for {}"
+
+msgid "{} GB"
+msgstr "{} GB"
+
+msgid "{} MB/s"
+msgstr "{} MB/s"
+
+msgid "{} in use"
+msgstr "{} in use"
+
+msgid "{} min left"
+msgstr "{} min left"
+
+msgid "{} s left"
+msgstr "{} s left"
+
+msgid "{}% error"
+msgstr "{}% error"
+
+msgid "{n} language"
+msgid_plural "{n} languages"
+msgstr[0] "{n} language"
+msgstr[1] "{n} languages"

@@ -45,15 +45,43 @@ fn copy_owned(from: &Profile, to: &mut Profile) {
     to.instructions = from.instructions.clone();
 }
 
+/// Readies the stored profile `new` to take the unsaved edits of `draft`
+/// (made over `old`): it shows the mode they were made in, even if another
+/// is in use by now. `false` when that mode is gone, and the edits with it.
+pub(crate) fn takes_edits(new: &mut Profile, old: &Profile, draft: &Profile) -> bool {
+    draft == old
+        || new.use_mode(&draft.mode)
+        // Not there but as many as before: it has another name.
+        || new.modes().len() == old.modes().len()
+}
+
+/// Saves with `copy` the edits of `edited` into the mode they were made in,
+/// whichever is in use.
+pub(crate) fn save_edits(
+    core: &Core,
+    edited: &Profile,
+    copy: fn(&Profile, &mut Profile),
+) -> anyhow::Result<()> {
+    let mut found = false;
+    core.update_profile(&edited.id, |p| {
+        found = p.edit_mode(&edited.mode, |p| copy(edited, p));
+    })?;
+    anyhow::ensure!(found, "the mode no longer exists");
+    Ok(())
+}
+
 impl Draft {
     /// Takes what is stored now, keeping the fields edited here.
-    fn refresh(&mut self, stored: Vec<Profile>, library: PromptLibrary) {
+    fn refresh(&mut self, mut stored: Vec<Profile>, library: PromptLibrary) {
         self.profiles = stored
-            .iter()
+            .iter_mut()
             .map(|new| {
-                let mut next = new.clone();
                 let find = |list: &[Profile]| list.iter().find(|p| p.id == new.id).cloned();
                 if let (Some(old), Some(draft)) = (find(&self.stored), find(&self.profiles)) {
+                    if !takes_edits(new, &old, &draft) {
+                        return new.clone();
+                    }
+                    let mut next = new.clone();
                     macro_rules! keep_edited {
                         ($($field:ident),*) => {
                             $(if draft.$field != old.$field {
@@ -62,8 +90,9 @@ impl Draft {
                         };
                     }
                     keep_edited!(vocabulary, packs, context, instructions);
+                    return next;
                 }
-                next
+                new.clone()
             })
             .collect();
         if self.library == self.stored_library {
@@ -571,7 +600,7 @@ impl Ui {
                     core.update_settings(|s| s.prompts = library)?;
                 }
                 for edited in &profiles {
-                    core.update_profile(&edited.id, |p| copy_owned(edited, p))?;
+                    save_edits(&core, edited, copy_owned)?;
                 }
                 Ok(())
             };
@@ -690,6 +719,7 @@ impl Ui {
             self.draft.profiles.iter().map(|p| EditorProfile {
                 name: p.name.as_str().into(),
                 language: bridge::language_index(&p.language),
+                mode: p.mode.as_str().into(),
                 active: p.id == self.active_profile,
             }),
         )));

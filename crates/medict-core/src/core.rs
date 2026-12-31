@@ -2,7 +2,7 @@
 //! manager, runs dictations, and reports everything as [`CoreEvent`]s on
 //! the channel [`Core::start`] returns.
 
-use crate::adapters::{Adapter, LoraChoices, LoraId};
+use crate::adapters::{Adapter, LoraEntry, LoraId, LoraSelection};
 use crate::audio::playback::Playback;
 use crate::audio::toolkit::VadPolicy;
 use crate::audio::{list_input_devices, recording_notice_code, AudioDevice, AudioRecordingManager};
@@ -10,12 +10,12 @@ use crate::dictation::{self, Dictation, DictationError, Pipeline};
 use crate::engine::{DeviceInfo, EngineSupervisor};
 use crate::events::{CoreEvent, DictationState, Notice, NoticeCode};
 use crate::host::{Host, Paths};
-use crate::models::catalog::{self, CatalogLora};
+use crate::models::catalog;
 use crate::models::{ModelInfo, ModelManager};
 use crate::output::{
     active_window_id, clipboard, focus_window, MainThread, Output, PasteConfig, PasteOutcome,
 };
-use crate::profiles::{Profile, ProfileStore};
+use crate::profiles::{Profile, ProfileStore, Setup};
 use crate::prompts::PromptCounter;
 use crate::settings::{apply_changes, Settings, SettingsStore};
 use crate::shortcuts::{self, Shortcuts};
@@ -373,9 +373,9 @@ impl Pipeline for CorePipeline {
         self.rm.last_input_silent()
     }
 
-    fn profile_id(&self) -> Option<String> {
+    fn mode(&self) -> Option<String> {
         self.destination.notepad()?;
-        self.settings.get().notepad.profile
+        self.settings.get().notepad.mode
     }
 
     fn record(&self, raw: &str, inserted: &str, profile: &Profile) {
@@ -734,6 +734,9 @@ pub struct Core {
     host: Host,
     settings: SettingsStore,
     profiles: ProfileStore,
+    /// Held while the active profile changes, so the settings and the LoRAs
+    /// in use always belong to it.
+    switching: Arc<Mutex<()>>,
     models: Arc<ModelManager>,
     tm: TranscriptionManager,
     rm: Arc<AudioRecordingManager>,
@@ -764,6 +767,9 @@ impl Core {
         let (host, events) = Host::new(paths);
         let settings = SettingsStore::load(&host);
         let profiles = ProfileStore::load(&host);
+        if let Err(e) = give_language_to_profiles(&settings, &profiles) {
+            warn!("Moving the language to the profiles: {e:#}");
+        }
         let models = Arc::new(ModelManager::new(host.clone(), settings.clone())?);
         let engine = Arc::new(EngineSupervisor::new(
             gpu_allowed && !transcribe_gpu_disabled_for_host(),
@@ -895,6 +901,7 @@ impl Core {
                 host,
                 settings,
                 profiles,
+                switching: Arc::default(),
                 models,
                 tm,
                 rm,
@@ -1083,10 +1090,14 @@ impl Core {
     /// How much there is to train model `id` with. Reads the store: call it
     /// off the UI thread.
     pub fn training_counts(&self, id: &str) -> Result<TrainingCounts> {
-        Ok(self.store.training_plan(id)?.counts())
+        Ok(self
+            .store
+            .training_plan(id, &self.active_profile().id)?
+            .counts())
     }
 
-    /// Trains the downloaded model `id` with the user's corrected dictations,
+    /// Trains the downloaded model `id` with the corrected dictations of the
+    /// active profile,
     /// in the background: news arrives as `Training` events. Reads the store:
     /// call it off the UI thread.
     pub fn start_training(&self, id: &str) -> Result<()> {
@@ -1103,12 +1114,47 @@ impl Core {
         if !self.training_counts(id)?.enough() {
             bail!("not enough corrected dictations");
         }
-        let tm = self.tm.clone();
+        let owner = self.active_profile().id;
+        let (tm, switching) = (self.tm.clone(), Arc::clone(&self.switching));
+        let (settings, profiles) = (self.settings.clone(), self.profiles.clone());
+        let keep = {
+            let owner = owner.clone();
+            move |adapter: &Adapter| {
+                let _switching = lock(&switching);
+                let active = dictation::active_profile(&settings.get(), &profiles);
+                if !adapter.enabled || active.id == owner {
+                    tm.adapters().add(adapter)?;
+                    if adapter.enabled {
+                        tm.reload_model_on_next_use();
+                    }
+                    return Ok(());
+                }
+                // Someone else is dictating: its owner finds it on return.
+                tm.adapters().add(&Adapter {
+                    enabled: false,
+                    ..adapter.clone()
+                })?;
+                let same_model: Vec<String> = tm
+                    .adapters()
+                    .list()
+                    .into_iter()
+                    .filter(|a| a.model_id == adapter.model_id)
+                    .map(|a| a.id)
+                    .collect();
+                profiles.update(&owner, |p| {
+                    if let Some(setup) = &mut p.setup {
+                        setup.loras.trained.retain(|id| !same_model.contains(id));
+                        setup.loras.trained.push(adapter.id.clone());
+                    }
+                })
+            }
+        };
         self.training.start(
             id,
             self.models.get_model_path(id)?,
             info.supported_languages,
-            move || tm.reload_model_on_next_use(),
+            owner,
+            keep,
         )
     }
 
@@ -1122,9 +1168,12 @@ impl Core {
         self.training.progress()
     }
 
-    /// Every trained adapter, newest first.
+    /// The trained adapters of the active profile, newest first.
     pub fn adapters(&self) -> Vec<Adapter> {
-        self.tm.adapters().list()
+        let profile = self.active_profile().id;
+        let mut adapters = self.tm.adapters().list();
+        adapters.retain(|a| a.is_for(&profile));
+        adapters
     }
 
     /// Switches an adapter on (and its model's other trained one off) or off, from
@@ -1135,35 +1184,108 @@ impl Core {
         Ok(())
     }
 
-    /// The LoRAs the selected model can use; none without a downloaded model.
-    /// Reads them: call it off the UI thread.
-    pub fn loras(&self) -> LoraChoices {
-        self.selected_model_file()
-            .map(|(id, path)| self.tm.adapters().choices(&id, &path))
-            .unwrap_or_default()
-    }
-
-    /// Makes the selected model use this LoRA too, or stop using it, from the
+    /// Makes a downloaded model use this LoRA too, or stop using it, from the
     /// next dictation on.
-    pub fn choose_lora(&self, lora: &LoraId, on: bool) -> Result<()> {
-        let (id, _) = self.selected_model_file().context("no model is selected")?;
-        self.tm.adapters().choose(&id, lora, on)?;
-        self.tm.reload_model_on_next_use();
+    pub fn choose_lora(&self, model_id: &str, lora: &LoraId, on: bool) -> Result<()> {
+        self.tm.adapters().choose(model_id, lora, on)?;
+        if self.settings.get().model.as_deref() == Some(model_id) {
+            self.tm.reload_model_on_next_use();
+        }
         Ok(())
     }
 
-    /// The LoRAs of the catalog made for the selected model that aren't in the
-    /// folder yet, and whether each is being downloaded.
-    pub fn lora_offers(&self) -> Vec<(&'static CatalogLora, bool)> {
-        let Some((id, _)) = self.selected_model_file() else {
-            return Vec::new();
+    /// Every LoRA the active profile can use or download, once per model it
+    /// is for, the selected model first. Reads the LoRAs: not for the UI
+    /// thread.
+    pub fn lora_library(&self) -> Vec<LoraEntry> {
+        let selected = self.settings.get().model;
+        let profile = self.active_profile().id;
+        let adapters = self.tm.adapters();
+        let (trained, folder) = (adapters.list(), adapters.folder());
+        let mut unused: Vec<&(String, u64)> = folder.iter().collect();
+        let mut models = self.models.get_available_models();
+        models.sort_by_key(|m| (selected.as_ref() != Some(&m.id), !m.is_downloaded));
+
+        let mut library = Vec::new();
+        for model in &models {
+            let path = match model.is_downloaded {
+                true => self.models.get_model_path(&model.id).ok(),
+                false => None,
+            };
+            let choices = path.map(|path| adapters.choices(&model.id, &path, &profile));
+            let mut add = |lora: LoraId, name: &str, size: u64| {
+                let ready = choices.as_ref();
+                library.push(LoraEntry {
+                    model: Some(model.id.clone()),
+                    catalog: catalog::lora(name),
+                    trained: trained.iter().find(|a| a.id == name).cloned(),
+                    on: ready.is_some_and(|c| c.current.contains(&lora)),
+                    lora,
+                    size,
+                    downloaded: true,
+                    downloading: false,
+                });
+            };
+            if let Some(choices) = &choices {
+                for (id, _) in &choices.trained {
+                    let size = adapters.trained_size(id);
+                    add(LoraId::Trained(id.clone()), id, size);
+                }
+                for (name, size) in &folder {
+                    if choices.files.contains(name) {
+                        add(LoraId::File(name.clone()), name, *size);
+                        unused.retain(|(n, _)| n != name);
+                    }
+                }
+            }
+            for offer in catalog::loras_for(&model.id) {
+                if folder.iter().any(|(name, _)| *name == offer.id) {
+                    continue;
+                }
+                library.push(LoraEntry {
+                    model: Some(model.id.clone()),
+                    lora: LoraId::File(offer.id.clone()),
+                    catalog: Some(offer),
+                    trained: None,
+                    size: offer.size_bytes(),
+                    on: false,
+                    downloaded: false,
+                    downloading: self.models.is_downloading(&offer.id),
+                });
+            }
+        }
+        library.extend(unused.into_iter().map(|(name, size)| LoraEntry {
+            model: None,
+            lora: LoraId::File(name.clone()),
+            catalog: catalog::lora(name),
+            trained: None,
+            size: *size,
+            on: false,
+            downloaded: true,
+            downloading: false,
+        }));
+        library
+    }
+
+    /// Deletes a LoRA, for every profile that used it.
+    pub fn delete_lora(&self, lora: &LoraId) -> Result<()> {
+        let name = match lora {
+            LoraId::Trained(id) => return self.delete_adapter(id),
+            LoraId::File(name) => name,
         };
-        let dir = self.tm.adapters().files_dir();
-        catalog::loras_for(&id)
-            .into_iter()
-            .filter(|l| !dir.join(&l.id).join("adapter_model.safetensors").exists())
-            .map(|l| (l, self.models.is_downloading(&l.id)))
-            .collect()
+        self.tm.adapters().delete_file(name)?;
+        self.tm.reload_model_on_next_use();
+        for p in self.profiles.list() {
+            let uses = |s: &Setup| s.loras.files.values().any(|names| names.contains(name));
+            if p.setup.as_ref().is_some_and(uses) {
+                self.profiles.update(&p.id, |p| {
+                    for names in p.setup.iter_mut().flat_map(|s| s.loras.files.values_mut()) {
+                        names.retain(|n| n != name);
+                    }
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// Starts downloading a LoRA of the catalog. Events as for
@@ -1178,12 +1300,6 @@ impl Core {
             }
         });
         Ok(())
-    }
-
-    fn selected_model_file(&self) -> Option<(String, std::path::PathBuf)> {
-        let id = self.settings.get().model?;
-        let path = self.models.get_model_path(&id).ok()?;
-        Some((id, path))
     }
 
     /// The folder the user puts LoRAs in, made if it isn't there.
@@ -1462,24 +1578,118 @@ impl Core {
         PromptCounter::open(&self.models.get_model_path(id)?)
     }
 
-    /// Deletes a profile; the last one can't be deleted. Deleting the active
-    /// profile makes the first remaining one active (emits `SettingsChanged`).
+    /// Deletes a profile and the adapters trained with its dictations; the
+    /// last one can't be deleted. Deleting the active profile first makes the
+    /// first remaining one active.
     pub fn delete_profile(&self, id: &str) -> Result<()> {
+        if self.training().is_some() {
+            bail!("a training run is in progress");
+        }
+        if self.active_profile().id == id {
+            let others = self.profiles.list();
+            let other = others.iter().find(|p| p.id != id);
+            self.set_active_profile(&other.context("cannot delete the last profile")?.id)?;
+        }
         self.profiles.delete(id)?;
-        if self.settings.get().active_profile == id {
-            let fallback = dictation::active_profile(&self.settings.get(), &self.profiles);
-            self.settings.update(|s| s.active_profile = fallback.id)?;
+        for adapter in self.tm.adapters().list() {
+            if adapter.profile_id.as_deref() == Some(id) {
+                self.tm.adapters().delete(&adapter.id)?;
+            }
         }
         Ok(())
     }
 
-    /// Makes `id` the active profile.
+    /// Makes `id` the active profile: the person leaving keeps their model,
+    /// LoRAs, microphone and shortcut, and those of `id` come into use. One
+    /// who never dictated starts with the current ones. If it can't be done
+    /// (say, a dictation is using the model), nothing changes.
     pub fn set_active_profile(&self, id: &str) -> Result<()> {
-        if self.profiles.get(id).is_none() {
-            bail!("profile {id:?} does not exist");
+        let _switching = lock(&self.switching);
+        let next = self
+            .profiles
+            .get(id)
+            .with_context(|| format!("profile {id:?} does not exist"))?;
+        let leaving = self.active_profile().id;
+        if leaving == id {
+            self.settings
+                .update(|s| s.active_profile = id.to_string())?;
+            return Ok(());
         }
-        self.settings
-            .update(|s| s.active_profile = id.to_string())?;
+        let adapters = self.tm.adapters();
+        let before = adapters.selection();
+        let setup = Setup::of(&self.settings.get(), before.clone());
+        self.profiles.update(&leaving, |p| p.setup = Some(setup))?;
+
+        let loras = match &next.setup {
+            Some(setup) => setup.loras.clone(),
+            None => LoraSelection {
+                files: before.files.clone(),
+                trained: adapters
+                    .list()
+                    .into_iter()
+                    .filter(|a| a.enabled && a.is_for(id))
+                    .map(|a| a.id)
+                    .collect(),
+            },
+        };
+        // Before the settings: a change of model loads it with its LoRAs.
+        let model = self.settings.get().model;
+        let switched = adapters.select(&loras).and_then(|()| {
+            self.update_settings(|s| {
+                s.active_profile = id.to_string();
+                if let Some(setup) = next.setup {
+                    s.microphone = setup.microphone;
+                    s.use_device_microphone = setup.use_device_microphone;
+                    s.shortcut = setup.shortcut;
+                    s.activation = setup.activation;
+                    // One deleted since: the current one stays.
+                    let there = |id: &String| {
+                        let info = self.models.get_model_info(id);
+                        info.is_some_and(|m| m.is_downloaded)
+                    };
+                    if let Some(model) = setup.model.filter(there) {
+                        s.model = Some(model);
+                    }
+                }
+            })
+        });
+        if let Err(e) = switched {
+            if let Err(e) = adapters.select(&before) {
+                warn!("Could not restore the LoRAs in use: {e:#}");
+            }
+            return Err(e);
+        }
+        if loras != before && self.settings.get().model == model {
+            self.tm.reload_model_on_next_use();
+        }
+        Ok(())
+    }
+
+    /// Renames the mode in use of the active profile; the notepad keeps using
+    /// it if it did.
+    pub fn rename_mode(&self, name: &str) -> Result<()> {
+        let profile = self.active_profile();
+        let mut renamed = false;
+        self.profiles
+            .update(&profile.id, |p| renamed = p.rename_mode(name))?;
+        if !renamed {
+            bail!("the name {name:?} is empty or taken");
+        }
+        if self.settings.get().notepad.mode.as_deref() == Some(profile.mode.as_str()) {
+            let name = name.trim().to_string();
+            self.settings.update(|s| s.notepad.mode = Some(name))?;
+        }
+        Ok(())
+    }
+
+    /// Changes the active profile to its mode `name`.
+    pub fn set_mode(&self, name: &str) -> Result<()> {
+        let mut found = false;
+        self.profiles
+            .update(&self.active_profile().id, |p| found = p.use_mode(name))?;
+        if !found {
+            bail!("mode {name:?} does not exist");
+        }
         Ok(())
     }
 
@@ -1612,4 +1822,18 @@ impl Core {
         drop(self.host);
         info!("Core stopped");
     }
+}
+
+/// The language was a setting of the computer that profiles on automatic
+/// followed; now it is only theirs. They keep the one they were getting.
+fn give_language_to_profiles(settings: &SettingsStore, profiles: &ProfileStore) -> Result<()> {
+    let language = settings.get().language;
+    if !matches!(language.as_str(), "es" | "en") {
+        return Ok(());
+    }
+    for p in profiles.list().iter().filter(|p| p.language == "auto") {
+        profiles.update(&p.id, |p| p.language = language.clone())?;
+    }
+    settings.update(|s| s.language = "auto".into())?;
+    Ok(())
 }

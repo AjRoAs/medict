@@ -364,8 +364,8 @@ struct Notepad {
     draft_loaded: bool,
     ticks: u32,
     timer: Timer,
-    /// Profile ids behind the combo box entries (`None`: the active one).
-    profile_ids: Vec<Option<String>>,
+    /// Modes behind the combo box entries (`None`: the one in use).
+    modes: Vec<Option<String>>,
     alive: Arc<AtomicBool>,
     sending: bool,
     /// The dictation playing and the word of it selected as it sounds.
@@ -535,7 +535,7 @@ pub fn install(window: NotepadWindow, core: Weak<Core>, data_dir: PathBuf) {
         draft_loaded: false,
         ticks: 0,
         timer: Timer::default(),
-        profile_ids: Vec::new(),
+        modes: Vec::new(),
         alive: Arc::new(AtomicBool::new(false)),
         sending: false,
         playing: None,
@@ -643,8 +643,8 @@ fn connect(w: &NotepadWindow) {
             }
         });
     });
-    w.on_profile_selected(|i| {
-        on_ui(move |n| n.select_profile(i));
+    w.on_mode_selected(|i| {
+        on_ui(move |n| n.select_mode(i));
     });
     w.on_on_top_toggled(|on| {
         on_ui(move |n| n.update_settings(move |s| s.notepad.always_on_top = on));
@@ -889,7 +889,7 @@ impl Notepad {
         self.window.set_saved(true);
     }
 
-    /// Settings and profiles shown in the window.
+    /// Settings and modes shown in the window.
     fn refresh_settings(&mut self) {
         let Some(core) = self.core.upgrade() else {
             return;
@@ -897,22 +897,21 @@ impl Notepad {
         // The profile, its vocabulary or its packs may have changed.
         self.speller = None;
         let settings = core.settings();
-        let profiles = core.profiles();
-        let mut labels: Vec<SharedString> = vec![self.window.get_same_profile_label()];
-        self.profile_ids = vec![None];
-        for p in &profiles {
-            labels.push(p.name.as_str().into());
-            self.profile_ids.push(Some(p.id.clone()));
+        let mut labels: Vec<SharedString> = vec![self.window.get_same_mode_label()];
+        self.modes = vec![None];
+        for m in core.active_profile().modes() {
+            labels.push(m.name.as_str().into());
+            self.modes.push(Some(m.name));
         }
         let index = settings
             .notepad
-            .profile
+            .mode
             .as_ref()
-            .and_then(|id| self.profile_ids.iter().position(|p| p.as_ref() == Some(id)))
+            .and_then(|mode| self.modes.iter().position(|m| m.as_ref() == Some(mode)))
             .unwrap_or(0);
         self.window
-            .set_profiles(ModelRc::from(Rc::new(VecModel::from(labels))));
-        self.window.set_profile_index(index as i32);
+            .set_modes(ModelRc::from(Rc::new(VecModel::from(labels))));
+        self.window.set_mode_index(index as i32);
         self.window.set_on_top(settings.notepad.always_on_top);
         self.window
             .set_store_enabled(settings.recording_store.enabled);
@@ -1008,12 +1007,12 @@ impl Notepad {
         self.window.invoke_focus_editor();
     }
 
-    fn select_profile(&mut self, index: i32) {
-        let id = usize::try_from(index)
+    fn select_mode(&mut self, index: i32) {
+        let mode = usize::try_from(index)
             .ok()
-            .and_then(|i| self.profile_ids.get(i).cloned())
+            .and_then(|i| self.modes.get(i).cloned())
             .flatten();
-        self.update_settings(move |s| s.notepad.profile = id);
+        self.update_settings(move |s| s.notepad.mode = mode);
     }
 
     fn update_settings(&self, f: impl FnOnce(&mut medict_core::Settings)) {
@@ -1201,20 +1200,10 @@ impl Notepad {
         self.refresh_spelling();
     }
 
-    /// The profile the notepad dictates with: its own choice, else the
-    /// active one.
-    fn profile(&self, core: &Core) -> medict_core::Profile {
-        core.settings()
-            .notepad
-            .profile
-            .and_then(|id| core.profiles().into_iter().find(|p| p.id == id))
-            .unwrap_or_else(|| core.active_profile())
-    }
-
     fn speller(&mut self) -> Option<&Speller> {
         if self.speller.is_none() {
             let core = self.core.upgrade()?;
-            let profile = self.profile(&core);
+            let profile = core.active_profile();
             let known = profile.engine_vocabulary();
             let known = known.iter().chain(&self.personal).map(String::as_str);
             self.speller = Some(Speller::new(&profile.language, known));

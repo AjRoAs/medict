@@ -14,9 +14,9 @@ use medict_core::engine::{is_worker_invocation, run_worker, EngineSupervisor};
 use medict_core::models::ModelManager;
 use medict_core::transcription::{transcribe_gpu_disabled_for_host, TranscriptionManager};
 use medict_core::{
-    Core, CoreConfig, CoreEvent, DictationInput, DictationState, Host, InlineMainThread,
-    InputSource, Notice, NoticeCode, NoticeLevel, Paths, Profile, ProfileStore, SettingsStore,
-    StreamingOutput,
+    Activation, Core, CoreConfig, CoreEvent, DictationInput, DictationState, Host,
+    InlineMainThread, InputSource, Notice, NoticeCode, NoticeLevel, Paths, Profile, ProfileStore,
+    SettingsStore, StreamingOutput,
 };
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -43,12 +43,31 @@ fn core_facade_round_trip() {
     // Hermetic: no model from the user's Hugging Face cache, so nothing is
     // auto-selected, loaded or recorded.
     std::env::set_var("HF_HOME", tmp.path().join("hf"));
+    {
+        // From when the language was a setting of the computer.
+        let (host, _rx) = Host::new(Paths::in_dir(tmp.path()));
+        SettingsStore::load(&host)
+            .update(|s| s.language = "en".into())
+            .unwrap();
+        let mut auto = Profile::general();
+        auto.id = "auto".into();
+        auto.language = "auto".into();
+        ProfileStore::load(&host).save(auto).unwrap();
+    }
     let (core, rx) = Core::start(CoreConfig {
         paths: Paths::in_dir(tmp.path()),
         main_thread: Arc::new(InlineMainThread),
         gpu_allowed: false,
     })
     .expect("core starts");
+    let language = |id: &str| {
+        let p = core.profiles().into_iter().find(|p| p.id == id);
+        p.expect("profile").language
+    };
+    assert_eq!(language("auto"), "en", "keeps the one it was getting");
+    assert_eq!(language("general"), "es");
+    assert_eq!(core.settings().language, "auto");
+    core.delete_profile("auto").unwrap();
 
     // Profiles.
     assert!(core.profiles().iter().any(|p| p.id == "general"));
@@ -60,6 +79,34 @@ fn core_facade_round_trip() {
     assert_eq!(core.settings().active_profile, "cardio");
     assert_eq!(core.active_profile().id, "cardio");
     assert!(core.set_active_profile("missing").is_err());
+    // The one who arrives finds their settings, not those of the one who left.
+    core.update_settings(|s| {
+        s.microphone = Some("SpeechMike".into());
+        s.activation = Activation::Hold;
+        s.dark_mode = true;
+    })
+    .unwrap();
+    core.set_active_profile("general").unwrap();
+    let general = core.settings();
+    assert_eq!(general.microphone, None);
+    assert_ne!(general.activation, Activation::Hold);
+    assert!(general.dark_mode, "of the computer, not of the person");
+    core.set_active_profile("cardio").unwrap();
+    assert_eq!(core.settings().microphone.as_deref(), Some("SpeechMike"));
+    assert_eq!(core.settings().activation, Activation::Hold);
+
+    // Modes, and a notepad mode that follows its new name.
+    core.update_profile("cardio", |p| p.add_mode("Informes"))
+        .unwrap();
+    core.update_settings(|s| s.notepad.mode = Some("Informes".into()))
+        .unwrap();
+    core.rename_mode("Notas").unwrap();
+    assert_eq!(core.settings().notepad.mode.as_deref(), Some("Notas"));
+    assert!(core.rename_mode("General").is_err(), "taken");
+    core.set_mode("General").unwrap();
+    assert_eq!(core.active_profile().mode, "General");
+    assert!(core.set_mode("Informes").is_err());
+
     // Deleting the active profile makes the fallback active, saved.
     while rx.try_recv().is_ok() {}
     core.delete_profile("cardio").unwrap();

@@ -99,6 +99,23 @@ export component Keycap inherits Rectangle {
     }
 }
 
+/// The initials of a person in a circle.
+export component Avatar inherits Rectangle {
+    in property <string> initials;
+    in property <length> size: 32px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: Theme.accent;
+    accessible-role: none;
+    Text {
+        text: root.initials;
+        font-size: root.size * 0.4;
+        font-weight: 600;
+        color: #FFFFFF;
+    }
+}
+
 /// The last failed action: a translated title plus the detail from Rust.
 export component ErrorBar inherits Rectangle {
     private property <string> title: SettingsState.error == SettingsError.shortcut ? @tr("The shortcut could not be changed")

@@ -1,7 +1,35 @@
-import { ComboBox } from "std-widgets.slint";
-import { SettingsState, ModelRow } from "state.slint";
-import { PageHeader, Hint, SectionTitle } from "widgets.slint";
-import { Theme, Btn, Badge, Card, TipIconBtn } from "../theme.slint";
+// The Models page: every model and LoRA in one searchable list, the chosen
+// model in a drawer and the downloads at the bottom.
+
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { SettingsState, LibraryRow } from "state.slint";
+import { Hint, SectionTitle, ErrorBar } from "widgets.slint";
+import { Theme, Btn, Badge, Card, Divider, Icon, IconBtn, TipIconBtn, Toggle, Segmented } from "../theme.slint";
+import { Glass } from "../glass.slint";
+
+global Glyph {
+    out property <string> bin: "M4 7h16 M9 7v-3h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5";
+    out property <string> cross: "M6 6l12 12 M18 6l-12 12";
+    out property <string> check: "M5 12l5 5l9-10";
+}
+
+global Words {
+    pure public function size(mb: int) -> string {
+        mb >= 1000 ? @tr("{} GB", round(mb / 100) / 10) : @tr("{} MB", mb)
+    }
+    pure public function numbers(r: LibraryRow) -> string {
+        root.size(r.size-mb) + (!r.lora ? (r.error-percent == 0 ? "" : " · " + @tr("{}% error", r.error-percent))
+            : r.source == 2 ? " · " + @tr("errors {} → {}", r.errors-before, r.errors-after)
+            : r.source == 1 ? " · " + @tr("Your folder")
+            : " · " + @tr("Catalog"))
+    }
+    /// The model a LoRA is for, or what a model does.
+    pure public function about(r: LibraryRow) -> string {
+        r.lora ? (r.model == "" ? @tr("No downloaded model takes it") : @tr("for {}", r.model-name))
+            : r.family + (r.family == "" ? "" : " · ") + @tr("{n} language" | "{n} languages" % r.language-count)
+            + (r.streaming ? " · " + @tr("Live") : "") + (r.vocabulary ? " · " + @tr("Vocabulary") : "")
+    }
+}
 
 /// A download bar with its percentage.
 export component Progress inherits HorizontalLayout {
@@ -34,152 +62,14 @@ export component Progress inherits HorizontalLayout {
     }
 }
 
-component ModelCard inherits Card {
-    in property <ModelRow> m;
-    in property <int> row-index;
-    in property <bool> first;
-    in property <bool> last;
-    private property <string> deleting;
-    private property <bool> confirm-delete: deleting == m.id && deleting != "";
-    changed m => { if deleting != m.id { deleting = ""; } }
-    border-width: m.selected ? 1.5px : 1px;
-    border-color: m.selected ? Theme.outline : Theme.card-border;
-    min-height: layout.preferred-height;
-    layout := VerticalLayout {
-        padding: 18px;
-        padding-left: 20px;
-        padding-right: 20px;
-        spacing: 12px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                Text {
-                    text: m.name;
-                    font-size: 16px;
-                    font-weight: 600;
-                    color: Theme.text;
-                    overflow: elide;
-                }
-                if m.loaded: Badge {
-                    text: @tr("In use · loaded");
-                    tint: Theme.accent;
-                    ink: #FFFFFF;
-                }
-                if m.selected && !m.loaded: Badge {
-                    text: @tr("Selected");
-                    tint: Theme.accent-soft;
-                    ink: Theme.accent-ink;
-                }
-            }
-            if m.streaming || m.vocabulary || m.trainable: HorizontalLayout {
-                alignment: start;
-                spacing: 8px;
-                if m.streaming: Badge {
-                    text: @tr("Live");
-                    tint: Theme.accent-soft;
-                    ink: Theme.accent-ink;
-                }
-                if m.vocabulary: Badge {
-                    text: @tr("Vocabulary");
-                }
-                if m.trainable: Badge {
-                    text: @tr("Trainable");
-                }
-            }
-            Text {
-                text: m.description;
-                font-size: 14px;
-                color: Theme.text-2;
-                wrap: word-wrap;
-            }
-            Text {
-                text: (m.family == "" ? "" : m.family + "  ·  ") + @tr("{} MB", m.size-mb) + "  ·  " + @tr("Languages: {}", m.languages);
-                font-size: 12px;
-                color: Theme.muted;
-                wrap: word-wrap;
-            }
-            if m.error-percent != "": Text {
-                text: @tr("FLEURS error ({}): {}%", SettingsState.model-language == 0 ? "en" : SettingsState.model-languages[SettingsState.model-language], m.error-percent);
-                font-size: 13px;
-                font-weight: 600;
-                color: Theme.text-2;
-            }
-            if m.downloading: Progress {
-                progress: m.progress;
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 8px;
-                if SettingsState.model-sort == 8: TipIconBtn {
-                    label: @tr("Move up");
-                    commands: "M12 20V4 M5 11L12 4L19 11";
-                    enabled: !root.first && !root.confirm-delete;
-                    clicked => { SettingsState.move-model(root.row-index, -1); }
-                }
-                if SettingsState.model-sort == 8: TipIconBtn {
-                    label: @tr("Move down");
-                    commands: "M12 4V20 M5 13L12 20L19 13";
-                    enabled: !root.last && !root.confirm-delete;
-                    clicked => { SettingsState.move-model(root.row-index, 1); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if m.downloading: Btn {
-                    text: @tr("Cancel");
-                    clicked => {
-                        SettingsState.cancel-download(m.id);
-                    }
-                }
-                if !m.downloading && !m.downloaded: Btn {
-                    text: @tr("Download");
-                    clicked => {
-                        SettingsState.download-model(m.id);
-                    }
-                }
-                if !m.downloading && m.downloaded && !m.selected && !confirm-delete: Btn {
-                    text: @tr("Use this model");
-                    primary: true;
-                    clicked => {
-                        SettingsState.select-model(m.id);
-                    }
-                }
-                if !m.downloading && m.downloaded && !confirm-delete: Btn {
-                    text: @tr("Delete");
-                    clicked => {
-                        deleting = m.id;
-                    }
-                }
-                if !m.downloading && m.downloaded && confirm-delete: Btn {
-                    text: @tr("Delete files?");
-                    danger: true;
-                    clicked => {
-                        deleting = "";
-                        SettingsState.delete-model(m.id);
-                    }
-                }
-                if !m.downloading && m.downloaded && confirm-delete: Btn {
-                    text: @tr("Keep");
-                    clicked => {
-                        deleting = "";
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// A filter pill above the list.
 component FilterPill inherits Rectangle {
     in property <string> text;
     in property <bool> on;
     callback clicked();
-    height: 36px;
-    width: t.preferred-width + 28px;
-    border-radius: 18px;
+    height: 30px;
+    width: t.preferred-width + 24px;
+    border-radius: 15px;
     background: root.on ? Theme.strong : ta.has-hover ? Theme.ground : Theme.surface;
     border-width: 1px;
     border-color: root.on ? Theme.strong : Theme.control-border;
@@ -203,103 +93,737 @@ component FilterPill inherits Rectangle {
     }
 }
 
-/// A labelled combo box in the list's toolbar.
-component QueryCombo inherits VerticalLayout {
+/// What can be done with a model or a LoRA.
+component Actions inherits HorizontalLayout {
+    in property <LibraryRow> r;
+    /// The bar under it already shows the percentage.
+    in property <bool> cancel-only;
+    private property <string> key: r.id + "/" + r.model;
+    private property <bool> deleting: false;
+    changed key => {
+        root.deleting = false;
+    }
+    spacing: 8px;
+    alignment: end;
+    if r.downloading && !root.cancel-only: Text {
+        text: round(r.progress * 100) + " %";
+        font-size: 13px;
+        color: Theme.text-2;
+        vertical-alignment: center;
+    }
+    if r.downloading: VerticalLayout {
+        alignment: center;
+        IconBtn {
+            label: @tr("Cancel") + ": " + r.name;
+            commands: Glyph.cross;
+            clicked => {
+                SettingsState.cancel-download(r.id);
+            }
+        }
+    }
+    if !r.downloading && !r.downloaded: VerticalLayout {
+        alignment: center;
+        Btn {
+            small: true;
+            text: @tr("Download");
+            accessible-label: @tr("Download") + ": " + r.name;
+            clicked => {
+                SettingsState.download(r.id, r.lora);
+            }
+        }
+    }
+    if r.downloaded && root.deleting: VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 6px;
+            Btn {
+                small: true;
+                text: @tr("Keep");
+                clicked => {
+                    root.deleting = false;
+                }
+            }
+            Btn {
+                small: true;
+                danger: true;
+                text: @tr("Delete?");
+                accessible-label: @tr("Delete?") + " " + r.name;
+                clicked => {
+                    root.deleting = false;
+                    SettingsState.delete-item(r);
+                }
+            }
+        }
+    }
+    if r.downloaded && !root.deleting && !r.on: VerticalLayout {
+        alignment: center;
+        TipIconBtn {
+            label: @tr("Delete") + ": " + r.name;
+            commands: Glyph.bin;
+            clicked => {
+                root.deleting = true;
+            }
+        }
+    }
+    if r.downloaded && !root.deleting && !r.lora && !r.on: VerticalLayout {
+        alignment: center;
+        Btn {
+            small: true;
+            text: @tr("Use");
+            accessible-label: @tr("Use") + ": " + r.name;
+            clicked => {
+                SettingsState.select-model(r.id);
+            }
+        }
+    }
+    if r.on && !r.lora: Icon {
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        stroke-width: 2px;
+        tint: Theme.accent-ink;
+        commands: Glyph.check;
+    }
+    if r.on && !r.lora: Text {
+        text: @tr("In use");
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.accent-ink;
+        vertical-alignment: center;
+    }
+    if r.downloaded && !root.deleting && r.lora && r.model != "": VerticalLayout {
+        alignment: center;
+        Toggle {
+            label: @tr("Use") + ": " + r.name;
+            // The same LoRA has another switch in the drawer, and flipping this
+            // one breaks a plain binding.
+            property <bool> on: r.on;
+            checked: r.on;
+            changed on => {
+                self.checked = self.on;
+            }
+            toggled => {
+                SettingsState.toggle-lora(r, self.checked);
+            }
+        }
+    }
+}
+
+/// The arrows of the personal order.
+component Arrows inherits VerticalLayout {
+    in property <LibraryRow> r;
+    alignment: center;
+    HorizontalLayout {
+        spacing: 4px;
+        TipIconBtn {
+            label: @tr("Move up") + ": " + r.name;
+            commands: "M12 20V4 M5 11L12 4L19 11";
+            clicked => {
+                SettingsState.move-model(r.id, -1);
+            }
+        }
+        TipIconBtn {
+            label: @tr("Move down") + ": " + r.name;
+            commands: "M12 4V20 M5 13L12 20L19 13";
+            clicked => {
+                SettingsState.move-model(r.id, 1);
+            }
+        }
+    }
+}
+
+/// Opens the drawer on the row's model.
+component Opener inherits FocusScope {
+    in property <LibraryRow> r;
+    private property <string> model: r.lora ? r.model : r.id;
+    out property <bool> opened: SettingsState.detail-open && root.model != "" && SettingsState.detail.id == root.model;
+    out property <bool> hovered: ta.has-hover;
+    enabled: root.model != "";
+    function flip() {
+        if root.opened {
+            SettingsState.close-detail();
+        } else if root.model != "" {
+            SettingsState.open-detail(root.model);
+        }
+    }
+    accessible-role: button;
+    accessible-label: r.name;
+    accessible-description: Words.about(r);
+    accessible-expandable: root.model != "";
+    accessible-expanded: root.opened;
+    accessible-action-default => {
+        root.flip();
+    }
+    key-pressed(e) => {
+        if e.text == " " || e.text == Key.Return {
+            root.flip();
+            return accept;
+        }
+        return reject;
+    }
+    ta := TouchArea {
+        enabled: root.model != "";
+        mouse-cursor: pointer;
+        clicked => {
+            root.flip();
+        }
+    }
+}
+
+component RowName inherits HorizontalLayout {
+    in property <LibraryRow> r;
+    spacing: 8px;
+    Text {
+        horizontal-stretch: 0;
+        text: r.name;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if r.lora: Badge {
+        text: "LoRA";
+        tint: Theme.accent-soft;
+        ink: Theme.accent-ink;
+    }
+    Rectangle { }
+}
+
+component LibraryCard inherits Card {
+    in property <LibraryRow> r;
+    private property <bool> marked: open.opened && !r.lora;
+    border-color: open.has-focus || root.marked ? Theme.outline : Theme.card-border;
+    border-width: open.has-focus ? 2px : root.marked ? 1.5px : 1px;
+    clip: true;
+    open := Opener {
+        r: r;
+    }
+    VerticalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        spacing: 2px;
+        RowName {
+            height: 22px;
+            r: r;
+        }
+        Text {
+            text: Words.about(r);
+            font-size: 12px;
+            color: Theme.muted;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: Words.numbers(r);
+                font-size: 12px;
+                color: Theme.text-2;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if SettingsState.model-sort == 8 && !r.lora: Arrows {
+                r: r;
+            }
+            Actions {
+                r: r;
+            }
+        }
+    }
+    if r.downloading: Rectangle {
+        x: 0;
+        y: parent.height - 4px;
+        height: 4px;
+        background: Theme.line;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(r.progress, 0, 1);
+            background: Theme.accent;
+        }
+    }
+}
+
+component LibraryLine inherits Rectangle {
+    in property <LibraryRow> r;
+    height: 50px;
+    background: open.opened && !r.lora ? Theme.accent-soft : open.hovered ? Theme.ground : transparent;
+    open := Opener {
+        r: r;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            RowName {
+                r: r;
+            }
+            Text {
+                text: Words.about(r) + " · " + Words.numbers(r);
+                font-size: 12px;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        if SettingsState.model-sort == 8 && !r.lora: Arrows {
+            r: r;
+        }
+        Actions {
+            r: r;
+        }
+    }
+    Rectangle {
+        border-width: open.has-focus ? 2px : 0px;
+        border-color: Theme.outline;
+        border-radius: 6px;
+    }
+}
+
+/// A titled group, as cards or as a list.
+component Shelf inherits VerticalLayout {
+    in property <string> title;
+    in property <[LibraryRow]> rows;
+    /// The width it has.
+    in property <length> room;
+    private property <int> columns: root.room >= 500px ? 2 : 1;
+    private property <length> card-width: (root.room - (root.columns - 1) * 10px) / root.columns;
+    private property <length> card-height: 94px;
+    spacing: 8px;
+    SectionTitle {
+        text: root.title;
+    }
+    if SettingsState.library-cards: Rectangle {
+        height: ceil(root.rows.length / root.columns) * (root.card-height + 10px) - 10px;
+        for r[i] in root.rows: LibraryCard {
+            x: mod(i, root.columns) * (root.card-width + 10px);
+            y: floor(i / root.columns) * (root.card-height + 10px);
+            width: root.card-width;
+            height: root.card-height;
+            r: r;
+        }
+    }
+    if !SettingsState.library-cards: Card {
+        clip: true;
+        VerticalLayout {
+            for r[i] in root.rows: VerticalLayout {
+                if i > 0: Divider { }
+                LibraryLine {
+                    r: r;
+                }
+            }
+        }
+    }
+}
+
+component Stat inherits VerticalLayout {
     in property <string> label;
-    in property <[string]> options;
-    in-out property <int> current;
-    callback changed();
-    spacing: 4px;
+    in property <string> value;
     Text {
         text: root.label;
         font-size: 12px;
         color: Theme.muted;
     }
-    ComboBox {
-        min-width: 120px;
-        model: root.options;
-        current-index <=> root.current;
-        selected => {
-            root.changed();
+    Text {
+        text: root.value;
+        font-weight: 600;
+        color: Theme.text;
+    }
+}
+
+component Drawer inherits Rectangle {
+    private property <LibraryRow> r: SettingsState.detail;
+    background: Theme.surface;
+    ScrollView {
+        content-width: self.width;
+        content-height: max(self.height, body.preferred-height);
+        body := VerticalLayout {
+            width: root.width;
+            padding: 20px;
+            padding-top: max(28px, Glass.bar + 4px);
+            spacing: 14px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.r.name;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    alignment: start;
+                    TipIconBtn {
+                        label: @tr("Close");
+                        commands: Glyph.cross;
+                        clicked => {
+                            SettingsState.close-detail();
+                        }
+                    }
+                }
+            }
+            Text {
+                text: root.r.description;
+                font-size: 13px;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                if root.r.family != "": Badge {
+                    text: root.r.family;
+                }
+                if root.r.streaming: Badge {
+                    text: @tr("Live");
+                }
+                if root.r.vocabulary: Badge {
+                    text: @tr("Vocabulary");
+                }
+                if root.r.trainable: Badge {
+                    text: @tr("Trainable");
+                }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                Stat {
+                    label: @tr("Error ({})", SettingsState.error-language);
+                    value: root.r.error-percent == 0 ? "—" : root.r.error-percent + " %";
+                }
+                Stat {
+                    label: @tr("Speed");
+                    value: root.r.speed == 0 ? "—" : root.r.speed + "/10";
+                }
+                Stat {
+                    label: @tr("Size");
+                    value: Words.size(root.r.size-mb);
+                }
+                Stat {
+                    label: @tr("Languages");
+                    value: root.r.language-count;
+                }
+            }
+            Hint {
+                text: root.r.languages;
+                font-size: 12px;
+            }
+            if root.r.downloading: Progress {
+                progress: root.r.progress;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Actions {
+                    cancel-only: true;
+                    r: root.r;
+                }
+            }
+            Divider { }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("LoRA adapters") + (SettingsState.detail-loras-on == 0 ? "" : " · " + @tr("{} in use", SettingsState.detail-loras-on));
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Btn {
+                    small: true;
+                    text: @tr("Open folder");
+                    clicked => {
+                        SettingsState.open-lora-folder();
+                    }
+                }
+                TipIconBtn {
+                    label: @tr("Check again");
+                    commands: "M20 11a8 8 0 0 0-14-4l-2 2 M4 4v5h5 M4 13a8 8 0 0 0 14 4l2-2 M20 20v-5h-5";
+                    clicked => {
+                        SettingsState.refresh-engine();
+                    }
+                }
+            }
+            if SettingsState.detail-loras.length > 0: Card {
+                VerticalLayout {
+                    for l[i] in SettingsState.detail-loras: VerticalLayout {
+                        if i > 0: Divider { }
+                        HorizontalLayout {
+                            padding: 8px;
+                            padding-left: 12px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: l.name;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: Words.numbers(l);
+                                    font-size: 12px;
+                                    color: Theme.muted;
+                                    overflow: elide;
+                                }
+                            }
+                            Actions {
+                                r: l;
+                            }
+                        }
+                        if l.description != "": VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-bottom: 10px;
+                            Hint {
+                                text: l.description;
+                                font-size: 12px;
+                            }
+                        }
+                    }
+                }
+            }
+            Hint {
+                text: SettingsState.detail-loras.length == 0 ? @tr("There are none for this model yet. Copy yours to the folder (GGUF files, or PEFT folders for Whisper and Qwen3-ASR models), then check again.")
+                    : @tr("You can use several at once. To add yours, copy them to the folder and check again. Those of the catalog were made by others; medict has not measured them.");
+            }
         }
     }
 }
 
-export component ModelsPage inherits VerticalLayout {
-    private property <bool> any-filter: SettingsState.model-language != 0 || SettingsState.model-family != 0 || SettingsState.model-downloaded || SettingsState.model-streaming || SettingsState.model-vocabulary || SettingsState.model-trainable;
-    spacing: 20px;
-    init => {
-        SettingsState.refresh-catalog();
+component Downloads inherits Rectangle {
+    background: Theme.rail;
+    vertical-stretch: 0;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.line;
     }
-    PageHeader {
-        title: @tr("Models");
-        subtitle: @tr("Models run on this computer. Streaming models show the text while you speak.");
-    }
-    VerticalLayout {
-        spacing: 12px;
-        HorizontalLayout {
-            spacing: 12px;
-            alignment: start;
-            QueryCombo {
-                label: @tr("Sort by");
-                options: [@tr("Recommended"), @tr("Smallest first"), @tr("Largest first"), @tr("Fastest first"), @tr("Most languages"), @tr("Type"), @tr("Lowest error"), @tr("Name"), @tr("Personal order")];
-                current <=> SettingsState.model-sort;
-                changed => {
-                    SettingsState.model-query-changed();
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 28px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 6px;
+            for d in SettingsState.downloads: HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    width: 170px;
+                    text: d.name;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                    vertical-alignment: center;
                 }
-            }
-            QueryCombo {
-                label: @tr("Language");
-                options: SettingsState.model-languages;
-                current <=> SettingsState.model-language;
-                changed => {
-                    SettingsState.model-query-changed();
+                Progress {
+                    horizontal-stretch: 1;
+                    progress: d.progress;
                 }
-            }
-            QueryCombo {
-                label: @tr("Type");
-                options: SettingsState.model-families;
-                current <=> SettingsState.model-family;
-                changed => {
-                    SettingsState.model-query-changed();
+                TipIconBtn {
+                    label: @tr("Cancel") + ": " + d.name;
+                    commands: Glyph.cross;
+                    clicked => {
+                        SettingsState.cancel-download(d.id);
+                    }
                 }
             }
         }
-        // Pills combine: a model must match every one that is on.
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-            FilterPill {
-                text: @tr("All");
-                on: !root.any-filter;
-                clicked => {
-                    SettingsState.model-language = 0;
-                    SettingsState.model-family = 0;
-                    SettingsState.model-downloaded = false;
-                    SettingsState.model-streaming = false;
-                    SettingsState.model-vocabulary = false;
-                    SettingsState.model-trainable = false;
-                    SettingsState.model-query-changed();
+        VerticalLayout {
+            width: 210px;
+            alignment: center;
+            spacing: 4px;
+            Rectangle {
+                height: 34px;
+                accessible-role: image;
+                accessible-label: @tr("Download speed over the last minute");
+                Path {
+                    width: 210px;
+                    height: 34px;
+                    viewbox-width: 210;
+                    viewbox-height: 34;
+                    commands: SettingsState.download-area;
+                    fill: Theme.accent-soft;
+                }
+                Path {
+                    width: 210px;
+                    height: 34px;
+                    viewbox-width: 210;
+                    viewbox-height: 34;
+                    commands: SettingsState.download-line;
+                    stroke: Theme.accent-ink;
+                    stroke-width: 2px;
                 }
             }
+            HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("{} MB/s", round(SettingsState.download-speed * 10) / 10);
+                    font-size: 12px;
+                    color: Theme.text-2;
+                }
+                Text {
+                    text: SettingsState.download-left < 0 ? ""
+                        : SettingsState.download-left < 60 ? @tr("{} s left", SettingsState.download-left)
+                        : @tr("{} min left", round(SettingsState.download-left / 60));
+                    font-size: 12px;
+                    color: Theme.text-2;
+                }
+            }
+        }
+    }
+}
+
+/// One of the two views, as an icon.
+component ViewButton inherits Rectangle {
+    in property <string> label;
+    in property <string> commands;
+    in property <bool> on;
+    callback clicked();
+    width: 34px;
+    height: 36px;
+    border-radius: 7px;
+    background: root.on ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.outline;
+    accessible-role: radio-button;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => {
+        root.clicked();
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+    Icon {
+        width: 16px;
+        height: 16px;
+        commands: root.commands;
+        tint: root.on ? Theme.text : Theme.text-2;
+    }
+}
+
+component Library inherits VerticalLayout {
+    in property <length> room;
+    private property <length> inner: root.room - 56px;
+    padding-top: max(28px, Glass.bar + 4px);
+    spacing: 12px;
+    function refilter() {
+        scroll.content-y = 0;
+        SettingsState.model-query-changed();
+    }
+    VerticalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 12px;
+        ErrorBar { }
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Models");
+                font-size: 26px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            VerticalLayout {
+                alignment: center;
+                TipIconBtn {
+                    label: @tr("Look for new models");
+                    commands: "M20 11a8 8 0 0 0-14-4l-2 2 M4 4v5h5 M4 13a8 8 0 0 0 14 4l2-2 M20 20v-5h-5";
+                    clicked => {
+                        SettingsState.refresh-catalog();
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                LineEdit {
+                    min-width: 80px;
+                    placeholder-text: @tr("Search a model or a LoRA");
+                    accessible-label: @tr("Search a model or a LoRA");
+                    text <=> SettingsState.library-search;
+                    edited => {
+                        root.refilter();
+                    }
+                }
+            }
+            Segmented {
+                width: min(240px, root.inner * 0.45);
+                options: [@tr("All"), @tr("Models"), "LoRA"];
+                current-index <=> SettingsState.library-kind;
+                selected => {
+                    root.refilter();
+                }
+            }
+            Rectangle {
+                width: 80px;
+                border-radius: 10px;
+                background: Theme.rail;
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+                    ViewButton {
+                        label: @tr("List");
+                        commands: "M4 6h16 M4 12h16 M4 18h16";
+                        on: !SettingsState.library-cards;
+                        clicked => {
+                            SettingsState.library-cards = false;
+                        }
+                    }
+                    ViewButton {
+                        label: @tr("Cards");
+                        commands: "M4 4h6v6h-6z M14 4h6v6h-6z M4 14h6v6h-6z M14 14h6v6h-6z";
+                        on: SettingsState.library-cards;
+                        clicked => {
+                            SettingsState.library-cards = true;
+                        }
+                    }
+                }
+            }
+        }
+        // They combine: a model must match every one that is on.
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
             FilterPill {
-                text: @tr("Downloaded");
+                text: @tr("On this computer");
                 on: SettingsState.model-downloaded;
                 clicked => {
                     SettingsState.model-downloaded = !SettingsState.model-downloaded;
-                    SettingsState.model-query-changed();
+                    root.refilter();
                 }
             }
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
             FilterPill {
                 text: @tr("Live");
                 on: SettingsState.model-streaming;
                 clicked => {
                     SettingsState.model-streaming = !SettingsState.model-streaming;
-                    SettingsState.model-query-changed();
+                    root.refilter();
                 }
             }
             FilterPill {
@@ -307,7 +831,7 @@ export component ModelsPage inherits VerticalLayout {
                 on: SettingsState.model-vocabulary;
                 clicked => {
                     SettingsState.model-vocabulary = !SettingsState.model-vocabulary;
-                    SettingsState.model-query-changed();
+                    root.refilter();
                 }
             }
             FilterPill {
@@ -315,34 +839,88 @@ export component ModelsPage inherits VerticalLayout {
                 on: SettingsState.model-trainable;
                 clicked => {
                     SettingsState.model-trainable = !SettingsState.model-trainable;
-                    SettingsState.model-query-changed();
+                    root.refilter();
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            ComboBox {
+                horizontal-stretch: 1;
+                accessible-label: @tr("Language");
+                model: SettingsState.model-languages;
+                current-index <=> SettingsState.model-language;
+                selected => {
+                    root.refilter();
+                }
+            }
+            ComboBox {
+                horizontal-stretch: 1;
+                accessible-label: @tr("Sort by");
+                model: [@tr("Recommended"), @tr("Smallest first"), @tr("Largest first"), @tr("Fastest first"), @tr("Most languages"), @tr("Type"), @tr("Lowest error"), @tr("Name"), @tr("Personal order")];
+                current-index <=> SettingsState.model-sort;
+                selected => {
+                    root.refilter();
                 }
             }
         }
     }
-    if SettingsState.model-sort == 6: Hint {
-        text: @tr("FLEURS test: lower error is better. Choose a language to compare results. The default is English. Models without results come last in each group.");
-    }
-    if SettingsState.model-sort == 8: Hint {
-        text: @tr("Use the arrows to reorder each group. Changes are saved automatically.");
-    }
-    if SettingsState.listed-models.length == 0: Hint {
-        text: @tr("No model matches these filters.");
-    }
-    VerticalLayout {
-        spacing: 10px;
-        for mr[i] in SettingsState.listed-models: VerticalLayout {
-            spacing: 10px;
-            private property <bool> start-group: i == 0 || SettingsState.listed-models[i - 1].downloaded != mr.downloaded;
-            if start-group: SectionTitle {
-                text: mr.downloaded ? @tr("Downloaded") : @tr("Available to download");
+    scroll := ScrollView {
+        vertical-stretch: 1;
+        content-width: root.room;
+        content-height: max(self.height, shelves.preferred-height);
+        shelves := VerticalLayout {
+            width: root.room;
+            padding-left: 28px;
+            padding-right: 28px;
+            padding-bottom: 20px;
+            spacing: 18px;
+            alignment: start;
+            if SettingsState.model-sort == 6: Hint {
+                text: @tr("FLEURS test: lower error is better. Without a language chosen, it is your profile's. Models without results come last in each group.");
             }
-            ModelCard {
-                m: mr;
-                row-index: i;
-                first: start-group;
-                last: i + 1 == SettingsState.listed-models.length || SettingsState.listed-models[i + 1].downloaded != mr.downloaded;
+            if SettingsState.model-sort == 8: Hint {
+                text: @tr("Use the arrows to reorder each group. Changes are saved automatically.");
+            }
+            if SettingsState.shelf.length > 0: Shelf {
+                title: @tr("On this computer");
+                rows: SettingsState.shelf;
+                room: root.inner;
+            }
+            if SettingsState.store.length > 0: Shelf {
+                title: @tr("Available");
+                rows: SettingsState.store;
+                room: root.inner;
+            }
+            if SettingsState.shelf.length + SettingsState.store.length == 0: Hint {
+                text: @tr("Nothing matches this search and these filters.");
             }
         }
     }
+}
+
+export component ModelsPage inherits VerticalLayout {
+    /// The width it has. Without space for both, the drawer covers the list.
+    in property <length> room;
+    private property <bool> narrow: root.room < 780px;
+    init => {
+        SettingsState.refresh-catalog();
+        SettingsState.refresh-engine();
+        SettingsState.library-shown();
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        if !root.narrow || !SettingsState.detail-open: Library {
+            width: self.room;
+            room: root.room - (SettingsState.detail-open ? 361px : 0px);
+        }
+        if SettingsState.detail-open && !root.narrow: Rectangle {
+            width: 1px;
+            background: Theme.line;
+        }
+        if SettingsState.detail-open: Drawer {
+            width: root.narrow ? root.room : 360px;
+        }
+    }
+    if SettingsState.downloads.length > 0: Downloads { }
 }

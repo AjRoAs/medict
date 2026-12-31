@@ -90,9 +90,9 @@ pub trait Pipeline: Send + Sync + 'static {
     /// the pipeline, with `profile`): keep it in the dictation store if that
     /// is enabled. Must not block. The default keeps nothing.
     fn record(&self, _raw: &str, _inserted: &str, _profile: &Profile) {}
-    /// A profile to use instead of the active one (the notepad's own, while
+    /// A mode to use instead of the one in use (the notepad's own, while
     /// it is the destination). The default: none.
-    fn profile_id(&self) -> Option<String> {
+    fn mode(&self) -> Option<String> {
         None
     }
 }
@@ -387,12 +387,13 @@ impl Inner {
         }
     }
 
-    /// The pipeline's profile if it names one that exists, else the active one.
+    /// The active profile, in the pipeline's mode if it names one it has.
     fn active_profile(&self) -> Profile {
-        self.pipeline
-            .profile_id()
-            .and_then(|id| self.profiles.get(&id))
-            .unwrap_or_else(|| active_profile(&self.settings.get(), &self.profiles))
+        let mut profile = active_profile(&self.settings.get(), &self.profiles);
+        if let Some(mode) = self.pipeline.mode() {
+            profile.use_mode(&mode);
+        }
+        profile
     }
 
     /// Committed live text from the transcription (via the host tap).

@@ -30,7 +30,10 @@ pub enum ButtonAction {
     HoldToRecord,
     StopAndPaste,
     Cancel,
-    NextProfile,
+    /// The next mode of the active profile ("NextProfile" when each kind of
+    /// dictation was a profile).
+    #[serde(alias = "NextProfile")]
+    NextMode,
     SetProfile(String),
     None,
     /// Opens or closes the dictation notepad.
@@ -190,8 +193,9 @@ pub struct NotepadSettings {
     pub shortcut: Option<String>,
     pub always_on_top: bool,
     pub clear_after_send: ClearAfterSend,
-    /// Profile for dictations into the notepad; `None`: the active profile.
-    pub profile: Option<String>,
+    /// Mode for dictations into the notepad; `None`, or one the active
+    /// profile doesn't have: the mode in use.
+    pub mode: Option<String>,
     /// Underline misspelled words in the notepad.
     pub spellcheck: bool,
     /// Editor typeface (only the look; the text stays plain).
@@ -211,7 +215,7 @@ impl Default for NotepadSettings {
             shortcut: None,
             always_on_top: true,
             clear_after_send: ClearAfterSend::Ask,
-            profile: None,
+            mode: None,
             spellcheck: true,
             font: NotepadFont::Sans,
             font_size: 15,
@@ -292,7 +296,7 @@ impl Default for Settings {
             ("EndOfLetter", ButtonAction::StopAndPaste),
             ("Insert", ButtonAction::StopAndPaste),
             ("F4", ButtonAction::Cancel),
-            ("F1", ButtonAction::NextProfile),
+            ("F1", ButtonAction::NextMode),
             ("Play", ButtonAction::PlayDictationAudio),
             ("Stop", ButtonAction::StopPlayback),
             ("Rewind", ButtonAction::SeekBack),
@@ -600,13 +604,14 @@ mod tests {
         // A file from before the notepad: no playback/notepad sections, and a
         // button map with only the old actions.
         let old = r#"{"shortcut":"ctrl+space","button_map":{"Record":"ToggleRecording",
-            "F2":{"SetProfile":"cardio"},"F3":"None"}}"#;
+            "F1":"NextProfile","F2":{"SetProfile":"cardio"},"F3":"None"}}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
         assert_eq!(s.button_map["Record"], ButtonAction::ToggleRecording);
         assert_eq!(
             s.button_map["F2"],
             ButtonAction::SetProfile("cardio".into())
         );
+        assert_eq!(s.button_map["F1"], ButtonAction::NextMode);
         assert_eq!(s.playback.seek_ms, 3000);
         // Buttons the file doesn't name get their defaults; "None" stays.
         assert_eq!(s.button_map["Play"], ButtonAction::PlayDictationAudio);

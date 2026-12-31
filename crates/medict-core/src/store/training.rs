@@ -158,14 +158,15 @@ fn plan(records: impl IntoIterator<Item = (DictationRecord, i64)>) -> TrainingPl
 }
 
 impl DictationStore {
-    /// What a training run of `model_id` would use: the reviewed dictations
-    /// that model transcribed. Reads the index: call it off the UI thread.
-    pub fn training_plan(&self, model_id: &str) -> Result<TrainingPlan> {
+    /// What a training run of `model_id` for `profile_id` would use: that
+    /// person's reviewed dictations the model transcribed. Reads the index: call it off the UI thread.
+    pub fn training_plan(&self, model_id: &str, profile_id: &str) -> Result<TrainingPlan> {
         let records = self.query(
             &format!(
-                "SELECT {COLUMNS} FROM dictations WHERE model_id = ?1 ORDER BY started_at DESC"
+                "SELECT {COLUMNS} FROM dictations WHERE model_id = ?1 AND profile_id = ?2 \
+                 ORDER BY started_at DESC"
             ),
-            [model_id],
+            [model_id, profile_id],
         )?;
         Ok(plan(records.into_iter().filter_map(|rec| {
             reviewed(&rec)?;

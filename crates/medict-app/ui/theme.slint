@@ -73,10 +73,13 @@ export component Btn inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> danger: false;
     in property <bool> enabled: true;
+    /// For dense rows and cards.
+    in property <bool> small: false;
     callback clicked();
-    min-height: 36px;
-    min-width: label.preferred-width + 32px;
-    preferred-width: label.preferred-width + 32px;
+    private property <length> side: root.small ? 12px : 16px;
+    min-height: root.small ? 30px : 36px;
+    min-width: label.preferred-width + 2 * root.side;
+    preferred-width: label.preferred-width + 2 * root.side;
     horizontal-stretch: 0;
     border-radius: 8px;
     border-width: root.primary ? 0px : 1px;
@@ -94,11 +97,11 @@ export component Btn inherits Rectangle {
     }
     label := Text {
         // Elided only where a user lowers `min-width` and the row is short.
-        x: 16px;
-        width: parent.width - 32px;
+        x: root.side;
+        width: parent.width - 2 * root.side;
         overflow: elide;
         text: root.text;
-        font-size: 14px;
+        font-size: root.small ? 13px : 14px;
         font-weight: root.primary ? 600 : 500;
         color: !root.enabled && !root.primary ? Theme.muted : root.primary ? #FFFFFF : root.danger ? Theme.danger : Theme.text;
         horizontal-alignment: center;

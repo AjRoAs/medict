@@ -1,5 +1,5 @@
 //! What the tray shows: the dictation state, the active notice and the
-//! profile list. `TrayModel` is plain state the wiring thread updates; it is
+//! lists of profiles and modes. `TrayModel` is plain state the wiring thread updates; it is
 //! pushed into the Slint `Tray` on the event loop.
 
 use crate::{NoticeKind, ProfileItem, Tray, TrayState};
@@ -128,14 +128,27 @@ pub fn app_name(exe: &str) -> &str {
     }
 }
 
-/// Profile rows for the "Profile ▸" submenu (Send, so built off the UI thread).
-pub fn profile_items(profiles: &[Profile], active: &str) -> Vec<ProfileItem> {
+/// Rows for the "Profile ▸" submenu.
+fn profile_items(profiles: &[Profile], active: &str) -> Vec<ProfileItem> {
     profiles
         .iter()
         .map(|p| ProfileItem {
             id: p.id.as_str().into(),
             name: p.name.as_str().into(),
             active: p.id == active,
+        })
+        .collect()
+}
+
+/// Rows for the "Mode ▸" submenu: a mode's name is its id.
+fn mode_items(profile: &Profile) -> Vec<ProfileItem> {
+    profile
+        .modes()
+        .iter()
+        .map(|m| ProfileItem {
+            id: m.name.as_str().into(),
+            name: m.name.as_str().into(),
+            active: m.name == profile.mode,
         })
         .collect()
 }
@@ -150,10 +163,12 @@ pub fn apply(tray: &Tray, model: &TrayModel) {
     tray.set_light_taskbar(light_taskbar());
 }
 
-/// Replaces the profile submenu. A fresh model recreates the menu items, so
-/// each `checked` follows the new active profile.
-pub fn apply_profiles(tray: &Tray, items: Vec<ProfileItem>) {
-    tray.set_profiles(ModelRc::from(Rc::new(VecModel::from(items))));
+/// Replaces the profile and mode submenus. A fresh model recreates the menu
+/// items, so each `checked` follows what is in use now.
+pub fn apply_profiles(tray: &Tray, profiles: &[Profile], active: &Profile) {
+    let rows = |items| ModelRc::from(Rc::new(VecModel::from(items)));
+    tray.set_profiles(rows(profile_items(profiles, &active.id)));
+    tray.set_modes(rows(mode_items(active)));
 }
 
 /// Whether the taskbar is light (dark tray glyphs). On Windows the tray sits
@@ -218,5 +233,12 @@ mod tests {
         assert!(!items[0].active);
         assert!(items[1].active);
         assert_eq!(items[1].name, "Cardiología");
+
+        let mut p = Profile::general();
+        p.add_mode("Informes");
+        let modes = mode_items(&p);
+        assert!(!modes[0].active);
+        assert!(modes[1].active);
+        assert_eq!(modes[1].id, "Informes");
     }
 }

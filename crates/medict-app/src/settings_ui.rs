@@ -13,11 +13,12 @@
 
 use crate::settings_bridge::{self as bridge, ChunkField, SettingsData};
 use crate::{
-    Chip, DeviceRow, DiagByte, DiagLine, LoraOffer, LoraRow, ModelRow, ProfileRow, SettingsError,
-    SettingsState, SettingsWindow, TargetInspection, TrainedRow,
+    Chip, DeviceRow, DiagByte, DiagLine, DownloadRow, LibraryRow, LoraRow, ModelRow, ProfileRow,
+    SettingsError, SettingsState, SettingsWindow, TargetInspection, TrainedRow,
 };
+use anyhow::Context as _;
 use log::{debug, warn};
-use medict_core::adapters::LoraId;
+use medict_core::adapters::{LoraEntry, LoraId};
 use medict_core::models::catalog;
 use medict_core::store::TrainingCounts;
 use medict_core::target::diagnose::{control_type_name, TargetDiagnosis, Verdict};
@@ -32,6 +33,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Instant;
 
 /// How many raw reports the diagnostic list keeps.
 const DIAGNOSTIC_LINES: usize = 50;
@@ -64,7 +66,10 @@ pub struct Ctl {
     ui: slint::Weak<SettingsWindow>,
     jobs: Mutex<Sender<Job>>,
     /// Last download fraction (0..1) per model.
-    progress: Mutex<HashMap<String, f32>>,
+    /// The bytes each download has and will have.
+    progress: Mutex<HashMap<String, (u64, u64)>>,
+    /// Whose LoRAs and training the window shows, and of which model.
+    person: Mutex<(String, Option<String>)>,
     /// Last raw report per device, to mark the bytes that changed.
     last_report: Mutex<HashMap<String, Vec<u8>>>,
     /// Raw reports not yet shown, and whether a flush is already planned.
@@ -74,27 +79,32 @@ pub struct Ctl {
 
 /// State that only the UI thread touches.
 struct Ui {
-    models: Rc<VecModel<ModelRow>>,
-    /// `models` filtered and sorted for the Models page.
-    listed: Rc<VecModel<ModelRow>>,
-    /// The rows behind `models`, for re-filtering without the core.
+    /// The Models page: what is here, what can be downloaded, the LoRAs of
+    /// the model in the drawer and what is being downloaded.
+    shelf: Rc<VecModel<LibraryRow>>,
+    store: Rc<VecModel<LibraryRow>>,
+    detail_loras: Rc<VecModel<LibraryRow>>,
+    downloads: Rc<VecModel<DownloadRow>>,
+    /// The model in the drawer, once one was opened or closed.
+    detail: RefCell<Option<String>>,
+    /// What the rows come from, for re-filtering without the core.
     model_data: RefCell<Vec<bridge::ModelRowData>>,
+    library: RefCell<Vec<LoraEntry>>,
     model_order: RefCell<Vec<String>>,
-    /// The Models page's language and family filter choices.
+    /// The Models page's language filter choices.
     model_languages: Rc<VecModel<SharedString>>,
-    model_families: Rc<VecModel<SharedString>>,
+    /// Reads the download speed while something is downloaded.
+    meter: RefCell<(slint::Timer, bridge::SpeedMeter)>,
     profile_rows: Rc<VecModel<ProfileRow>>,
     devices: Rc<VecModel<DeviceRow>>,
     chips: Rc<VecModel<Chip>>,
     button_rows: Rc<VecModel<crate::ButtonRow>>,
     diag: Rc<VecModel<DiagLine>>,
-    microphones: Rc<VecModel<SharedString>>,
     action_options: Rc<VecModel<SharedString>>,
-    /// The profile being edited (a copy; saved with the Save button).
-    draft: RefCell<Profile>,
-    /// The draft is a new profile that has not been saved yet.
-    new_draft: RefCell<bool>,
-    profiles: RefCell<Vec<Profile>>,
+    /// The active profile, as the page shows it.
+    profile: RefCell<Profile>,
+    /// The downloaded models of its model list.
+    profile_models: RefCell<Vec<String>>,
     /// The saved context texts, for their names.
     contexts: RefCell<Vec<PromptText>>,
     mic_names: RefCell<Vec<String>>,
@@ -135,18 +145,23 @@ pub fn install(
         ui: window.as_weak(),
         jobs: Mutex::new(tx),
         progress: Mutex::new(HashMap::new()),
+        person: Mutex::default(),
         last_report: Mutex::new(HashMap::new()),
         pending: Mutex::new(bridge::Coalescer::new(DIAGNOSTIC_LINES)),
         flush_planned: AtomicBool::new(false),
     });
 
     let ui = Ui {
-        models: Rc::new(VecModel::default()),
-        listed: Rc::new(VecModel::default()),
-        model_data: RefCell::new(Vec::new()),
+        shelf: Rc::default(),
+        store: Rc::default(),
+        detail_loras: Rc::default(),
+        downloads: Rc::default(),
+        detail: RefCell::default(),
+        model_data: RefCell::default(),
+        library: RefCell::default(),
         model_order: RefCell::default(),
         model_languages: Rc::new(VecModel::default()),
-        model_families: Rc::new(VecModel::default()),
+        meter: RefCell::default(),
         profile_rows: Rc::new(VecModel::default()),
         devices: Rc::new(VecModel::default()),
         chips: Rc::new(VecModel::from(
@@ -161,11 +176,9 @@ pub fn install(
         )),
         button_rows: Rc::new(VecModel::default()),
         diag: Rc::new(VecModel::default()),
-        microphones: Rc::new(VecModel::default()),
         action_options: Rc::new(VecModel::default()),
-        draft: RefCell::new(Profile::general()),
-        new_draft: RefCell::new(false),
-        profiles: RefCell::new(Vec::new()),
+        profile: RefCell::new(Profile::general()),
+        profile_models: RefCell::default(),
         contexts: RefCell::new(Vec::new()),
         mic_names: RefCell::new(Vec::new()),
         mic_chosen: RefCell::new(String::new()),
@@ -174,16 +187,16 @@ pub fn install(
         loras: RefCell::default(),
     };
     let state = window.global::<SettingsState>();
-    state.set_models(model(&ui.models));
-    state.set_listed_models(model(&ui.listed));
+    state.set_shelf(model(&ui.shelf));
+    state.set_store(model(&ui.store));
+    state.set_detail_loras(model(&ui.detail_loras));
+    state.set_downloads(model(&ui.downloads));
     state.set_model_languages(model(&ui.model_languages));
-    state.set_model_families(model(&ui.model_families));
     state.set_profiles(model(&ui.profile_rows));
     state.set_devices(model(&ui.devices));
     state.set_chips(model(&ui.chips));
     state.set_button_rows(model(&ui.button_rows));
     state.set_diag_lines(model(&ui.diag));
-    state.set_microphones(model(&ui.microphones));
     state.set_action_options(model(&ui.action_options));
     window.set_version(env!("CARGO_PKG_VERSION").into());
     UI.with(|u| *u.borrow_mut() = Some(ui));
@@ -215,6 +228,7 @@ pub fn on_show(ctl: &Handle) {
         c.push_microphones();
         c.sync_autostart();
         c.push_training();
+        c.push_engine();
     });
 }
 
@@ -277,6 +291,7 @@ impl Ctl {
                 self.push_settings();
                 self.push_profiles();
                 self.push_models();
+                self.follow_person();
             }
             CoreEvent::ProfilesChanged => {
                 self.push_profiles();
@@ -285,7 +300,7 @@ impl Ctl {
             CoreEvent::ModelsChanged => {
                 self.push_models();
                 self.on_ui(|w| {
-                    if w.get_page() == 4 {
+                    if matches!(w.get_page(), 1 | 2 | 4) {
                         w.global::<SettingsState>().invoke_refresh_engine();
                     }
                 });
@@ -316,36 +331,16 @@ impl Ctl {
             CoreEvent::DownloadProgress { model, done, total } => {
                 let fraction = bridge::download_fraction(*done, *total);
                 let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
-                let previous = progress.insert(model.clone(), fraction);
+                let previous = progress.insert(model.clone(), (*done, *total));
                 drop(progress);
-                if previous.is_some_and(|p| (fraction - p).abs() < 0.005 && fraction < 1.0) {
+                let shown = previous.map(|(done, total)| bridge::download_fraction(done, total));
+                let step = |f: f32| (f * 200.0) as u32;
+                if shown.is_some_and(|p| step(p) == step(fraction)) {
                     return;
                 }
-                let model = model.clone();
+                let (ctl, model) = (Arc::clone(self), model.clone());
                 self.on_ui(move |w| {
-                    let offers = w.global::<SettingsState>().get_lora_offers();
-                    for i in 0..offers.row_count() {
-                        if let Some(mut offer) = offers.row_data(i) {
-                            if offer.id == model.as_str() {
-                                offer.progress = fraction;
-                                offer.downloading = true;
-                                offers.set_row_data(i, offer);
-                            }
-                        }
-                    }
-                    with_ui(|ui| {
-                        for rows in [&ui.models, &ui.listed] {
-                            for i in 0..rows.row_count() {
-                                if let Some(mut row) = rows.row_data(i) {
-                                    if row.id == model.as_str() {
-                                        row.progress = fraction;
-                                        row.downloading = true;
-                                        rows.set_row_data(i, row);
-                                    }
-                                }
-                            }
-                        }
-                    });
+                    with_ui(|ui| show_progress(&ctl, w, ui, &model, fraction));
                 });
             }
             _ => {}
@@ -480,8 +475,8 @@ impl Ctl {
         let wanted = core.settings().compute_device;
         let gpus = core.gpus();
         let running_on = core.running_on().unwrap_or_default();
-        let loras = core.loras();
-        let offers = core.lora_offers();
+        let library = core.lora_library();
+        let selected = core.settings().model;
         drop(core);
         self.on_ui(move |w| {
             let s = w.global::<SettingsState>();
@@ -497,43 +492,22 @@ impl Ctl {
             s.set_compute_device(i32::try_from(device).unwrap_or(0));
             s.set_running_on(running_on.into());
 
-            let mut rows = Vec::new();
-            let mut ids = Vec::new();
-            let mut add = |name: String, id: LoraId| {
-                rows.push(LoraRow {
-                    name: name.into(),
-                    on: loras.current.contains(&id),
-                });
-                ids.push(id);
-            };
-            for (id, created_at) in loras.trained {
-                let date = local_time(created_at);
-                add(
-                    format!("{} · {date}", s.get_trained_lora_prefix()),
-                    LoraId::Trained(id),
-                );
-            }
-            for file in loras.files {
-                // Downloaded ones have the name of their folder.
-                let name = catalog::lora(&file).map_or(&file, |l| &l.name).clone();
-                add(name, LoraId::File(file));
-            }
-            s.set_loras(ModelRc::new(VecModel::from(rows)));
-            let offers: Vec<LoraOffer> = offers
-                .into_iter()
-                .map(|(l, downloading)| LoraOffer {
-                    id: l.id.as_str().into(),
-                    name: l.name.as_str().into(),
-                    description: lora_details(l).into(),
-                    downloading,
-                    progress: 0.0,
-                })
+            let mine: Vec<&LoraEntry> = library
+                .iter()
+                .filter(|l| l.downloaded && l.model.is_some() && l.model == selected)
                 .collect();
-            s.set_lora_offers(ModelRc::new(VecModel::from(offers)));
-            s.set_loras_unfit(i32::try_from(loras.unfit).unwrap_or(i32::MAX));
+            let row = |l: &&LoraEntry| LoraRow {
+                name: lora_name(l, &s.get_trained_lora_prefix()).into(),
+                on: l.on,
+            };
+            let rows: Vec<LoraRow> = mine.iter().map(row).collect();
+            let ids = mine.iter().map(|l| l.lora.clone()).collect();
+            s.set_loras(ModelRc::new(VecModel::from(rows)));
             with_ui(|ui| {
                 *ui.compute_devices.borrow_mut() = keys;
                 *ui.loras.borrow_mut() = ids;
+                *ui.library.borrow_mut() = library;
+                relist(w, ui);
             });
         });
     }
@@ -547,6 +521,10 @@ impl Ctl {
             let Some(core) = c.core() else { return };
             if let Err(e) = f(&core) {
                 c.fail(SettingsError::Setting, &e);
+                // The switch that was used already shows the change: new rows.
+                c.on_ui(|_| {
+                    with_ui(|ui| [&ui.shelf, &ui.store, &ui.detail_loras].map(|r| r.clear()));
+                });
             }
             c.push_engine();
         });
@@ -595,7 +573,6 @@ impl Ctl {
             s.set_activation_button(activation.into());
             s.set_shortcut(data.shortcut.as_str().into());
             s.set_activation(data.activation);
-            s.set_language(bridge::language_index(&data.language));
             s.set_start_hidden(data.start_hidden);
             s.set_dark_mode(data.dark_mode);
             crate::glass::set_dark(data.dark_mode);
@@ -670,7 +647,8 @@ impl Ctl {
                 }
                 s.set_microphone_index(bridge::microphone_index(&names, &chosen));
                 *ui.mic_names.borrow_mut() = names;
-                ui.microphones.set_vec(shown);
+                // A new model, or the combo box keeps showing the old text.
+                s.set_microphones(ModelRc::new(VecModel::from(shown)));
             });
         });
     }
@@ -700,18 +678,35 @@ impl Ctl {
         drop(core);
         let progress = {
             let mut p = self.progress.lock().unwrap_or_else(|e| e.into_inner());
-            p.retain(|id, _| models.iter().any(|m| &m.id == id && m.is_downloading));
-            p.clone()
+            p.retain(|id, _| models.iter().all(|m| &m.id != id || m.is_downloading));
+            p.iter()
+                .map(|(id, (done, total))| (id.clone(), bridge::download_fraction(*done, *total)))
+                .collect()
         };
         let rows = bridge::model_rows(&models, selected.as_deref(), loaded.as_deref(), &progress);
         self.on_ui(move |w| {
             with_ui(|ui| {
-                ui.models
-                    .set_vec(rows.iter().cloned().map(model_row).collect::<Vec<_>>());
                 if ui.model_data.borrow().is_empty() && !settings.model_order.is_empty() {
                     w.global::<SettingsState>().set_model_sort(8);
                 }
                 *ui.model_order.borrow_mut() = settings.model_order;
+                let s = w.global::<SettingsState>();
+                let ready = rows.iter().filter(|r| r.downloaded);
+                let (mut ids, mut names): (Vec<_>, Vec<SharedString>) =
+                    ready.map(|r| (r.id.clone(), (&r.name).into())).unzip();
+                let mut chosen = rows
+                    .iter()
+                    .filter(|r| r.downloaded)
+                    .position(|r| r.selected);
+                if chosen.is_none() && !ids.is_empty() {
+                    // The combo box always shows an entry.
+                    ids.insert(0, String::new());
+                    names.insert(0, s.get_choose_model_label());
+                    chosen = Some(0);
+                }
+                s.set_profile_models(ModelRc::new(VecModel::from(names)));
+                s.set_profile_model(chosen.unwrap_or_default() as i32);
+                *ui.profile_models.borrow_mut() = ids;
                 *ui.model_data.borrow_mut() = rows;
                 relist(w, ui);
             });
@@ -721,33 +716,68 @@ impl Ctl {
     fn push_profiles(self: &Arc<Self>) {
         let Some(core) = self.core() else { return };
         let profiles = core.profiles();
-        let active = core.active_profile().id;
+        let active = core.active_profile();
         let contexts = core.settings().prompts.contexts;
         drop(core);
         self.on_ui(move |w| {
             with_ui(|ui| {
-                *ui.contexts.borrow_mut() = contexts;
                 ui.profile_rows.set_vec(
                     profiles
                         .iter()
                         .map(|p| ProfileRow {
                             id: p.id.as_str().into(),
                             name: p.name.as_str().into(),
-                            active: p.id == active,
+                            initials: bridge::initials(&p.name).into(),
+                            mode: p.mode.as_str().into(),
+                            active: p.id == active.id,
                         })
                         .collect::<Vec<_>>(),
                 );
-                let editing = w.global::<SettingsState>().get_editing_id().to_string();
-                let keep = *ui.new_draft.borrow() || profiles.iter().any(|p| p.id == editing);
-                if !keep {
-                    if let Some(p) = bridge::editable_profile(&profiles, &active) {
-                        load_draft(w, ui, p.clone());
-                    }
-                }
-                if let Some(p) = profiles.iter().find(|p| p.id == editing) {
-                    show_prompts_summary(w, ui, p);
-                }
-                *ui.profiles.borrow_mut() = profiles;
+                *ui.contexts.borrow_mut() = contexts;
+                show_profile(w, ui, &active);
+                *ui.profile.borrow_mut() = active;
+                relist(w, ui);
+            });
+        });
+    }
+
+    /// Changes the active profile on the worker. On failure the page goes
+    /// back to what is stored.
+    fn change_profile(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Core, &Profile) -> anyhow::Result<()> + Send + 'static,
+    ) {
+        self.job(move |c| {
+            let Some(core) = c.core() else { return };
+            if let Err(e) = f(&core, &core.active_profile()) {
+                c.fail(SettingsError::Profile, &e);
+                c.push_profiles();
+            }
+        });
+    }
+
+    /// The LoRAs and the training are those of one person and one model:
+    /// shows them again when either is another. Lists the GPUs, so only
+    /// while the window is open (`on_show` does it too).
+    fn follow_person(self: &Arc<Self>) {
+        let Some(core) = self.core() else { return };
+        let now = (core.active_profile().id, core.settings().model);
+        drop(core);
+        let ctl = Arc::clone(self);
+        self.on_ui(move |w| {
+            if !w.window().is_visible() {
+                return;
+            }
+            let mut shown = ctl.person.lock().unwrap_or_else(|e| e.into_inner());
+            if *shown == now {
+                return;
+            }
+            *shown = now;
+            drop(shown);
+            w.global::<SettingsState>().set_training_result(0);
+            ctl.job(|c| {
+                c.push_training();
+                c.push_engine();
             });
         });
     }
@@ -763,37 +793,262 @@ impl Ctl {
     }
 }
 
-/// Refills the Models page list from the last rows, its sort and filters.
+/// Fills the Models page with what its search and filters keep.
 fn relist(w: &SettingsWindow, ui: &Ui) {
     let state = w.global::<SettingsState>();
-    let rows = ui.model_data.borrow();
-    let (languages, families) = bridge::model_filter_options(&rows);
-    let any = state.get_model_any();
+    let models = ui.model_data.borrow();
     let (index, language) = refill(
         &ui.model_languages,
-        &any,
-        languages,
+        &state.get_model_any(),
+        bridge::model_languages(&models),
         state.get_model_language(),
     );
     state.set_model_language(index);
-    let (index, family) = refill(&ui.model_families, &any, families, state.get_model_family());
-    state.set_model_family(index);
+    // Without a language to look for, the one the person speaks.
+    let spoken = ui.profile.borrow().language.clone();
+    let error_language = match (language.as_str(), spoken.as_str()) {
+        ("", "" | "auto") => "en".to_string(),
+        ("", _) => spoken,
+        _ => language.clone(),
+    };
+    state.set_error_language(error_language.as_str().into());
     let query = bridge::ModelQuery {
+        error_language: error_language.clone(),
         order: ui.model_order.borrow().clone(),
         sort: bridge::ModelSort::from_index(state.get_model_sort()),
         language,
-        family,
+        search: state.get_library_search().into(),
         downloaded: state.get_model_downloaded(),
         streaming: state.get_model_streaming(),
         vocabulary: state.get_model_vocabulary(),
         trainable: state.get_model_trainable(),
     };
-    ui.listed.set_vec(
-        bridge::query_models(&rows, &query)
+    let known = known_progress(ui);
+    let prefix = state.get_trained_lora_prefix();
+    let loras: Vec<LibraryRow> = ui
+        .library
+        .borrow()
+        .iter()
+        .map(|l| {
+            let model = models.iter().find(|m| l.model.as_ref() == Some(&m.id));
+            let mut row = lora_library_row(l, model, &prefix);
+            row.progress = known.get(row.id.as_str()).copied().unwrap_or_default();
+            row
+        })
+        .collect();
+
+    let kind = state.get_library_kind();
+    let mut rows: Vec<LibraryRow> = Vec::new();
+    if kind != 2 {
+        let kept = bridge::query_models(&models, &query);
+        rows.extend(kept.into_iter().map(model_library_row));
+    }
+    if kind != 1 {
+        let kept = loras.iter().filter(|l| {
+            let model = models.iter().find(|m| l.model == m.id.as_str());
+            (!query.downloaded || l.downloaded || l.downloading)
+                && model.map_or(!query.asks_of_model(), |m| query.suits(m))
+                && query.finds(&[&l.name, &l.id, &l.description, &l.model_name, "lora"])
+        });
+        rows.extend(kept.cloned());
+    }
+    let (here, away): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.downloaded);
+    show_rows(&ui.shelf, here);
+    show_rows(&ui.store, away);
+
+    let mut downloads: Vec<DownloadRow> = Vec::new();
+    let mut add = |id: &str, name: &str, progress: f32| {
+        // A LoRA has a row for each model it is for.
+        if !downloads.iter().any(|d| d.id == id) {
+            downloads.push(DownloadRow {
+                id: id.into(),
+                name: name.into(),
+                progress,
+            });
+        }
+    };
+    for m in models.iter().filter(|m| m.downloading) {
+        add(&m.id, &m.name, m.progress);
+    }
+    for l in loras.iter().filter(|l| l.downloading) {
+        add(&l.id, &l.name, l.progress);
+    }
+    show_rows(&ui.downloads, downloads);
+
+    let detail = ui.detail.borrow();
+    let shown = models.iter().find(|m| detail.as_ref() == Some(&m.id));
+    state.set_detail_open(shown.is_some());
+    if let Some(m) = shown {
+        let mut m = m.clone();
+        m.error_percent = catalog::fleurs_error(&m.id, &error_language);
+        let own: Vec<LibraryRow> = loras
             .into_iter()
-            .map(model_row)
-            .collect::<Vec<_>>(),
-    );
+            .filter(|l| l.model == m.id.as_str())
+            .collect();
+        let on = own.iter().filter(|l| l.on).count();
+        state.set_detail_loras_on(i32::try_from(on).unwrap_or(i32::MAX));
+        state.set_detail(model_library_row(m));
+        show_rows(&ui.detail_loras, own);
+    }
+}
+
+/// The fraction each row that is being downloaded shows.
+fn known_progress(ui: &Ui) -> HashMap<String, f32> {
+    let rows = ui.downloads.iter();
+    rows.map(|d| (d.id.to_string(), d.progress)).collect()
+}
+
+/// Replaces the rows only when they changed: new ones lose the keyboard focus
+/// and the question to delete.
+fn show_rows<T: Clone + PartialEq + 'static>(shown: &VecModel<T>, rows: Vec<T>) {
+    if shown.row_count() == rows.len() {
+        for (i, row) in rows.into_iter().enumerate() {
+            if shown.row_data(i).as_ref() != Some(&row) {
+                shown.set_row_data(i, row);
+            }
+        }
+    } else {
+        shown.set_vec(rows);
+    }
+}
+
+/// Shows how far the download of `id` is, and starts reading the speed.
+fn show_progress(ctl: &Handle, w: &SettingsWindow, ui: &Ui, id: &str, fraction: f32) {
+    for rows in [&ui.shelf, &ui.store, &ui.detail_loras] {
+        for (i, mut row) in rows.iter().enumerate().collect::<Vec<_>>() {
+            if row.id == id {
+                (row.progress, row.downloading) = (fraction, true);
+                rows.set_row_data(i, row);
+            }
+        }
+    }
+    for (i, mut row) in ui.downloads.iter().enumerate().collect::<Vec<_>>() {
+        if row.id == id {
+            row.progress = fraction;
+            ui.downloads.set_row_data(i, row);
+        }
+    }
+    if let Some(m) = ui.model_data.borrow_mut().iter_mut().find(|m| m.id == id) {
+        m.progress = fraction;
+    }
+    let state = w.global::<SettingsState>();
+    let mut detail = state.get_detail();
+    if detail.id == id {
+        (detail.progress, detail.downloading) = (fraction, true);
+        state.set_detail(detail);
+    }
+
+    let (timer, _) = &*ui.meter.borrow();
+    if timer.running() {
+        return;
+    }
+    let (ctl, mut last) = (Arc::downgrade(ctl), Instant::now());
+    let second = std::time::Duration::from_secs(1);
+    timer.start(slint::TimerMode::Repeated, second, move || {
+        let Some(ctl) = ctl.upgrade() else { return };
+        let Some(w) = ctl.ui.upgrade() else { return };
+        with_ui(|ui| read_speed(&ctl, &w, ui, last.elapsed().as_secs_f64()));
+        last = Instant::now();
+    });
+}
+
+/// The speed of the last `seconds`; stops reading when nothing is downloaded.
+fn read_speed(ctl: &Ctl, w: &SettingsWindow, ui: &Ui, seconds: f64) {
+    let (timer, meter) = &mut *ui.meter.borrow_mut();
+    if ui.downloads.row_count() == 0 {
+        timer.stop();
+        *meter = Default::default();
+    } else {
+        let progress = ctl.progress.lock().unwrap_or_else(|e| e.into_inner());
+        let current: HashMap<String, (u64, u64)> = ui
+            .downloads
+            .iter()
+            .filter_map(|d| Some((d.id.to_string(), *progress.get(d.id.as_str())?)))
+            .collect();
+        drop(progress);
+        let left = current
+            .values()
+            .map(|(done, all)| all.saturating_sub(*done));
+        let left: u64 = left.sum();
+        let done = current.into_iter().map(|(id, (done, _))| (id, done));
+        meter.read(done.collect(), seconds);
+        let state = w.global::<SettingsState>();
+        let (line, area) = meter.paths(210.0, 34.0);
+        state.set_download_line(line.into());
+        state.set_download_area(area.into());
+        state.set_download_speed((meter.speed() / 1e6) as f32);
+        state.set_download_left(meter.seconds_left(left).unwrap_or(-1));
+    }
+}
+
+fn model_library_row(r: bridge::ModelRowData) -> LibraryRow {
+    LibraryRow {
+        language_count: i32::try_from(r.language_codes.len()).unwrap_or(i32::MAX),
+        speed: (r.speed * 10.0).round() as i32,
+        error_percent: r
+            .error_percent
+            .map_or(0.0, |e| (e * 10.0).round() as f32 / 10.0),
+        id: r.id.into(),
+        name: r.name.into(),
+        description: r.description.into(),
+        family: bridge::family_name(&r.family).into(),
+        languages: r.languages.into(),
+        streaming: r.streaming,
+        vocabulary: r.vocabulary,
+        trainable: r.trainable,
+        size_mb: r.size_mb,
+        downloaded: r.downloaded,
+        downloading: r.downloading,
+        progress: r.progress,
+        on: r.selected,
+        ..Default::default()
+    }
+}
+
+fn lora_library_row(
+    l: &LoraEntry,
+    model: Option<&bridge::ModelRowData>,
+    prefix: &str,
+) -> LibraryRow {
+    let (LoraId::Trained(id) | LoraId::File(id)) = &l.lora;
+    let count = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+    LibraryRow {
+        id: id.into(),
+        lora: true,
+        name: lora_name(l, prefix).into(),
+        description: l.catalog.map(lora_details).unwrap_or_default().into(),
+        model: model.map(|m| m.id.as_str()).unwrap_or_default().into(),
+        model_name: model.map(|m| m.name.as_str()).unwrap_or_default().into(),
+        size_mb: i32::try_from(l.size.div_ceil(1_000_000)).unwrap_or(i32::MAX),
+        downloaded: l.downloaded,
+        downloading: l.downloading,
+        on: l.on,
+        source: match (&l.trained, l.catalog) {
+            (Some(_), _) => 2,
+            (None, Some(_)) => 0,
+            (None, None) => 1,
+        },
+        errors_before: l.trained.as_ref().map_or(0, |a| count(a.errors_before)),
+        errors_after: l.trained.as_ref().map_or(0, |a| count(a.errors_after)),
+        ..Default::default()
+    }
+}
+
+/// `prefix` names the ones trained here, with their date.
+fn lora_name(l: &LoraEntry, prefix: &str) -> String {
+    match (&l.trained, l.catalog, &l.lora) {
+        (Some(a), ..) => format!("{prefix} · {}", local_time(a.created_at)),
+        (None, Some(c), _) => c.name.clone(),
+        (None, None, LoraId::File(name) | LoraId::Trained(name)) => name.clone(),
+    }
+}
+
+/// The LoRA of a row.
+fn lora_of(row: &LibraryRow) -> LoraId {
+    match row.source {
+        2 => LoraId::Trained(row.id.to_string()),
+        _ => LoraId::File(row.id.to_string()),
+    }
 }
 
 /// Sets a filter's choices (`any` first), keeping the chosen one by value.
@@ -920,31 +1175,41 @@ fn light_chip(ui: &Ui, name: &str, down: bool) {
     });
 }
 
-/// Shows `p` in the editor.
-fn load_draft(w: &SettingsWindow, ui: &Ui, p: Profile) {
+/// Shows `p` on its page.
+fn show_profile(w: &SettingsWindow, ui: &Ui, p: &Profile) {
     let s = w.global::<SettingsState>();
-    s.set_editing_id(p.id.as_str().into());
-    s.set_edit_name(p.name.as_str().into());
-    s.set_edit_language(bridge::language_index(&p.language));
-    s.set_editing_new(false);
-    show_prompts_summary(w, ui, &p);
-    *ui.draft.borrow_mut() = p;
-}
+    let texts = |items: Vec<SharedString>| ModelRc::new(VecModel::from(items));
+    s.set_profile_id(p.id.as_str().into());
+    s.set_profile_name(p.name.as_str().into());
+    s.set_profile_initials(bridge::initials(&p.name).into());
+    s.set_profile_language(bridge::language_index(&p.language));
 
-/// The rows that open the vocabulary and text format windows: what `p` has
-/// there.
-fn show_prompts_summary(w: &SettingsWindow, ui: &Ui, p: &Profile) {
-    let s = w.global::<SettingsState>();
     let pack = |id: &str| p.packs.iter().any(|pack| pack == id);
     s.set_own_words(p.vocabulary.len() as i32);
+    s.set_sample_words(texts(p.vocabulary.iter().take(4).map(Into::into).collect()));
     s.set_pack_medical(pack(packs::MEDICAL));
     s.set_pack_radiology(pack(packs::RADIOLOGY));
+    s.set_own_replacements(p.replacements.len() as i32);
+    s.set_own_commands(p.commands.len() as i32);
+
+    let modes: Vec<SharedString> = p.modes().iter().map(|m| m.name.as_str().into()).collect();
+    // Before the index: the name field starts again when that changes.
+    s.set_mode_name(p.mode.as_str().into());
+    if s.get_modes().iter().ne(modes.iter().cloned()) {
+        s.set_modes(texts(modes));
+    }
+    s.set_mode_index(p.mode_index() as i32);
     s.set_punctuation(bridge::punctuation_index(p.punctuation));
     s.set_numbers(bridge::numbers_index(p.numbers));
-    s.set_own_replacements(p.replacements.len() as i32);
+
     let contexts = ui.contexts.borrow();
-    let context = contexts.iter().find(|t| Some(&t.id) == p.context.as_ref());
-    s.set_context_name(context.map(|t| t.name.as_str()).unwrap_or_default().into());
+    let mut names = vec![s.get_no_context_label()];
+    names.extend(contexts.iter().map(|t| SharedString::from(&t.name)));
+    s.set_contexts(texts(names));
+    let context = contexts
+        .iter()
+        .position(|t| Some(&t.id) == p.context.as_ref());
+    s.set_context_index(context.map_or(0, |i| i as i32 + 1));
 }
 
 /// The autostart entry of this app: "Medict" at the current exe.
@@ -977,14 +1242,6 @@ fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
     state.on_set_activation({
         let ctl = Arc::clone(ctl);
         move |i| ctl.change(move |s| s.activation = bridge::activation_from_index(i))
-    });
-    state.on_set_language({
-        let ctl = Arc::clone(ctl);
-        move |i| {
-            if let Some(code) = bridge::language_from_index(i) {
-                ctl.change(move |s| s.language = code.to_string());
-            }
-        }
     });
     state.on_set_start_hidden({
         let ctl = Arc::clone(ctl);
@@ -1067,18 +1324,15 @@ fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
 fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
     state.on_move_model({
         let ctl = Arc::clone(ctl);
-        move |index, delta| {
+        move |id, delta| {
             let Some(w) = ctl.ui.upgrade() else { return };
             with_ui(|ui| {
-                let Some(a) = ui.listed.row_data(index as usize) else {
-                    return;
-                };
-                let Some(b) = ui.listed.row_data((index + delta) as usize) else {
-                    return;
-                };
-                if a.downloaded != b.downloaded {
-                    return;
-                }
+                let neighbor = [&ui.shelf, &ui.store].into_iter().find_map(|rows| {
+                    let rows: Vec<LibraryRow> = rows.iter().filter(|r| !r.lora).collect();
+                    let at = rows.iter().position(|r| r.id == id)?;
+                    rows.into_iter().nth(at.checked_add_signed(delta as isize)?)
+                });
+                let Some(neighbor) = neighbor else { return };
                 // Swap only the visible neighbors, retaining hidden models' positions.
                 let mut order = ui.model_order.borrow().clone();
                 for row in ui.model_data.borrow().iter() {
@@ -1087,7 +1341,7 @@ fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
                     }
                 }
                 let pos = |id: &SharedString| order.iter().position(|s| s == id.as_str());
-                if let (Some(i), Some(j)) = (pos(&a.id), pos(&b.id)) {
+                if let (Some(i), Some(j)) = (pos(&id), pos(&neighbor.id)) {
                     order.swap(i, j);
                     *ui.model_order.borrow_mut() = order.clone();
                     relist(&w, ui);
@@ -1120,16 +1374,20 @@ fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
             })
         }
     });
-    state.on_download_model({
+    state.on_download({
         let (ctl, reset) = (Arc::clone(ctl), reset.clone());
-        move |id| {
+        move |id, lora| {
             reset();
             let id = id.to_string();
-            ctl.job(move |c| {
-                if let Some(core) = c.core() {
-                    core.download_model(&id);
-                }
-            });
+            if lora {
+                ctl.change_engine(move |core| core.download_lora(&id));
+            } else {
+                ctl.job(move |c| {
+                    if let Some(core) = c.core() {
+                        core.download_model(&id);
+                    }
+                });
+            }
         }
     });
     state.on_cancel_download({
@@ -1156,11 +1414,16 @@ fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
             });
         }
     });
-    state.on_delete_model({
+    state.on_delete_item({
         let (ctl, reset) = (Arc::clone(ctl), reset);
-        move |id| {
+        move |row| {
             reset();
-            let id = id.to_string();
+            if row.lora {
+                let lora = lora_of(&row);
+                ctl.change_engine(move |core| core.delete_lora(&lora));
+                return;
+            }
+            let id = row.id.to_string();
             ctl.job(move |c| {
                 if let Some(Err(e)) = c.core().map(|core| core.delete_model(&id)) {
                     c.fail(SettingsError::Model, &e);
@@ -1169,139 +1432,187 @@ fn connect_models(ctl: &Handle, state: &SettingsState<'_>) {
             });
         }
     });
+    state.on_toggle_lora({
+        let ctl = Arc::clone(ctl);
+        move |row, on| {
+            let (model, lora) = (row.model.to_string(), lora_of(&row));
+            ctl.change_engine(move |core| core.choose_lora(&model, &lora, on));
+        }
+    });
+    let open = {
+        let ui = ctl.ui.clone();
+        move |id: Option<String>| {
+            if let Some(w) = ui.upgrade() {
+                with_ui(|ui| {
+                    *ui.detail.borrow_mut() = Some(id.unwrap_or_default());
+                    relist(&w, ui);
+                });
+            }
+        }
+    };
+    state.on_open_detail({
+        let open = open.clone();
+        move |id| open(Some(id.into()))
+    });
+    state.on_close_detail({
+        let open = open.clone();
+        move || open(None)
+    });
+    state.on_library_shown({
+        let ui = ctl.ui.clone();
+        move || {
+            let Some(w) = ui.upgrade() else { return };
+            let size = w.window().size().to_logical(w.window().scale_factor());
+            let selected = with_ui(|ui| {
+                let models = ui.model_data.borrow();
+                let selected = models.iter().find(|m| m.selected).map(|m| m.id.clone());
+                selected.filter(|_| ui.detail.borrow().is_none())
+            });
+            if let (Some(Some(id)), true) = (selected, size.width >= 1100.0) {
+                open(Some(id));
+            }
+        }
+    });
 }
 
 fn connect_profiles(ctl: &Handle, state: &SettingsState<'_>) {
+    let ctl = || Arc::clone(ctl);
     state.on_activate_profile({
-        let ctl = Arc::clone(ctl);
+        let ctl = ctl();
         move |id| {
             let id = id.to_string();
-            ctl.job(move |c| {
-                if let Some(Err(e)) = c.core().map(|core| core.set_active_profile(&id)) {
-                    c.fail(SettingsError::Profile, &e);
-                }
-            });
-        }
-    });
-    state.on_edit_profile({
-        let ui = ctl.ui.clone();
-        move |id| {
-            let Some(w) = ui.upgrade() else { return };
-            begin(&w.global::<SettingsState>());
-            with_ui(|u| {
-                let found = u
-                    .profiles
-                    .borrow()
-                    .iter()
-                    .find(|p| id == p.id.as_str())
-                    .cloned();
-                if let Some(p) = found {
-                    load_draft(&w, u, p);
-                }
-            });
+            ctl.change_profile(move |core, _| core.set_active_profile(&id));
         }
     });
     state.on_new_profile({
-        let ui = ctl.ui.clone();
+        let ctl = ctl();
         move || {
-            let Some(w) = ui.upgrade() else { return };
-            let s = w.global::<SettingsState>();
-            begin(&s);
-            let draft = Profile {
-                id: String::new(),
-                name: s.get_new_profile_name().to_string(),
-                language: "es".into(),
-                ..Profile::general()
-            };
-            with_ui(|u| {
-                load_draft(&w, u, draft);
-                *u.new_draft.borrow_mut() = true;
-                s.set_editing_new(true);
+            let Some(w) = ctl.ui.upgrade() else { return };
+            let name = w.global::<SettingsState>().get_new_profile_name();
+            ctl.change_profile(move |core, active| {
+                let ids: Vec<String> = core.profiles().into_iter().map(|p| p.id).collect();
+                let id = bridge::profile_id_for(&name, &ids);
+                core.save_profile(Profile {
+                    id: id.clone(),
+                    name: name.to_string(),
+                    language: active.language.clone(),
+                    ..Profile::general()
+                })?;
+                core.set_active_profile(&id)
             });
         }
     });
-    state.on_save_profile({
-        let (ctl, ui) = (Arc::clone(ctl), ctl.ui.clone());
-        move || {
-            let Some(w) = ui.upgrade() else { return };
-            let s = w.global::<SettingsState>();
-            begin(&s);
-            let Some((profile, is_new)) = with_ui(|u| {
-                let mut p = u.draft.borrow().clone();
-                let is_new = *u.new_draft.borrow();
-                p.name = s.get_edit_name().trim().to_string();
-                if let Some(code) = bridge::language_from_index(s.get_edit_language()) {
-                    p.language = code.to_string();
-                }
-                if is_new {
-                    let ids: Vec<String> =
-                        u.profiles.borrow().iter().map(|p| p.id.clone()).collect();
-                    p.id = bridge::profile_id_for(&p.name, &ids);
-                }
-                if p.name.is_empty() {
-                    p.name = p.id.clone();
-                }
-                (p, is_new)
-            }) else {
-                return;
-            };
-            ctl.job(move |c| {
-                let id = profile.id.clone();
-                let saved = c.core().map(|core| {
-                    if is_new {
-                        return core.save_profile(profile);
-                    }
-                    // Only this page's fields: the vocabulary and text format
-                    // windows save the others.
-                    core.update_profile(&id, |p| {
-                        p.name = profile.name;
-                        p.language = profile.language;
-                    })
-                });
-                match saved {
-                    Some(Ok(())) if is_new => c.on_ui(move |w| {
-                        with_ui(|u| {
-                            *u.new_draft.borrow_mut() = false;
-                            let found = u.profiles.borrow().iter().find(|p| p.id == id).cloned();
-                            if let Some(p) = found {
-                                load_draft(w, u, p);
-                            }
-                        });
-                    }),
-                    Some(Err(e)) => c.fail(SettingsError::Profile, &e),
-                    _ => {}
-                }
-            });
+    state.on_rename_profile({
+        let ctl = ctl();
+        move |name| {
+            let name = name.trim().to_string();
+            if !name.is_empty() {
+                ctl.change_profile(|core, p| core.update_profile(&p.id, |p| p.name = name));
+            }
         }
     });
     state.on_delete_profile({
-        let (ctl, ui) = (Arc::clone(ctl), ctl.ui.clone());
-        move || {
-            let Some(w) = ui.upgrade() else { return };
-            begin(&w.global::<SettingsState>());
-            let (id, is_new) = with_ui(|u| (u.draft.borrow().id.clone(), *u.new_draft.borrow()))
-                .unwrap_or_default();
-            if is_new {
-                // Never saved: drop it and show the active profile again.
-                with_ui(|u| *u.new_draft.borrow_mut() = false);
-                ctl.push_profiles();
-                return;
+        let ctl = ctl();
+        move || ctl.change_profile(|core, p| core.delete_profile(&p.id))
+    });
+    state.on_set_profile_language({
+        let ctl = ctl();
+        move |i| {
+            if let Some(code) = bridge::language_from_index(i) {
+                ctl.change_profile(|core, p| {
+                    core.update_profile(&p.id, |p| p.language = code.to_string())
+                });
             }
+        }
+    });
+    state.on_set_profile_model({
+        let ctl = ctl();
+        move |i| {
+            let id = with_ui(|ui| ui.profile_models.borrow().get(i as usize).cloned());
+            let Some(id) = id.flatten().filter(|id| !id.is_empty()) else {
+                return;
+            };
             ctl.job(move |c| {
-                if let Some(Err(e)) = c.core().map(|core| core.delete_profile(&id)) {
-                    c.fail(SettingsError::Profile, &e);
+                if let Some(Err(e)) = c.core().map(|core| core.select_model(&id)) {
+                    c.fail(SettingsError::Model, &e);
+                    c.push_models();
                 }
+            });
+        }
+    });
+
+    state.on_set_mode({
+        let ctl = ctl();
+        move |i| {
+            ctl.change_profile(move |core, p| match p.modes().get(i as usize) {
+                Some(mode) => core.set_mode(&mode.name),
+                None => Ok(()),
+            });
+        }
+    });
+    state.on_add_mode({
+        let ctl = ctl();
+        move || {
+            let Some(w) = ctl.ui.upgrade() else { return };
+            let name = w.global::<SettingsState>().get_new_mode_name();
+            ctl.change_profile(move |core, p| core.update_profile(&p.id, |p| p.add_mode(&name)));
+        }
+    });
+    state.on_rename_mode({
+        let ctl = ctl();
+        move |name| {
+            ctl.job(move |c| {
+                // Half typed it may be the name of another: the field says so
+                // by going back to the stored one.
+                if let Some(Err(e)) = c.core().map(|core| core.rename_mode(&name)) {
+                    debug!("Mode not renamed: {e:#}");
+                }
+            });
+        }
+    });
+    state.on_delete_mode({
+        let ctl = ctl();
+        move || {
+            ctl.change_profile(|core, p| {
+                core.update_profile(&p.id, |p| {
+                    p.remove_mode();
+                })
+            });
+        }
+    });
+    state.on_set_context({
+        let ctl = ctl();
+        move |i| {
+            let id = usize::try_from(i - 1).ok().and_then(|i| {
+                with_ui(|ui| ui.contexts.borrow().get(i).map(|t| t.id.clone())).flatten()
+            });
+            ctl.change_profile(|core, p| core.update_profile(&p.id, |p| p.context = id));
+        }
+    });
+    state.on_set_punctuation({
+        let ctl = ctl();
+        move |i| {
+            ctl.change_profile(move |core, p| {
+                core.update_profile(&p.id, |p| p.punctuation = bridge::punctuation_from_index(i))
+            });
+        }
+    });
+    state.on_set_numbers({
+        let ctl = ctl();
+        move |i| {
+            ctl.change_profile(move |core, p| {
+                core.update_profile(&p.id, |p| p.numbers = bridge::numbers_from_index(i))
             });
         }
     });
 
     state.on_open_prompts(|| {
-        if let Some(id) = with_ui(|u| u.draft.borrow().id.clone()) {
+        if let Some(id) = with_ui(|u| u.profile.borrow().id.clone()) {
             crate::prompts_ui::show(&id);
         }
     });
     state.on_open_format(|| {
-        if let Some(id) = with_ui(|u| u.draft.borrow().id.clone()) {
+        if let Some(id) = with_ui(|u| u.profile.borrow().id.clone()) {
             crate::format_ui::show(&id);
         }
     });
@@ -1606,14 +1917,10 @@ fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
         move |i, on| {
             let lora = with_ui(|ui| ui.loras.borrow().get(usize::try_from(i).ok()?).cloned());
             let Some(lora) = lora.flatten() else { return };
-            ctl.change_engine(move |core| core.choose_lora(&lora, on));
-        }
-    });
-    state.on_download_lora({
-        let ctl = Arc::clone(ctl);
-        move |id| {
-            let id = id.to_string();
-            ctl.change_engine(move |core| core.download_lora(&id));
+            ctl.change_engine(move |core| {
+                let model = core.settings().model.context("no model is selected")?;
+                core.choose_lora(&model, &lora, on)
+            });
         }
     });
     state.on_open_lora_folder({
@@ -1626,12 +1933,11 @@ fn connect_advanced(ctl: &Handle, state: &SettingsState<'_>) {
     });
 }
 
-/// What a LoRA of the catalog does, its size, its license and whose it is.
+/// What a LoRA of the catalog does, its license and whose it is.
 fn lora_details(l: &catalog::CatalogLora) -> String {
-    let mb = l.size_bytes().div_ceil(1_000_000);
     let license = l.license.as_deref().map(|l| format!(" · {l}"));
     format!(
-        "{}. {mb} MB{} · {}",
+        "{}{} · {}",
         l.description,
         license.unwrap_or_default(),
         l.repository

@@ -4,9 +4,10 @@
 
 use medict_core::models::ModelInfo;
 use medict_core::{
-    Activation, ButtonAction, ChunkingSettings, NumberStyle, OverlaySize, PasteMethod, Profile,
+    Activation, ButtonAction, ChunkingSettings, NumberStyle, OverlaySize, PasteMethod,
     PunctuationMode, Settings, StreamingOutput,
 };
+use std::collections::VecDeque;
 use std::collections::{BTreeMap, HashMap};
 
 /// `Settings` as the pages hold it: scalars and strings only. `from_settings`
@@ -263,7 +264,7 @@ const FIXED_ACTIONS: [ButtonAction; 13] = [
     ButtonAction::HoldToRecord,
     ButtonAction::StopAndPaste,
     ButtonAction::Cancel,
-    ButtonAction::NextProfile,
+    ButtonAction::NextMode,
     ButtonAction::ToggleNotepad,
     ButtonAction::PlayDictationAudio,
     ButtonAction::StopPlayback,
@@ -404,13 +405,13 @@ pub fn profile_id_for(name: &str, existing: &[String]) -> String {
     id
 }
 
-/// The profile that the editor should show after `id` disappeared or at
-/// first open: `preferred` if it exists, else the first one.
-pub fn editable_profile<'a>(profiles: &'a [Profile], preferred: &str) -> Option<&'a Profile> {
-    profiles
-        .iter()
-        .find(|p| p.id == preferred)
-        .or_else(|| profiles.first())
+/// Up to two initials of a person's name.
+pub fn initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect()
 }
 
 // Models.
@@ -519,12 +520,37 @@ pub struct ModelQuery {
     pub order: Vec<String>,
     /// A language code the model must hear ("" for any).
     pub language: String,
-    /// The architecture the model must have ("" for any).
-    pub family: String,
+    /// The language whose errors are shown and compared.
+    pub error_language: String,
+    /// Every word must be in the name, the description or the type.
+    pub search: String,
     pub downloaded: bool,
     pub streaming: bool,
     pub vocabulary: bool,
     pub trainable: bool,
+}
+
+impl ModelQuery {
+    /// Whether every word searched for is in one of `texts`.
+    pub fn finds(&self, texts: &[&str]) -> bool {
+        let text = texts.join(" ").to_lowercase();
+        let search = self.search.to_lowercase();
+        search.split_whitespace().all(|word| text.contains(word))
+    }
+
+    /// Whether `r` has what the filters ask for; where it is and what was
+    /// searched for don't count.
+    pub fn suits(&self, r: &ModelRowData) -> bool {
+        (self.language.is_empty() || r.language_codes.contains(&self.language))
+            && (!self.streaming || r.streaming)
+            && (!self.vocabulary || r.vocabulary)
+            && (!self.trainable || r.trainable)
+    }
+
+    /// Whether a filter asks something of the model.
+    pub fn asks_of_model(&self) -> bool {
+        !self.language.is_empty() || self.streaming || self.vocabulary || self.trainable
+    }
 }
 
 /// The rows `query` keeps, in its order (stable: ties keep catalog order).
@@ -532,22 +558,15 @@ pub fn query_models(rows: &[ModelRowData], query: &ModelQuery) -> Vec<ModelRowDa
     let mut out: Vec<ModelRowData> = rows
         .iter()
         .filter(|r| {
-            (query.language.is_empty() || r.language_codes.contains(&query.language))
-                && (query.family.is_empty() || r.family == query.family)
+            query.suits(r)
                 && (!query.downloaded || r.downloaded || r.downloading)
-                && (!query.streaming || r.streaming)
-                && (!query.vocabulary || r.vocabulary)
-                && (!query.trainable || r.trainable)
+                && query.finds(&[&r.name, &r.description, &r.family])
         })
         .cloned()
         .collect();
-    let language = if query.language.is_empty() {
-        "en"
-    } else {
-        &query.language
-    };
     for row in &mut out {
-        row.error_percent = medict_core::models::catalog::fleurs_error(&row.id, language);
+        row.error_percent =
+            medict_core::models::catalog::fleurs_error(&row.id, &query.error_language);
     }
     match query.sort {
         ModelSort::LowestError => out.sort_by(|a, b| {
@@ -578,22 +597,85 @@ pub fn query_models(rows: &[ModelRowData], query: &ModelQuery) -> Vec<ModelRowDa
     out
 }
 
-/// The distinct languages and families of `rows`, sorted, for the filters.
-pub fn model_filter_options(rows: &[ModelRowData]) -> (Vec<String>, Vec<String>) {
+/// The distinct languages of `rows`, sorted, for the filter.
+pub fn model_languages(rows: &[ModelRowData]) -> Vec<String> {
     let mut languages: Vec<String> = rows
         .iter()
         .flat_map(|r| r.language_codes.iter().cloned())
         .collect();
     languages.sort();
     languages.dedup();
-    let mut families: Vec<String> = rows
-        .iter()
-        .filter(|r| !r.family.is_empty())
-        .map(|r| r.family.clone())
-        .collect();
-    families.sort();
-    families.dedup();
-    (languages, families)
+    languages
+}
+
+/// The speed of the downloads, second by second.
+#[derive(Debug, Default)]
+pub struct SpeedMeter {
+    seen: HashMap<String, u64>,
+    /// Bytes per second, oldest first.
+    speeds: VecDeque<f64>,
+}
+
+impl SpeedMeter {
+    /// How many readings it keeps.
+    const KEPT: usize = 60;
+
+    /// Notes what each download has so far, `seconds` after the last time.
+    /// What was there when a download is first seen doesn't count: it may
+    /// have been resumed.
+    pub fn read(&mut self, done: HashMap<String, u64>, seconds: f64) {
+        let new: u64 = done
+            .iter()
+            .filter_map(|(id, now)| Some(now.saturating_sub(*self.seen.get(id)?)))
+            .sum();
+        self.seen = done;
+        self.speeds.push_back(new as f64 / seconds.max(0.1));
+        if self.speeds.len() > Self::KEPT {
+            self.speeds.pop_front();
+        }
+    }
+
+    /// Bytes per second over the last few readings.
+    pub fn speed(&self) -> f64 {
+        let last = self.speeds.iter().rev().take(5);
+        last.clone().sum::<f64>() / last.len().max(1) as f64
+    }
+
+    /// Seconds for `left` bytes at this speed; `None` when nothing arrives.
+    pub fn seconds_left(&self, left: u64) -> Option<i32> {
+        let speed = self.speed();
+        (speed >= 1.0).then(|| (left as f64 / speed).min(f64::from(i32::MAX)).ceil() as i32)
+    }
+
+    /// The readings as an SVG path, the newest at the right edge and the
+    /// fastest at the top, and the area under them.
+    pub fn paths(&self, width: f64, height: f64) -> (String, String) {
+        if self.speeds.len() < 2 {
+            return Default::default();
+        }
+        let top = self.speeds.iter().copied().fold(1.0, f64::max);
+        let step = width / (Self::KEPT - 1) as f64;
+        let start = width - step * (self.speeds.len() - 1) as f64;
+        let points: Vec<String> = self
+            .speeds
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let y = height - 1.0 - (height - 2.0) * v / top;
+                format!("{:.1} {y:.1}", start + step * i as f64)
+            })
+            .collect();
+        let line = format!("M{}", points.join("L"));
+        let area = format!("{line}L{width:.1} {height:.1}L{start:.1} {height:.1}Z");
+        (line, area)
+    }
+}
+
+/// "cohere_v2" as people read it: "Cohere v2".
+pub fn family_name(family: &str) -> String {
+    let mut letters = family.chars();
+    let first = letters.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + &letters.as_str().replace('_', " ")
 }
 
 /// "es, en, fr" (first six, then "+N").
@@ -712,7 +794,7 @@ mod tests {
                 shortcut: Some("ctrl+alt+n".into()),
                 always_on_top: false,
                 clear_after_send: medict_core::ClearAfterSend::Never,
-                profile: Some("cardio".into()),
+                mode: Some("Informes".into()),
                 spellcheck: false,
                 ..Default::default()
             },
@@ -943,15 +1025,10 @@ mod tests {
     }
 
     #[test]
-    fn editable_profile_falls_back_to_the_first() {
-        let p = |id: &str| Profile {
-            id: id.into(),
-            ..Profile::general()
-        };
-        let list = vec![p("a"), p("b")];
-        assert_eq!(editable_profile(&list, "b").unwrap().id, "b");
-        assert_eq!(editable_profile(&list, "gone").unwrap().id, "a");
-        assert!(editable_profile(&[], "a").is_none());
+    fn initials_of_a_name() {
+        assert_eq!(initials("Ana Ruiz Soto"), "AR");
+        assert_eq!(initials(" (élodie) "), "É");
+        assert_eq!(initials(""), "");
     }
 
     #[test]
@@ -1087,10 +1164,12 @@ mod tests {
             row(measured, 300, 0.0, &["es", "en"], "cohere"),
         ];
         q.sort = ModelSort::LowestError;
+        q.error_language = "en".into();
         let ranked = query_models(&candidates, &q);
         assert_eq!(ranked[0].error_percent, Some(3.27));
         assert_eq!(ranked[1].error_percent, None);
         q.language = "es".into();
+        q.error_language = "es".into();
         assert_eq!(query_models(&candidates, &q)[0].error_percent, Some(2.92));
         q.vocabulary = true;
         assert_eq!(ids(&q), ["b"]);
@@ -1100,12 +1179,35 @@ mod tests {
         q.trainable = true;
         assert!(ids(&q).is_empty());
         let q = ModelQuery {
-            family: "whisper".into(),
+            search: "WHISP".into(),
             ..Default::default()
         };
         assert_eq!(ids(&q), ["a"]);
-        let (languages, families) = model_filter_options(&rows);
-        assert_eq!(languages, ["de", "en", "es"]);
-        assert_eq!(families, ["moonshine", "parakeet", "whisper"]);
+        let q = ModelQuery {
+            search: "a whisper parakeet".into(),
+            ..Default::default()
+        };
+        assert!(ids(&q).is_empty());
+        assert_eq!(model_languages(&rows), ["de", "en", "es"]);
+    }
+
+    #[test]
+    fn download_speed() {
+        let mut meter = SpeedMeter::default();
+        let mut read = |a: u64, b: Option<u64>| {
+            let b = b.map(|b| ("b".to_string(), b));
+            meter.read([("a".to_string(), a)].into_iter().chain(b).collect(), 1.0);
+        };
+        // Resumed downloads: what was already there isn't speed.
+        read(1000, None);
+        read(1100, Some(5000));
+        read(1200, Some(5100));
+        assert_eq!(meter.speeds, [0.0, 100.0, 200.0]);
+        assert_eq!(meter.speed(), 100.0);
+        assert_eq!(meter.seconds_left(250), Some(3));
+        let (line, area) = meter.paths(59.0, 12.0);
+        assert_eq!(line, "M57.0 11.0L58.0 6.0L59.0 1.0");
+        assert_eq!(area, format!("{line}L59.0 12.0L57.0 12.0Z"));
+        assert_eq!(SpeedMeter::default().seconds_left(1), None);
     }
 }

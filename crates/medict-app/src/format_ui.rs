@@ -6,7 +6,7 @@
 
 use crate::jobs::{spawn_worker, Job};
 use crate::markdown::escape_md;
-use crate::prompts_ui::{add_words, strings, sync};
+use crate::prompts_ui::{add_words, save_edits, strings, sync, takes_edits};
 use crate::settings_bridge as bridge;
 use crate::{
     EditorProfile, FormatCommand, FormatPair, FormatReplacement, FormatState, FormatWindow,
@@ -66,13 +66,16 @@ fn copy_owned(from: &Profile, to: &mut Profile) {
 
 impl Draft {
     /// Takes what is stored now, keeping the fields edited here.
-    fn refresh(&mut self, stored: Vec<Profile>) {
+    fn refresh(&mut self, mut stored: Vec<Profile>) {
         self.profiles = stored
-            .iter()
+            .iter_mut()
             .map(|new| {
-                let mut next = new.clone();
                 let find = |list: &[Profile]| list.iter().find(|p| p.id == new.id).cloned();
                 if let (Some(old), Some(draft)) = (find(&self.stored), find(&self.profiles)) {
+                    if !takes_edits(new, &old, &draft) {
+                        return new.clone();
+                    }
+                    let mut next = new.clone();
                     macro_rules! keep_edited {
                         ($($field:ident),*) => {
                             $(if draft.$field != old.$field {
@@ -81,8 +84,9 @@ impl Draft {
                         };
                     }
                     owned_fields!(keep_edited);
+                    return next;
                 }
-                next
+                new.clone()
             })
             .collect();
         self.stored = stored;
@@ -533,7 +537,7 @@ impl Ui {
             let Some(core) = core.upgrade() else { return };
             let error = changed
                 .iter()
-                .try_for_each(|edited| core.update_profile(&edited.id, |p| copy_owned(edited, p)))
+                .try_for_each(|edited| save_edits(&core, edited, copy_owned))
                 .err();
             let stored = Stored::read(&core);
             later(move |ui| {
@@ -590,6 +594,7 @@ impl Ui {
             self.draft.profiles.iter().map(|p| EditorProfile {
                 name: p.name.as_str().into(),
                 language: bridge::language_index(&p.language),
+                mode: p.mode.as_str().into(),
                 active: p.id == self.active_profile,
             }),
         )));
@@ -718,6 +723,34 @@ mod tests {
         copy_owned(&d.profiles[0], &mut stored);
         assert_eq!(stored.vocabulary, ["Couinaud"]);
         d.refresh(vec![stored]);
+        assert!(!d.dirty());
+    }
+
+    #[test]
+    fn a_change_of_mode_leaves_the_edits_in_theirs() {
+        let mut d = Draft::default();
+        let mut stored = Profile::general();
+        stored.add_mode("Informes");
+        d.refresh(vec![stored.clone()]);
+        d.profiles[0].numbers = NumberStyle::Words;
+
+        // F1 while editing.
+        assert!(stored.use_mode("General"));
+        d.refresh(vec![stored.clone()]);
+        assert_eq!(d.profiles[0].mode, "Informes");
+        assert!(d.dirty());
+        let edited = d.profiles[0].clone();
+        assert!(stored.edit_mode(&edited.mode, |p| copy_owned(&edited, p)));
+        assert_eq!(stored.mode, "General");
+        assert_eq!(stored.numbers, NumberStyle::Digits);
+        assert_eq!(stored.modes()[1].numbers, NumberStyle::Words);
+
+        // Without edits the window follows.
+        d = Draft::default();
+        d.refresh(vec![stored.clone()]);
+        assert!(stored.use_mode("Informes"));
+        d.refresh(vec![stored]);
+        assert_eq!(d.profiles[0].mode, "Informes");
         assert!(!d.dirty());
     }
 

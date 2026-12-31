@@ -1,0 +1,599 @@
+// "My profile": everything that belongs to the person who is dictating. Each
+// change is saved at once.
+
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { SettingsState } from "state.slint";
+import { SectionTitle, Card, Divider, Hint, Keycap, Avatar } from "widgets.slint";
+import { TrainingSection } from "training.slint";
+import { Theme, Btn, Badge, Toggle, Segmented } from "../theme.slint";
+
+/// One of two sections side by side, of the same width.
+component Column inherits VerticalLayout {
+    in property <string> title;
+    horizontal-stretch: 1;
+    preferred-width: 1px;
+    min-width: 0px;
+    spacing: 10px;
+    SectionTitle {
+        text: root.title;
+    }
+    @children
+}
+
+/// A short label and its control in a narrow card.
+component Field inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 12px;
+    Text {
+        width: 76px;
+        vertical-alignment: center;
+        text: root.label;
+        overflow: elide;
+        color: Theme.text;
+    }
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        @children
+    }
+}
+
+/// A label above its control.
+component Labelled inherits VerticalLayout {
+    in property <string> label;
+    horizontal-stretch: 1;
+    preferred-width: 1px;
+    min-width: 0px;
+    alignment: start;
+    spacing: 6px;
+    Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: elide;
+    }
+    @children
+}
+
+/// A name saved as it is typed. What can't be a name (empty, taken) is not
+/// saved, and the field goes back to the stored one when left.
+component NameField inherits VerticalLayout {
+    in property <string> stored;
+    /// Whose name it is.
+    in property <string> of;
+    in property <string> label;
+    callback renamed(string);
+    function reset() {
+        edit.text = root.stored;
+    }
+    changed stored => {
+        if (!edit.has-focus) {
+            root.reset();
+        }
+    }
+    changed of => {
+        root.reset();
+    }
+    init => {
+        root.reset();
+    }
+    edit := LineEdit {
+        accessible-label: root.label;
+        edited(text) => {
+            root.renamed(text);
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.reset();
+            }
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    height: 28px;
+    width: min(t.preferred-width + 20px, 180px);
+    border-radius: 8px;
+    background: Theme.rail;
+    t := Text {
+        width: min(self.preferred-width, 160px);
+        text: root.text;
+        font-size: 13px;
+        color: Theme.text;
+        overflow: elide;
+    }
+}
+
+component SpeechCard inherits Card {
+    VerticalLayout {
+        alignment: start;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Field {
+                label: @tr("Language");
+                ComboBox {
+                    accessible-label: @tr("Language");
+                    model: [@tr("Automatic"), "Español", "English"];
+                    current-index <=> SettingsState.profile-language;
+                    selected => {
+                        SettingsState.set-profile-language(self.current-index);
+                    }
+                }
+            }
+            Field {
+                label: @tr("Model");
+                if SettingsState.profile-models.length > 0: ComboBox {
+                    accessible-label: @tr("Model");
+                    model: SettingsState.profile-models;
+                    current-index <=> SettingsState.profile-model;
+                    selected => {
+                        SettingsState.set-profile-model(self.current-index);
+                    }
+                }
+                if SettingsState.profile-models.length == 0: Hint {
+                    text: @tr("Download one on the Models page.");
+                }
+            }
+            Field {
+                label: @tr("Microphone");
+                ComboBox {
+                    accessible-label: @tr("Microphone");
+                    model: SettingsState.microphones;
+                    current-index <=> SettingsState.microphone-index;
+                    selected => {
+                        SettingsState.set-microphone(self.current-index);
+                    }
+                }
+            }
+        }
+        for lora[i] in SettingsState.loras: VerticalLayout {
+            Divider { }
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        text: "LoRA";
+                        tint: Theme.accent-soft;
+                        ink: Theme.accent-ink;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: lora.name;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Toggle {
+                        label: "LoRA " + lora.name;
+                        checked: lora.on;
+                        toggled => {
+                            SettingsState.set-lora(i, self.checked);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component WordsCard inherits Card {
+    VerticalLayout {
+        alignment: start;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: SettingsState.own-words;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("word of your own" | "words of your own" % SettingsState.own-words);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Btn {
+                    text: @tr("Open");
+                    accessible-label: @tr("Open") + ": " + @tr("Vocabulary and prompts");
+                    clicked => {
+                        SettingsState.open-prompts();
+                    }
+                }
+            }
+            if SettingsState.sample-words.length > 0: Rectangle {
+                height: 28px;
+                clip: true;
+                HorizontalLayout {
+                    x: 0;
+                    width: self.preferred-width;
+                    alignment: start;
+                    spacing: 6px;
+                    for word in SettingsState.sample-words: Chip {
+                        text: word;
+                    }
+                }
+            }
+            if SettingsState.pack-medical || SettingsState.pack-radiology: Hint {
+                text: @tr("Also: {}", (SettingsState.pack-medical ? @tr("General medicine") : "")
+                    + (SettingsState.pack-medical && SettingsState.pack-radiology ? " · " : "")
+                    + (SettingsState.pack-radiology ? @tr("Radiology") : ""));
+            }
+        }
+        Divider { }
+        HorizontalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: @tr("Replacements and commands");
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Hint {
+                    text: @tr("{n} replacement" | "{n} replacements" % SettingsState.own-replacements)
+                        + " · " + @tr("{n} command" | "{n} commands" % SettingsState.own-commands);
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: @tr("Open");
+                    accessible-label: @tr("Open") + ": " + @tr("Replacements and commands");
+                    clicked => {
+                        SettingsState.open-format();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ModesCard inherits Card {
+    private property <bool> confirm-delete: false;
+    private property <string> mode: SettingsState.mode-name;
+    // The question was about the mode shown until now.
+    changed mode => {
+        root.confirm-delete = false;
+    }
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 14px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            Segmented {
+                horizontal-stretch: 1;
+                options: SettingsState.modes;
+                current-index <=> SettingsState.mode-index;
+                selected(i) => {
+                    SettingsState.set-mode(i);
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: "+ " + @tr("Add mode");
+                    clicked => {
+                        SettingsState.add-mode();
+                    }
+                }
+            }
+        }
+        Divider { }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 20px;
+                Labelled {
+                    label: @tr("Name of the mode");
+                    NameField {
+                        label: @tr("Name of the mode");
+                        stored: SettingsState.mode-name;
+                        of: SettingsState.profile-id + "/" + SettingsState.mode-index;
+                        renamed(name) => {
+                            SettingsState.rename-mode(name);
+                        }
+                    }
+                }
+                Labelled {
+                    label: @tr("Context the model reads");
+                    ComboBox {
+                        accessible-label: @tr("Context the model reads");
+                        model: SettingsState.contexts;
+                        current-index <=> SettingsState.context-index;
+                        selected => {
+                            SettingsState.set-context(self.current-index);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 20px;
+                Labelled {
+                    label: @tr("Punctuation");
+                    Segmented {
+                        options: [@tr("punctuation" => "Automatic"), @tr("Dictated"), @tr("Hybrid")];
+                        current-index <=> SettingsState.punctuation;
+                        selected(i) => {
+                            SettingsState.set-punctuation(i);
+                        }
+                    }
+                }
+                Labelled {
+                    label: @tr("Numbers");
+                    Segmented {
+                        options: [@tr("Digits"), @tr("In words"), @tr("Unchanged")];
+                        current-index <=> SettingsState.numbers;
+                        selected(i) => {
+                            SettingsState.set-numbers(i);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                if !root.confirm-delete: Btn {
+                    text: @tr("Delete mode");
+                    danger: true;
+                    enabled: SettingsState.modes.length > 1;
+                    clicked => {
+                        root.confirm-delete = true;
+                    }
+                }
+                // "Keep" covers the place of "Delete mode", so a double click there
+                // cannot confirm.
+                if root.confirm-delete: Btn {
+                    min-width: 130px;
+                    text: @tr("Keep");
+                    clicked => {
+                        root.confirm-delete = false;
+                    }
+                }
+                if root.confirm-delete: Btn {
+                    text: @tr("Delete this mode?");
+                    danger: true;
+                    clicked => {
+                        root.confirm-delete = false;
+                        SettingsState.delete-mode();
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Btn {
+                    text: @tr("More format options");
+                    clicked => {
+                        SettingsState.open-format();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component StartCard inherits Card {
+    VerticalLayout {
+        alignment: start;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: @tr("Shortcut");
+                    font-weight: 500;
+                    color: Theme.text;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    if !SettingsState.capturing: Keycap {
+                        text: SettingsState.shortcut;
+                    }
+                    if SettingsState.capturing: Text {
+                        text: @tr("Press the new shortcut...");
+                        color: Theme.accent-ink;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                }
+                Btn {
+                    text: @tr("Change");
+                    enabled: !SettingsState.capturing;
+                    clicked => {
+                        SettingsState.capture-shortcut();
+                    }
+                }
+            }
+            ComboBox {
+                accessible-label: @tr("Activation");
+                model: [@tr("Hold to talk"), @tr("Press to start and stop"), @tr("Hold or press (automatic)")];
+                current-index <=> SettingsState.activation;
+                selected => {
+                    SettingsState.set-activation(self.current-index);
+                }
+            }
+            Hint {
+                text: SettingsState.activation == 0 ? @tr("Records while you hold the shortcut; letting go transcribes.")
+                    : SettingsState.activation == 1 ? @tr("One press starts recording and another ends it. Handy for long dictations.")
+                    : @tr("A short press toggles; holding it records until you let go.");
+            }
+        }
+        Divider { }
+        HorizontalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: @tr("Use the dictation microphone when it connects");
+                    font-weight: 500;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Hint {
+                    text: @tr("Switches to your SpeechMike or PowerMic as soon as it is plugged in.");
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Toggle {
+                    label: @tr("Use the dictation microphone when it connects");
+                    checked <=> SettingsState.use-device-microphone;
+                    toggled => {
+                        SettingsState.set-use-device-microphone(self.checked);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ProfilePage inherits VerticalLayout {
+    private property <bool> confirm-delete: false;
+    private property <string> person: SettingsState.profile-id;
+    // The question was about the person shown until now.
+    changed person => {
+        root.confirm-delete = false;
+    }
+    init => {
+        SettingsState.refresh-engine();
+    }
+    spacing: 24px;
+
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                size: 48px;
+                initials: SettingsState.profile-initials;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            HorizontalLayout {
+                NameField {
+                    width: 320px;
+                    label: @tr("Your name");
+                    stored: SettingsState.profile-name;
+                    of: SettingsState.profile-id;
+                    renamed(name) => {
+                        SettingsState.rename-profile(name);
+                    }
+                }
+                Rectangle { }
+            }
+            Hint {
+                text: @tr("Everything on this page is only yours and changes when you switch profiles.");
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+        Column {
+            title: @tr("How you speak");
+            SpeechCard {
+                vertical-stretch: 1;
+            }
+        }
+        Column {
+            title: @tr("Your words");
+            WordsCard {
+                vertical-stretch: 1;
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        SectionTitle {
+            text: @tr("How you write, by mode");
+        }
+        ModesCard { }
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+        Column {
+            title: @tr("What medict learns from you");
+            TrainingSection {
+                vertical-stretch: 1;
+            }
+        }
+        Column {
+            title: @tr("How you start dictating");
+            StartCard {
+                vertical-stretch: 1;
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        if root.confirm-delete: Text {
+            text: @tr("This deletes the vocabulary, the settings and what medict learned from the corrections of {}. The dictations are kept.", SettingsState.profile-name);
+            font-size: 13px;
+            color: Theme.danger;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if !root.confirm-delete: Btn {
+                text: @tr("Delete profile");
+                danger: true;
+                enabled: SettingsState.profiles.length > 1;
+                clicked => {
+                    root.confirm-delete = true;
+                }
+            }
+            if root.confirm-delete: Btn {
+                min-width: 140px;
+                text: @tr("Keep");
+                clicked => {
+                    root.confirm-delete = false;
+                }
+            }
+            if root.confirm-delete: Btn {
+                text: @tr("Delete this profile?");
+                danger: true;
+                clicked => {
+                    root.confirm-delete = false;
+                    SettingsState.delete-profile();
+                }
+            }
+        }
+        Hint {
+            text: @tr("Profiles have no password: whoever uses this session of the computer can open them.");
+        }
+    }
+}
