@@ -197,6 +197,13 @@ export global SettingsState {
     in-out property <bool> autostart: false;
     in-out property <bool> start-hidden: false;
     in-out property <bool> dark-mode: false;
+    // Updates (About). Only a copy put here by the installer has them.
+    in property <bool> can-update: false;
+    in-out property <bool> check-updates: true;
+    /// 0 nothing yet, 1 looking, 2 up to date, 3 failed.
+    in-out property <int> update-check: 0;
+    callback set-check-updates(bool);
+    callback check-update();
     in-out property <bool> overlay-visible: true;
     in-out property <int> overlay-size: 1;
     in-out property <bool> mute-while-recording: false;

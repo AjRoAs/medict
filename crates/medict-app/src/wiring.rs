@@ -15,6 +15,7 @@ use crate::overlay::OverlayHandle;
 use crate::prompts_ui;
 use crate::settings_ui;
 use crate::tray::{self, TrayModel};
+use crate::update_ui;
 use crate::wizard_ui;
 use crate::Tray;
 use log::{debug, info, warn};
@@ -182,6 +183,7 @@ fn core_event_loop(
         notepad::core_event(&event);
         prompts_ui::core_event(&event);
         format_ui::core_event(&event);
+        update_ui::core_event(&event);
         match &event {
             CoreEvent::State(state) => {
                 info!("Dictation state: {state:?}");
@@ -192,6 +194,7 @@ fn core_event_loop(
                 show_led(&core, &monitor, lock(&session).recording());
             }
             CoreEvent::Notice(n) => warn!("Notice {:?} ({:?}): {:?}", n.code, n.level, n.detail),
+            CoreEvent::UpdateFound(update) => info!("medict {} is available", update.version),
             CoreEvent::NoticeCleared(code) => debug!("Notice cleared: {code:?}"),
             CoreEvent::Pasted { text } => info!("Pasted {} characters", text.chars().count()),
             // Only the overlay uses these (it got them above).

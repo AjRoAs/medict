@@ -19,6 +19,7 @@ mod settings_ui;
 mod single_instance;
 mod spelling;
 mod tray;
+mod update_ui;
 mod wiring;
 mod wizard;
 mod wizard_ui;
@@ -35,7 +36,7 @@ use medict_devices::{load_profiles, DeviceMonitor};
 use single_instance::{CliCommand, Instance};
 use slint::ComponentHandle;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -143,19 +144,39 @@ fn main() {
         }
     };
     let _logger = init_logging(&paths.logs_dir, cli.debug);
+    // Windows was shut down without quitting medict: the update waits since.
+    if install_update(&paths, true) {
+        std::process::exit(0);
+    }
     info!(
         "medict {} starting (resources: {})",
         env!("CARGO_PKG_VERSION"),
         paths.resources_dir.display()
     );
 
-    if let Err(e) = run(cli, paths, commands) {
+    if let Err(e) = run(cli, paths.clone(), commands) {
         error!("medict failed: {e:#}");
         std::process::exit(1);
+    }
+    // Last, because the installer replaces medict; and not when Windows is
+    // shutting down, which would cut it short.
+    if QUIT.load(Ordering::SeqCst) {
+        install_update(&paths, update_ui::RESTART.load(Ordering::SeqCst));
     }
     // Threads that never end on their own (HID readers, the socket
     // listener) must not keep the process alive.
     std::process::exit(0);
+}
+
+/// The user asked to quit.
+static QUIT: AtomicBool = AtomicBool::new(false);
+
+/// Runs the installer that was waiting, if any.
+fn install_update(paths: &Paths, restart: bool) -> bool {
+    medict_core::update::install(paths, restart).unwrap_or_else(|e| {
+        warn!("Update not installed: {e:#}");
+        false
+    })
 }
 
 /// File log in `logs_dir` (rotated at 5 MB, 5 files kept), plus stderr in
@@ -295,6 +316,9 @@ fn run(
     glass::install(&notepad_window);
     glass::install(&prompts_window);
     glass::install(&format_window);
+    let update_window = overlay_native::creating_unfocused(UpdateWindow::new)
+        .context("creating the update window")?;
+    glass::install(&update_window);
     let overlay =
         overlay_native::creating_overlay(Overlay::new).context("creating the overlay window")?;
     let input = overlay_native::creating_overlay(OverlayInput::new)
@@ -332,6 +356,12 @@ fn run(
     core.on_notepad_shortcut(notepad::toggle);
     prompts_ui::install(prompts_window, Arc::downgrade(&core));
     format_ui::install(format_window, Arc::downgrade(&core));
+    update_ui::install(
+        update_window,
+        Arc::downgrade(&core),
+        tray.as_weak(),
+        language,
+    );
     let settings = settings_ui::install(
         &settings_window,
         Arc::downgrade(&core),
@@ -418,7 +448,8 @@ fn run(
         let slot = Arc::clone(&core_slot);
         let monitor = Arc::downgrade(&monitor);
         tray.on_quit(move || {
-            info!("Quit requested from the tray");
+            info!("Quit requested");
+            QUIT.store(true, Ordering::SeqCst);
             let core = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
             let monitor = monitor.clone();
             std::thread::spawn(move || {

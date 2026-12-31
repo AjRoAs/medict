@@ -2,8 +2,9 @@
 //
 // The tray (`tray.slint`), the overlay pill (`overlay.slint`), the settings
 // window (`settings/`), the first-run wizard (`wizard.slint`), the
-// dictation notepad (`notepad.slint`), the vocabulary window (`prompts.slint`) and
-// the text format window (`format.slint`).
+// dictation notepad (`notepad.slint`), the vocabulary window (`prompts.slint`),
+// the text format window (`format.slint`) and the one that offers a new version
+// (`update.slint`).
 
 export { Tray, TrayState, ProfileItem } from "tray.slint";
 export { Glass } from "glass.slint";
@@ -33,6 +34,7 @@ export {
     PromptSlot,
     ContextFit,
 } from "prompts.slint";
+export { UpdateWindow, UpdateState, UpdateStage, UpdateBreaks } from "update.slint";
 export { EditorProfile } from "editor.slint";
 export {
     FormatWindow,

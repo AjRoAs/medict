@@ -34,11 +34,23 @@ pub fn creating_overlay<T>(create: impl FnOnce() -> T) -> T {
     out
 }
 
+static CREATING_UNFOCUSED: AtomicBool = AtomicBool::new(false);
+
+/// Runs `create` (which makes a normal window) so that showing the window
+/// does not take the focus.
+pub fn creating_unfocused<T>(create: impl FnOnce() -> T) -> T {
+    CREATING_UNFOCUSED.store(true, Ordering::SeqCst);
+    let out = create();
+    CREATING_UNFOCUSED.store(false, Ordering::SeqCst);
+    out
+}
+
 /// The winit window attributes hook (`BackendSelector`): the overlay's
 /// window is created unfocused, undecorated, always on top and (where the
 /// platform lets us say so here) out of the taskbar.
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     if !CREATING_OVERLAY.load(Ordering::SeqCst) {
+        let attributes = attributes.with_active(!CREATING_UNFOCUSED.load(Ordering::SeqCst));
         // The other windows draw their own title bar (`glass`): keep the
         // shadow and the round corners the system gives to a framed window.
         #[cfg(windows)]

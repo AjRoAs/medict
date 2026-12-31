@@ -265,6 +265,10 @@ pub struct Settings {
     pub start_hidden: bool,
     /// Dark colours in every window.
     pub dark_mode: bool,
+    /// Look for new versions of medict once a day.
+    pub check_updates: bool,
+    /// The version the user does not want to be told about.
+    pub skipped_update: Option<String>,
     /// Floating microphone centre in physical desktop coordinates.
     pub overlay_position: Option<(i32, i32)>,
     /// Show the floating microphone (its menu can close it).
@@ -322,6 +326,8 @@ impl Default for Settings {
             autostart: false,
             start_hidden: false,
             dark_mode: false,
+            check_updates: true,
+            skipped_update: None,
             overlay_position: None,
             overlay_visible: true,
             overlay_size: OverlaySize::default(),
@@ -381,6 +387,8 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         autostart,
         start_hidden,
         dark_mode,
+        check_updates,
+        skipped_update,
         overlay_position,
         overlay_visible,
         overlay_size,
@@ -415,6 +423,8 @@ pub(crate) fn apply_changes(base: &Settings, edited: &Settings, current: &mut Se
         autostart,
         start_hidden,
         dark_mode,
+        check_updates,
+        skipped_update,
         overlay_position,
         overlay_visible,
         overlay_size,

@@ -46,6 +46,7 @@ Run fmt, clippy and tests before committing. There is no CI for them: run them l
 - **Devices:** `medict-devices` turns HID reports into button events mapped to `ButtonAction`s.
 - **App:** `medict-app` bridges `CoreEvent`s to Slint properties (`settings_bridge.rs`, `wiring.rs`); software renderer, no webview.
 - **Notices:** background failures are reported as `Notice` (code + level) via `CoreEvent`; the UI maps codes to translated text. Core sends codes, not display strings.
+- **Updates:** `update.rs` asks GitHub once a day for newer releases, downloads the installer, checks its SHA-256 and runs it silently, only in installed copies on Windows. `update_ui.rs` always asks first: update now, on quit, or skip the version. The window reads the release notes, so every release needs these sections, each with its Spanish twin: `### New in this version` / `### Novedades` and `### Breaking changes` / `### Qué se rompe`. If nothing breaks, write just `Nothing.` / `Nada.`; without the section the window says that the notes do not tell. The installer must be attached as `medict_<version>_x64-setup.exe`. Debug builds read the releases from `MEDICT_UPDATE_URL` if it is set.
 - **Single instance:** a second launch forwards its CLI command (`--toggle-transcription`, `--cancel`, otherwise show settings) to the running instance and exits.
 
 CLI flags: `--toggle-transcription`, `--cancel`, `--start-hidden`, `--debug`, `--inspect-target` (diagnose the focused text field; runs locally, never forwarded), `--help`.

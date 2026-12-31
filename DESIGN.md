@@ -296,6 +296,10 @@ The floating microphone starts at bottom centre. A 48px target handles click to 
 - It floats over any application, so it has its own dark palette: `#15191ef5` background, `#ffffff40` hairline, white text, `#ffffffd9` italic for text that may still change, `#49df98` for standby and `#ff5344` for recording, `#f5b83d` for notices. The static colours stay in `overlay.slint`. The live glow comes from `src/overlay/corona.rs`.
 - A notice stays for 4s, including its 500ms fade.
 
+### New version
+
+640 × 560px, at least 600 × 420px. It opens by itself, so it never takes the focus nor appears during a dictation. What breaks goes first, on `warn-soft` only if something does; then what is new. In the footer, "Skip this version" on the left, and "Update on quit" and "Update now" (`primary`) on the right.
+
 ### Tray
 
 - The idle icon uses the full-colour medict mark. Recording, transcribing and warnings use light glyphs on a dark taskbar and dark glyphs on a light one.

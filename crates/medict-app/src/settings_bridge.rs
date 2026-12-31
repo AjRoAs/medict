@@ -26,6 +26,7 @@ pub struct SettingsData {
     pub autostart: bool,
     pub start_hidden: bool,
     pub dark_mode: bool,
+    pub check_updates: bool,
     pub overlay_visible: bool,
     pub overlay_size: i32,
     pub mute_while_recording: bool,
@@ -54,6 +55,7 @@ impl SettingsData {
             autostart: s.autostart,
             start_hidden: s.start_hidden,
             dark_mode: s.dark_mode,
+            check_updates: s.check_updates,
             overlay_visible: s.overlay_visible,
             overlay_size: overlay_size_index(s.overlay_size),
             mute_while_recording: s.mute_while_recording,
@@ -83,6 +85,7 @@ impl SettingsData {
         s.autostart = self.autostart;
         s.start_hidden = self.start_hidden;
         s.dark_mode = self.dark_mode;
+        s.check_updates = self.check_updates;
         s.overlay_visible = self.overlay_visible;
         s.overlay_size = overlay_size_from_index(self.overlay_size);
         s.mute_while_recording = self.mute_while_recording;
@@ -772,6 +775,8 @@ mod tests {
             autostart: true,
             start_hidden: true,
             dark_mode: true,
+            check_updates: false,
+            skipped_update: None,
             // Not on the settings window: dragging the microphone saves it.
             overlay_position: None,
             overlay_visible: false,

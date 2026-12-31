@@ -150,6 +150,8 @@ pub enum CoreEvent {
     DestinationChanged(crate::target::Target),
     /// medict was enabled or disabled (`Core::set_enabled`).
     EnabledChanged(bool),
+    /// The daily check found a version the user has not skipped.
+    UpdateFound(crate::update::Update),
     /// News of the training run.
     Training(crate::training::TrainingStatus),
 }

@@ -1,0 +1,176 @@
+// The window that offers a new version of medict: what is new, what breaks,
+// and when to install it. Rust (`src/update_ui.rs`) fills it in.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Btn, Card } from "theme.slint";
+import { Hint, SectionTitle } from "settings/widgets.slint";
+import { Progress } from "settings/models.slint";
+import { GlassBackdrop, WindowButtons } from "frame.slint";
+import { Glass } from "glass.slint";
+
+export enum UpdateStage {
+    offer,
+    downloading,
+    /// It will be installed when medict closes.
+    ready,
+    /// Downloaded; medict restarts when the dictation ends.
+    waiting,
+    failed,
+}
+
+export enum UpdateBreaks { unstated, nothing, changes }
+
+export global UpdateState {
+    in property <string> version;
+    in property <string> current;
+    in property <styled-text> news;
+    /// The same without marks, for screen readers.
+    in property <string> news-plain;
+    in property <bool> has-news;
+    in property <UpdateBreaks> breaks;
+    in property <styled-text> changes;
+    in property <string> changes-plain;
+    in property <UpdateStage> stage;
+    in property <float> progress;
+    in property <string> error;
+    /// Restarting now would stop the training of a model.
+    in property <bool> training;
+    callback now();
+    callback on-close();
+    callback skip();
+    callback cancel();
+}
+
+export component UpdateWindow inherits Window {
+    private property <bool> can-choose: UpdateState.stage == UpdateStage.offer || UpdateState.stage == UpdateStage.failed;
+
+    title: "medict — " + @tr("New version");
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 640px;
+    preferred-height: 560px;
+    min-width: 600px;
+    min-height: 420px;
+    background: Theme.window;
+    no-frame: Glass.titlebar;
+    default-font-size: 14px;
+    GlassBackdrop { }
+
+    VerticalLayout {
+        VerticalLayout {
+            vertical-stretch: 0;
+            padding: 24px;
+            padding-top: max(24px, Glass.bar);
+            padding-bottom: 16px;
+            spacing: 6px;
+            Text {
+                text: @tr("medict {} is available", UpdateState.version);
+                font-size: 26px;
+                font-weight: 700;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Hint {
+                text: @tr("You have version {}. Your settings, dictations and models are kept.", UpdateState.current);
+            }
+        }
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: scroll.visible-width;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                alignment: start;
+                SectionTitle { text: @tr("What breaks"); }
+                Rectangle {
+                    border-radius: 8px;
+                    background: UpdateState.breaks == UpdateBreaks.changes ? Theme.warn-soft : Theme.surface;
+                    height: breaks-text.preferred-height;
+                    breaks-text := VerticalLayout {
+                        width: 100%;
+                        padding: 14px;
+                        if UpdateState.breaks == UpdateBreaks.changes: StyledText {
+                            text: UpdateState.changes;
+                            default-color: Theme.warn-text;
+                            accessible-role: AccessibleRole.text;
+                            accessible-label: UpdateState.changes-plain;
+                        }
+                        if UpdateState.breaks != UpdateBreaks.changes: Text {
+                            text: UpdateState.breaks == UpdateBreaks.nothing
+                                ? @tr("Nothing: what you use now keeps working.")
+                                : @tr("The notes of this version do not say whether anything breaks.");
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if UpdateState.has-news: SectionTitle { text: @tr("What is new"); }
+                if UpdateState.has-news: StyledText {
+                    text: UpdateState.news;
+                    default-color: Theme.text;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: UpdateState.news-plain;
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+        Rectangle {
+            background: Theme.rail;
+            height: footer.preferred-height;
+            footer := VerticalLayout {
+                padding: 16px;
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 12px;
+                if UpdateState.stage == UpdateStage.failed: Text {
+                    text: @tr("Could not update: {}", UpdateState.error);
+                    font-size: 13px;
+                    color: Theme.danger-text;
+                    wrap: word-wrap;
+                }
+                if UpdateState.stage == UpdateStage.downloading: HorizontalLayout {
+                    spacing: 12px;
+                    Progress {
+                        horizontal-stretch: 1;
+                        progress: UpdateState.progress;
+                    }
+                    Btn {
+                        text: @tr("Cancel");
+                        clicked => { UpdateState.cancel(); }
+                    }
+                }
+                if UpdateState.stage == UpdateStage.waiting: Hint {
+                    text: @tr("medict will update when the dictation ends.");
+                }
+                if UpdateState.stage == UpdateStage.ready: Hint {
+                    text: @tr("It is downloaded. It will be installed when you quit medict, or the next time it starts.");
+                }
+                if UpdateState.training && UpdateState.stage != UpdateStage.downloading: Hint {
+                    text: @tr("medict is training a model: to update now, wait until it ends.");
+                }
+                if root.can-choose || UpdateState.stage == UpdateStage.ready: HorizontalLayout {
+                    spacing: 8px;
+                    Btn {
+                        text: @tr("Skip this version");
+                        clicked => { UpdateState.skip(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.can-choose: Btn {
+                        text: @tr("Update on quit");
+                        clicked => { UpdateState.on-close(); }
+                    }
+                    Btn {
+                        primary: true;
+                        enabled: !UpdateState.training;
+                        text: @tr("Update now");
+                        clicked => { UpdateState.now(); }
+                    }
+                }
+            }
+        }
+    }
+    WindowButtons { }
+}

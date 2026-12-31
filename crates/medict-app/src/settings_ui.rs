@@ -199,6 +199,7 @@ pub fn install(
     state.set_diag_lines(model(&ui.diag));
     state.set_action_options(model(&ui.action_options));
     window.set_version(env!("CARGO_PKG_VERSION").into());
+    state.set_can_update(medict_core::update::supported());
     UI.with(|u| *u.borrow_mut() = Some(ui));
 
     connect_general(&ctl, &state);
@@ -575,6 +576,7 @@ impl Ctl {
             s.set_activation(data.activation);
             s.set_start_hidden(data.start_hidden);
             s.set_dark_mode(data.dark_mode);
+            s.set_check_updates(data.check_updates);
             crate::glass::set_dark(data.dark_mode);
             s.set_overlay_visible(data.overlay_visible);
             s.set_overlay_size(data.overlay_size);
@@ -1251,6 +1253,32 @@ fn connect_general(ctl: &Handle, state: &SettingsState<'_>) {
     state.on_set_dark_mode({
         let ctl = Arc::clone(ctl);
         move |v| ctl.change(move |s| s.dark_mode = v)
+    });
+    state.on_set_check_updates({
+        let ctl = Arc::clone(ctl);
+        move |v| ctl.change(move |s| s.check_updates = v)
+    });
+    state.on_check_update({
+        let ctl = Arc::clone(ctl);
+        move || {
+            let Some(core) = ctl.core() else { return };
+            let show = |ctl: &Ctl, n| {
+                ctl.on_ui(move |w| w.global::<SettingsState>().set_update_check(n));
+            };
+            show(&ctl, 1);
+            let ctl = Arc::clone(&ctl);
+            core.check_update(move |found| match found {
+                Ok(Some(update)) => {
+                    show(&ctl, 0);
+                    crate::update_ui::offer(update, true);
+                }
+                Ok(None) => show(&ctl, 2),
+                Err(e) => {
+                    warn!("Looking for a new version: {e:#}");
+                    show(&ctl, 3);
+                }
+            });
+        }
     });
     state.on_set_overlay_visible({
         let ctl = Arc::clone(ctl);

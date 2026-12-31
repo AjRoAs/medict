@@ -171,6 +171,35 @@ impl ModelManager {
         Ok(())
     }
 
+    /// Downloads a file that is not a model into `path`, checked against its
+    /// size and hash. `false` if it was cancelled.
+    pub(crate) async fn download_checked(
+        name: &str,
+        url: &str,
+        path: &Path,
+        size: u64,
+        sha256: &str,
+        cancel_token: &CancellationToken,
+        progress: &(dyn Fn(u64, u64) + Send + Sync),
+    ) -> Result<bool> {
+        let emit = |event: HttpDownloadEvent<'_>| {
+            if let HttpDownloadEvent::Progress(p) = event {
+                progress(p.downloaded, p.total);
+            }
+        };
+        let outcome = Self::download_http_resumable_with_events(
+            name,
+            url,
+            path,
+            Some(size),
+            Some(sha256),
+            cancel_token,
+            &emit,
+        )
+        .await?;
+        Ok(matches!(outcome, HttpDownloadOutcome::Completed))
+    }
+
     /// [`Self::download_http_resumable_with_events`] wired to the Tauri event
     /// bus — the production entry point.
     pub(super) async fn download_http_resumable(

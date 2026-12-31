@@ -1,12 +1,14 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Hint, Card } from "widgets.slint";
-import { Theme, LogoMark } from "../theme.slint";
+import { Hint, Card, Divider, SettingRow } from "widgets.slint";
+import { Theme, LogoMark, Btn, Toggle } from "../theme.slint";
+import { SettingsState } from "state.slint";
 
 /// Name, version, licence and credits, at the end of the Advanced page.
 export component AboutCard inherits Card {
     in property <string> version;
     min-height: layout.preferred-height;
-    layout := HorizontalLayout {
+    layout := VerticalLayout {
+    HorizontalLayout {
         padding: 18px;
         padding-left: 20px;
         padding-right: 20px;
@@ -37,8 +39,35 @@ export component AboutCard inherits Card {
             alignment: center;
             AboutSlint {
                 width: 140px;
-                height: 72px;
+                height: 88px;
             }
         }
+    }
+    if SettingsState.can-update: Divider { }
+    if SettingsState.can-update: SettingRow {
+        label: @tr("Look for new versions");
+        hint: @tr("Once a day, on GitHub. Nothing about you or your dictations is sent, and nothing is installed without asking you.");
+        Toggle {
+            label: @tr("Look for new versions");
+            checked <=> SettingsState.check-updates;
+            toggled => {
+                SettingsState.set-check-updates(self.checked);
+            }
+        }
+    }
+    if SettingsState.can-update: Divider { }
+    if SettingsState.can-update: SettingRow {
+        label: SettingsState.update-check == 1 ? @tr("Looking for a new version…")
+            : SettingsState.update-check == 2 ? @tr("You have the latest version")
+            : SettingsState.update-check == 3 ? @tr("Could not look for new versions. Check the connection.")
+            : @tr("Version {}", root.version);
+        Btn {
+            text: @tr("Check now");
+            enabled: SettingsState.update-check != 1;
+            clicked => {
+                SettingsState.check-update();
+            }
+        }
+    }
     }
 }

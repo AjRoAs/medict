@@ -59,6 +59,10 @@ Settings > Advanced > Speech engine chooses the processor, one of the graphics c
 
 A LoRA adapts a model to a vocabulary or a way of speaking. Medict trains them from the dictations you corrected (Settings > My profile), and takes ones made elsewhere: put them in the `loras` folder of the data directory, as GGUF adapters or, for Whisper and Qwen3-ASR models, as PEFT folders (`adapter_model.safetensors` with its `adapter_config.json`). Settings > Models lists the ones that fit each model, to use one or several at once, and offers to download the ones the catalog has. Each profile has its own.
 
+### Updates
+
+Once a day Medict asks GitHub whether there is a new version (Settings > Advanced turns it off). It tells you what is new and what breaks, and you choose: update now, update when you quit, or skip that version. Nothing about you or your dictations is sent.
+
 ### Manual model installation
 
 If you cannot download models in the app (proxy, restricted network), download the model `.gguf` file listed in the catalog ([catalog.json](crates/medict-core/src/models/catalog/catalog.json)) and place it in the `models` folder of the data directory, then restart Medict.

@@ -1878,3 +1878,66 @@ msgstr "Converting {}"
 
 msgid "A whole Whisper model in the format of Hugging Face can go there too: medict converts its folder by itself."
 msgstr "A whole Whisper model in the format of Hugging Face can go there too: medict converts its folder by itself."
+
+msgid "New version"
+msgstr "New version"
+
+msgid "medict {} is available"
+msgstr "medict {} is available"
+
+msgid "You have version {}. Your settings, dictations and models are kept."
+msgstr "You have version {}. Your settings, dictations and models are kept."
+
+msgid "What breaks"
+msgstr "What breaks"
+
+msgid "Nothing: what you use now keeps working."
+msgstr "Nothing: what you use now keeps working."
+
+msgid "The notes of this version do not say whether anything breaks."
+msgstr "The notes of this version do not say whether anything breaks."
+
+msgid "What is new"
+msgstr "What is new"
+
+msgid "Could not update: {}"
+msgstr "Could not update: {}"
+
+msgid "medict will update when the dictation ends."
+msgstr "medict will update when the dictation ends."
+
+msgid "It is downloaded. It will be installed when you quit medict, or the next time it starts."
+msgstr "It is downloaded. It will be installed when you quit medict, or the next time it starts."
+
+msgid "medict is training a model: to update now, wait until it ends."
+msgstr "medict is training a model: to update now, wait until it ends."
+
+msgid "Skip this version"
+msgstr "Skip this version"
+
+msgid "Update on quit"
+msgstr "Update on quit"
+
+msgid "Update now"
+msgstr "Update now"
+
+msgid "Look for new versions"
+msgstr "Look for new versions"
+
+msgid "Once a day, on GitHub. Nothing about you or your dictations is sent, and nothing is installed without asking you."
+msgstr "Once a day, on GitHub. Nothing about you or your dictations is sent, and nothing is installed without asking you."
+
+msgid "Looking for a new version…"
+msgstr "Looking for a new version…"
+
+msgid "You have the latest version"
+msgstr "You have the latest version"
+
+msgid "Could not look for new versions. Check the connection."
+msgstr "Could not look for new versions. Check the connection."
+
+msgid "Version {}"
+msgstr "Version {}"
+
+msgid "Check now"
+msgstr "Check now"

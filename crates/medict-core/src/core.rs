@@ -34,10 +34,12 @@ use crate::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::transcription::{
     report_compute_devices, transcribe_gpu_disabled_for_host, LoadingGuard, TranscriptionManager,
 };
+use crate::update::{self, Update};
 use crate::DictationInput;
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, TimeDelta, Utc};
 use crossbeam_channel::Receiver;
+use hf_hub::api::tokio::CancellationToken;
 use log::{debug, error, info, warn};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -753,6 +755,25 @@ pub struct Core {
     runtime: tokio::runtime::Runtime,
 }
 
+/// Looks for a new version now and once a day.
+async fn watch_updates(host: Host, settings: SettingsStore) {
+    loop {
+        if settings.get().check_updates {
+            match update::check().await {
+                Ok(Some(found)) => {
+                    let known = [settings.get().skipped_update, update::ready(host.paths())];
+                    if !known.contains(&Some(found.version.clone())) {
+                        host.emit(CoreEvent::UpdateFound(found));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => warn!("Looking for a new version: {e:#}"),
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+    }
+}
+
 /// In a thread of its own: closing the app does not wait for it.
 fn convert_folders(models: &Arc<ModelManager>) {
     let models = Arc::clone(models);
@@ -907,6 +928,9 @@ impl Core {
         }
 
         convert_folders(&models);
+        if update::supported() {
+            runtime.spawn(watch_updates(host.clone(), settings.clone()));
+        }
 
         info!("Core started");
         Ok((
@@ -1727,6 +1751,42 @@ impl Core {
                 warn!("Model catalog not updated: {e:#}");
             }
         });
+    }
+
+    /// Looks for a new version in the background, also for one that was
+    /// skipped. `done` runs on another thread.
+    pub fn check_update(&self, done: impl FnOnce(Result<Option<Update>>) + Send + 'static) {
+        self.runtime
+            .spawn(async move { done(update::check().await) });
+    }
+
+    /// Downloads the installer of `update` in the background. It then runs when
+    /// medict closes ([`update::install`]). `done` gets `false` if it was
+    /// cancelled, which is what the returned function does. Both callbacks run
+    /// on another thread.
+    pub fn download_update(
+        &self,
+        update: Update,
+        progress: impl Fn(u64, u64) + Send + Sync + 'static,
+        done: impl FnOnce(Result<bool>) + Send + 'static,
+    ) -> impl Fn() + 'static {
+        let (cancel, paths) = (CancellationToken::new(), self.host.paths().clone());
+        let token = cancel.clone();
+        self.runtime.spawn(async move {
+            done(update::download(&paths, &update, &token, &progress).await);
+        });
+        move || cancel.cancel()
+    }
+
+    /// The version that will be installed when medict closes, if any.
+    pub fn ready_update(&self) -> Option<String> {
+        update::ready(self.host.paths())
+    }
+
+    /// Does not offer `version` again, nor installs it if it was waiting.
+    pub fn skip_update(&self, version: &str) -> Result<()> {
+        update::discard(self.host.paths())?;
+        self.update_settings(|s| s.skipped_update = Some(version.to_string()))
     }
 
     /// The model loaded in the engine, if any.

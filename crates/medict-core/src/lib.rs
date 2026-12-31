@@ -21,6 +21,7 @@ pub mod target;
 pub mod text;
 pub mod training;
 pub mod transcription;
+pub mod update;
 
 pub use crate::core::{Core, CoreConfig};
 pub use coordinator::{DictationInput, InputSource};
