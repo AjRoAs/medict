@@ -31,7 +31,7 @@ Download the latest release from the [releases page](https://github.com/AjRoAs/m
 cargo run -p medict-app --no-default-features
 ```
 
-Requirements (Rust, MSVC on Windows, read access to the transcribe-rs repository), packaging, dictation device setup, known limitations and measurements are in [BUILD.md](BUILD.md).
+Requirements (Rust, MSVC on Windows, the git submodules), packaging, dictation device setup, known limitations and measurements are in [BUILD.md](BUILD.md).
 
 ## Usage
 
