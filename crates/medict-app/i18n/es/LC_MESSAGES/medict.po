@@ -754,8 +754,8 @@ msgstr "Medicina general"
 msgid "Radiology"
 msgstr "Radiología"
 
-msgid "Add to dictionary"
-msgstr "Añadir al diccionario"
+msgid "Add to dictionary and vocabulary"
+msgstr "Añadir al diccionario y al vocabulario"
 
 msgid "Ignore"
 msgstr "Ignorar"

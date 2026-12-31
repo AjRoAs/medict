@@ -109,7 +109,7 @@ fn skipped(word: &str) -> bool {
 }
 
 /// A spell checker for one profile: its language's dictionaries plus words
-/// known to be right (personal dictionary, profile vocabulary, packs).
+/// known to be right (profile vocabulary, packs).
 pub struct Speller {
     dicts: Vec<&'static Dictionary>,
     /// Lowercase, for checking.
@@ -244,16 +244,6 @@ fn capitalized(word: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Words of a personal dictionary file: one per line, blanks skipped.
-pub fn parse_personal(contents: &str) -> Vec<String> {
-    contents
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,10 +302,5 @@ mod tests {
         assert!(Speller::with(Vec::new(), [])
             .misspelled("zzzq", 10)
             .is_empty());
-    }
-
-    #[test]
-    fn personal_dictionary_lines() {
-        assert_eq!(parse_personal("uno\n\n  dos \r\n"), ["uno", "dos"]);
     }
 }

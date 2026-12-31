@@ -11,6 +11,8 @@
 
 use crate::markdown::{self, Prefix};
 use crate::overlay::corona::Corona;
+use crate::overlay::{preview_tail, PREVIEW_MAX_CHARS};
+use crate::prompts_ui::add_words;
 use crate::spelling::{self, Speller};
 use crate::{
     DoubtfulWord, NotepadConfirm, NotepadCopy, NotepadDictation, NotepadFormat, NotepadWindow,
@@ -30,7 +32,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Weak};
@@ -44,7 +46,8 @@ const DOUBTFUL_MAX: usize = 30;
 const SPELLING_MAX: usize = 30;
 /// Pause in typing before the spelling is checked again.
 const SPELLING_DELAY: Duration = Duration::from_millis(350);
-/// The personal spelling dictionary, in the data directory.
+/// The words added to the spell checker before it shared the profiles'
+/// vocabulary, in the data directory.
 const PERSONAL_DICTIONARY: &str = "spelling.txt";
 /// How often the notepad looks at the foreground window and autosaves.
 const TICK: Duration = Duration::from_millis(500);
@@ -382,9 +385,6 @@ struct Notepad {
     looking_up: HashSet<String>,
     /// Words ignored until the app quits (lowercase).
     ignored: HashSet<String>,
-    /// Words the user added to the personal dictionary.
-    personal: Vec<String>,
-    data_dir: PathBuf,
 }
 
 thread_local! {
@@ -503,17 +503,37 @@ impl TextTarget for NotepadTarget {
     }
 }
 
-/// Creates the notepad controller (hidden) on the UI thread.
-pub fn install(window: NotepadWindow, core: Weak<Core>, data_dir: PathBuf) {
-    spelling::warm_up();
-    let personal = match std::fs::read_to_string(data_dir.join(PERSONAL_DICTIONARY)) {
-        Ok(s) => spelling::parse_personal(&s),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => {
-            warn!("Reading the personal spelling dictionary: {e}");
-            Vec::new()
-        }
+/// Hands the words of the old personal dictionary, separated by commas, to
+/// `add`, and sets the file aside once they are kept.
+fn import_personal(
+    path: &Path,
+    add: impl FnOnce(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let words = match std::fs::read_to_string(path) {
+        Ok(s) => s.lines().collect::<Vec<_>>().join(","),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
     };
+    add(&words)?;
+    std::fs::rename(path, path.with_extension("txt.old"))?;
+    Ok(())
+}
+
+/// Creates the notepad controller (hidden) on the UI thread.
+pub fn install(window: NotepadWindow, core: Weak<Core>, data_dir: &Path) {
+    spelling::warm_up();
+    if let Some(core) = core.upgrade() {
+        let imported = import_personal(&data_dir.join(PERSONAL_DICTIONARY), |words| {
+            // The file counted for every profile.
+            for p in core.profiles() {
+                core.update_profile(&p.id, |p| add_words(&mut p.vocabulary, words))?;
+            }
+            Ok(())
+        });
+        if let Err(e) = imported {
+            warn!("Moving the personal dictionary to the vocabulary: {e:#}");
+        }
+    }
     connect(&window);
     window.window().on_close_requested(|| {
         with(|n| n.request_close());
@@ -545,8 +565,6 @@ pub fn install(window: NotepadWindow, core: Weak<Core>, data_dir: PathBuf) {
         suggestions: HashMap::new(),
         looking_up: HashSet::new(),
         ignored: HashSet::new(),
-        personal,
-        data_dir,
     };
     NOTEPAD.with(|n| *n.borrow_mut() = Some(notepad));
 }
@@ -583,6 +601,9 @@ pub fn core_event(event: &CoreEvent) {
         };
         later(move |n| {
             n.window.set_dictation(dictation);
+            if dictation != NotepadDictation::Busy {
+                n.set_live("", "");
+            }
             n.window.set_level(0.0);
             n.corona = Corona::default();
             n.window.set_corona(n.corona.image());
@@ -595,6 +616,18 @@ pub fn core_event(event: &CoreEvent) {
                 n.corona.update(&bands);
                 n.window.set_corona(n.corona.image());
             }
+        });
+    }
+    if let CoreEvent::LiveText {
+        committed,
+        tentative,
+    } = event
+    {
+        let (committed, tentative) = preview_tail(committed, tentative, PREVIEW_MAX_CHARS);
+        later(move |n| {
+            // In progressive output the committed text is already in the editor.
+            let committed = if n.doc.pending > 0 { "" } else { &committed };
+            n.set_live(committed, &tentative);
         });
     }
     if let CoreEvent::Level(raw) = event {
@@ -1068,10 +1101,17 @@ impl Notepad {
         self.voice_undo_end = single.then_some(range.end);
         self.window.set_text(self.doc.text.as_str().into());
         self.set_cursor(range.end);
+        self.set_live("", "");
         self.changed();
         Ok(InsertReport {
             offset: range.start,
         })
+    }
+
+    /// The text of the dictation in progress, under the editor.
+    fn set_live(&self, committed: &str, tentative: &str) {
+        self.window.set_committed(committed.into());
+        self.window.set_tentative(tentative.into());
     }
 
     fn dictation_finished(&mut self, record: DictationRecord, samples: Arc<[f32]>) {
@@ -1205,8 +1245,10 @@ impl Notepad {
             let core = self.core.upgrade()?;
             let profile = core.active_profile();
             let known = profile.engine_vocabulary();
-            let known = known.iter().chain(&self.personal).map(String::as_str);
-            self.speller = Some(Speller::new(&profile.language, known));
+            self.speller = Some(Speller::new(
+                &profile.language,
+                known.iter().map(String::as_str),
+            ));
         }
         self.speller.as_ref()
     }
@@ -1361,24 +1403,16 @@ impl Notepad {
         self.changed();
     }
 
-    /// Adds underlined word `index` to the personal dictionary file.
+    /// Adds underlined word `index` to the profile's vocabulary, which the
+    /// spell checker accepts too.
     fn add_to_dictionary(&mut self, index: i32) {
-        let Some((_, word)) = self.misspelled_at(index) else {
+        let (Some((_, word)), Some(core)) = (self.misspelled_at(index), self.core.upgrade()) else {
             return;
         };
-        let path = self.data_dir.join(PERSONAL_DICTIONARY);
-        let appended = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .and_then(|mut f| {
-                use std::io::Write;
-                writeln!(f, "{word}")
-            });
-        if let Err(e) = appended {
-            warn!("Saving '{word}' to {}: {e}", path.display());
+        let id = core.active_profile().id;
+        if let Err(e) = core.update_profile(&id, |p| add_words(&mut p.vocabulary, &word)) {
+            warn!("Adding a word to the vocabulary: {e:#}");
         }
-        self.personal.push(word);
         self.speller = None;
         self.check_spelling();
     }
@@ -1691,6 +1725,24 @@ fn ask_save_path() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_dictionary_is_set_aside_only_once_kept() {
+        let path = std::env::temp_dir().join(format!("medict-spelling-{}.txt", std::process::id()));
+        std::fs::write(&path, "Couinaud\n\ntönnis\n").unwrap();
+        assert!(import_personal(&path, |_| anyhow::bail!("disk full")).is_err());
+        assert!(path.exists());
+        let mut vocabulary = vec!["couinaud".to_string()];
+        let mut add = |words: &str| {
+            add_words(&mut vocabulary, words);
+            Ok(())
+        };
+        import_personal(&path, &mut add).unwrap();
+        assert!(!path.exists());
+        import_personal(&path, &mut add).unwrap();
+        assert_eq!(vocabulary, ["couinaud", "tönnis"]);
+        std::fs::remove_file(path.with_extension("txt.old")).unwrap();
+    }
 
     #[test]
     fn word_range_finds_the_word_in_its_span() {

@@ -327,11 +327,8 @@ fn run(
     let (monitor, device_events) = DeviceMonitor::start(profiles, Arc::clone(&diagnostic));
     let monitor = Arc::new(monitor);
     let wizard = wizard_ui::install(&wizard_window, Arc::downgrade(&core));
-    notepad::install(
-        notepad_window,
-        Arc::downgrade(&core),
-        paths.data_dir.clone(),
-    );
+    let notepad = notepad_window.as_weak();
+    notepad::install(notepad_window, Arc::downgrade(&core), &paths.data_dir);
     core.on_notepad_shortcut(notepad::toggle);
     prompts_ui::install(prompts_window, Arc::downgrade(&core));
     format_ui::install(format_window, Arc::downgrade(&core));
@@ -377,6 +374,14 @@ fn run(
         let window = settings_window.as_weak();
         let settings = Arc::clone(&settings);
         tray.on_open_settings(move || show_settings(&window, &settings));
+    }
+    if let Some(notepad) = notepad.upgrade() {
+        let tray = tray.as_weak();
+        notepad.on_open_settings(move || {
+            if let Some(tray) = tray.upgrade() {
+                tray.invoke_open_settings();
+            }
+        });
     }
     tray.on_open_notepad(notepad::toggle);
     {

@@ -34,7 +34,7 @@ const HALF_TARGET: f32 = 24.0;
 const BUBBLE_GAP: f32 = 16.0;
 const BUBBLE: (f32, f32) = (420.0, 160.0);
 /// Most characters of live text the panel shows (its tail).
-const PREVIEW_MAX_CHARS: usize = 200;
+pub const PREVIEW_MAX_CHARS: usize = 200;
 
 /// Logical bounds for both horizontal and vertical bubble placements, with
 /// the microphone at `scale`.

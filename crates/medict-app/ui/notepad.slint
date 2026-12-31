@@ -52,6 +52,7 @@ component DictateButton inherits Rectangle {
     in property <image> corona;
     in property <string> label;
     callback clicked();
+    callback settings();
     width: 40px;
     height: 40px;
     accessible-role: button;
@@ -69,20 +70,39 @@ component DictateButton inherits Rectangle {
         hovered: ta.has-hover;
         corona: root.corona;
     }
-    fs := FocusScope {
-        enabled: root.state != NotepadDictation.busy;
-        key-pressed(e) => {
-            if e.text == " " || e.text == Key.Return {
-                root.clicked();
-                return accept;
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: root.label;
+                enabled: root.state != NotepadDictation.busy;
+                activated => {
+                    root.clicked();
+                }
             }
-            return reject;
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Settings");
+                activated => {
+                    root.settings();
+                }
+            }
         }
-        ta := TouchArea {
-            enabled: root.state != NotepadDictation.busy;
-            mouse-cursor: pointer;
-            clicked => {
-                root.clicked();
+        fs := FocusScope {
+            key-pressed(e) => {
+                if e.text == " " || e.text == Key.Return {
+                    if root.state != NotepadDictation.busy {
+                        root.clicked();
+                    }
+                    return accept;
+                }
+                return reject;
+            }
+            ta := TouchArea {
+                enabled: root.state != NotepadDictation.busy;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.clicked();
+                }
             }
         }
     }
@@ -295,6 +315,9 @@ export component NotepadWindow inherits Window {
     in property <image> corona;
     /// Mic level while recording, 0..1.
     in property <float> level;
+    /// The dictation in progress: settled text, and text that may change.
+    in property <string> committed;
+    in property <string> tentative;
     /// The entry that means "the mode in use" (for Rust).
     out property <string> same-mode-label: @tr("Mode in use");
     // View styles (only the look; Rust keeps them in the settings).
@@ -318,6 +341,7 @@ export component NotepadWindow inherits Window {
 
     /// Starts or stops dictation, like the shortcut.
     callback toggle-dictation();
+    callback open-settings();
     callback edited();
     callback undo();
     callback redo();
@@ -428,6 +452,9 @@ export component NotepadWindow inherits Window {
                         : @tr("Start dictation");
                     clicked => {
                         root.toggle-dictation();
+                    }
+                    settings => {
+                        root.open-settings();
                     }
                 }
                 LevelMeter {
@@ -934,7 +961,7 @@ export component NotepadWindow inherits Window {
                                     }
                                     MenuSeparator { }
                                     MenuItem {
-                                        title: @tr("Add to dictionary");
+                                        title: @tr("Add to dictionary and vocabulary");
                                         activated => {
                                             root.spelling-add(mark.index);
                                         }
@@ -1036,6 +1063,25 @@ export component NotepadWindow inherits Window {
                         }
                     }
                 }
+            }
+        }
+
+        // The dictation in progress, until it goes into the editor.
+        if root.committed != "" || root.tentative != "": VerticalLayout {
+            padding: 14px;
+            padding-top: 10px;
+            padding-bottom: 0px;
+            spacing: 4px;
+            if root.committed != "": Text {
+                text: root.committed;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if root.tentative != "": Text {
+                text: root.tentative;
+                color: Theme.text-2;
+                font-italic: true;
+                wrap: word-wrap;
             }
         }
 
