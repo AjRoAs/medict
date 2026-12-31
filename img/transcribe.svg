@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="transcribe">
+  <clipPath id="field-transcribe"><path d="M128 18 222 47V126C222 184 182 221 128 239 74 221 34 184 34 126V47Z"/></clipPath>
+  <path fill="#DC5033" d="M128 6 233 38V126C233 191 188 231 128 251 68 231 23 191 23 126V38Z"/>
+  <g clip-path="url(#field-transcribe)">
+    <path fill="#141414" d="M0 0H256V256H0Z"/>
+    <!-- Tongs: the origin is the rivet -->
+    <g transform="translate(128 58) rotate(180)">
+      <path fill="none" stroke="#5c5c5c" stroke-width="17" transform="scale(-1 1)" d="M-56-122Q-70-106 -70-82C-70-34-16-26 0 0L46 130"/>
+      <path fill="none" stroke="#b8b8b8" stroke-width="17" d="M-56-122Q-70-106 -70-82C-70-34-16-26 0 0L46 130"/>
+      <path fill="none" stroke="#fff" stroke-width="5" d="M-61-126Q-76-107 -76-82C-76-30-20-21-6 2L40 131"/>
+      <circle r="14" fill="#DC5033"/><circle r="6" fill="#141414"/>
+    </g>
+    <!-- Microphone -->
+    <g transform="translate(128 138) scale(.92)">
+      <path fill="#DC5033" d="M-33-23A33 33 0 0 1 33-23V-9A33 33 0 0 1-33-9Z"/>
+      <path fill="none" stroke="#141414" stroke-width="6" d="M-34-29H-13M-34-16H-13M-34-3H-13M34-29H13M34-16H13M34-3H13"/>
+      <path fill="none" stroke="#b8b8b8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" d="M-57-18V-12A57 53 0 0 0 57-12V-18M0 41V60M-27 60H27"/>
+    </g>
+    <!-- Anvil face -->
+    <path fill="#b8b8b8" d="M0 200H256V256H0Z"/>
+    <path fill="#fff" d="M0 200H256V210H0Z"/>
+  </g>
+</svg>

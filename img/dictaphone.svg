@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 760">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#eaf2fb"/><stop offset="1" stop-color="#c3d5e8"/>
+    </linearGradient>
+    <pattern id="mesh" patternUnits="userSpaceOnUse" x="38" y="38" width="16" height="16"><circle cx="8" cy="8" r="4" fill="#7cb6ea"/></pattern>
+  </defs>
+  <path d="M72 10h76a62 62 0 0 1 62 62C210 300 200 470 188 676a78 74 0 0 1-156 0C20 470 10 300 10 72a62 62 0 0 1 62-62Z" fill="url(#body)" stroke="#a9c0d8" stroke-width="2"/>
+
+  <!-- Microphone -->
+  <rect x="28" y="28" width="164" height="132" rx="44" fill="#0a3468"/>
+  <path d="M70 38h80v16h16v16h16v48h-16v16h-16v16H70v-16H54v-16H38V70h16V54h16Z" fill="url(#mesh)"/>
+  <rect x="82" y="180" width="56" height="8" rx="4" fill="#52c2f2"/>
+
+  <!-- Record -->
+  <circle cx="110" cy="268" r="54" fill="#1b73d0"/>
+  <circle cx="110" cy="268" r="24" fill="#fff"/><circle cx="110" cy="268" r="17" fill="#e5483a"/>
+
+  <!-- Rewind, play or pause, forward -->
+  <g fill="#0a3468"><circle cx="52" cy="376" r="25"/><circle cx="110" cy="376" r="25"/><circle cx="168" cy="376" r="25"/></g>
+  <path d="M51 366v20l-12-10ZM63 366v20l-12-10ZM169 366v20l12-10ZM157 366v20l12-10ZM99 365v22l12-11ZM114 365h3.500v22H114ZM120 365h3.500v22H120Z" fill="#fff"/>
+
+  <!-- Function keys -->
+  <g fill="#b3cee9"><rect x="38" y="430" width="64" height="34" rx="17"/><rect x="118" y="430" width="64" height="34" rx="17"/></g>
+
+  <!-- Speaker -->
+  <path d="M80 612v20M95 600v44M110 588v68M125 600v44M140 612v20" fill="none" stroke="#8fa9c4" stroke-width="7" stroke-linecap="round"/>
+</svg>

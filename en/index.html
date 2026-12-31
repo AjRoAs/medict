@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medict: offline clinical dictation</title>
+<meta name="description" content="Medict types what you dictate into any program. Your audio never leaves your computer. Free and open source.">
+<link rel="canonical" href="https://ajroas.github.io/medict/en/">
+<link rel="alternate" hreflang="es" href="https://ajroas.github.io/medict/">
+<link rel="alternate" hreflang="en" href="https://ajroas.github.io/medict/en/">
+<meta property="og:title" content="Medict: offline clinical dictation">
+<meta property="og:description" content="Dictate into any program. Your audio never leaves your computer.">
+<meta property="og:image" content="https://ajroas.github.io/medict/img/en-notepad-light.webp">
+<link rel="icon" type="image/svg+xml" href="../img/logo.svg">
+<link rel="alternate icon" type="image/png" href="../img/icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="hero">
+<div class="in">
+  <nav class="bar" aria-label="Main">
+    <a class="brand" href="./"><img src="../img/logo.svg" width="1024" height="1024" alt="">medict</a>
+    <a href="#tour">The app</a>
+    <a href="#engine">The engine</a>
+    <a href="https://github.com/AjRoAs/medict">GitHub</a>
+    <a class="lang" href="../" lang="es" hreflang="es">Español</a>
+  </nav>
+  <div class="top">
+    <div>
+      <h1>Dictate. Your voice stays home.</h1>
+      <p class="lead">Medict types what you say into whatever program you are using. Speech recognition happens entirely on your computer, offline.</p>
+      <div class="acts">
+        <a class="btn" href="https://github.com/AjRoAs/medict/releases/latest">Download for Windows</a>
+        <a class="alt" href="https://github.com/AjRoAs/medict">See the code</a>
+      </div>
+      <p class="note">Version 0.80, free, for 64-bit Windows.</p>
+    </div>
+    <figure><picture><source srcset="../img/en-notepad-dark.webp" media="(prefers-color-scheme:dark)"><img src="../img/en-notepad-light.webp" width="1140" height="870" alt="Medict's dictation notepad with a sample chest CT report"></picture></figure>
+  </div>
+</div>
+<div class="wave" aria-hidden="true"><i style="--h:28;--d:0"></i><i style="--h:60;--d:7"></i><i style="--h:78;--d:14"></i><i style="--h:78;--d:21"></i><i style="--h:61;--d:5"></i><i style="--h:40;--d:12"></i><i style="--h:31;--d:19"></i><i style="--h:32;--d:3"></i><i style="--h:34;--d:10"></i><i style="--h:47;--d:17"></i><i style="--h:50;--d:1"></i><i style="--h:38;--d:8"></i><i style="--h:44;--d:15"></i><i style="--h:71;--d:22"></i><i style="--h:88;--d:6"></i><i style="--h:85;--d:13"></i><i style="--h:63;--d:20"></i><i style="--h:32;--d:4"></i><i style="--h:51;--d:11"></i><i style="--h:63;--d:18"></i><i style="--h:58;--d:2"></i><i style="--h:44;--d:9"></i><i style="--h:31;--d:16"></i><i style="--h:29;--d:0"></i><i style="--h:40;--d:7"></i><i style="--h:57;--d:14"></i><i style="--h:70;--d:21"></i><i style="--h:66;--d:5"></i><i style="--h:45;--d:12"></i><i style="--h:43;--d:19"></i><i style="--h:72;--d:3"></i><i style="--h:87;--d:10"></i><i style="--h:81;--d:17"></i><i style="--h:60;--d:1"></i><i style="--h:34;--d:8"></i><i style="--h:40;--d:15"></i><i style="--h:43;--d:22"></i><i style="--h:33;--d:6"></i><i style="--h:35;--d:13"></i><i style="--h:39;--d:20"></i><i style="--h:28;--d:4"></i><i style="--h:51;--d:11"></i><i style="--h:74;--d:18"></i><i style="--h:85;--d:2"></i><i style="--h:77;--d:9"></i><i style="--h:51;--d:16"></i><i style="--h:38;--d:0"></i><i style="--h:65;--d:7"></i><i style="--h:75;--d:14"></i><i style="--h:67;--d:21"></i><i style="--h:49;--d:5"></i><i style="--h:32;--d:12"></i><i style="--h:29;--d:19"></i><i style="--h:34;--d:3"></i><i style="--h:49;--d:10"></i><i style="--h:58;--d:17"></i></div>
+</header>
+
+<main>
+<section class="band"><div class="in">
+  <h2>Press, speak, release.</h2>
+  <ol class="steps">
+    <li><kbd>ctrl + space</kbd><h3>Press</h3><p>A keyboard shortcut, the floating microphone, or the button on a Philips SpeechMike or a PowerMic.</p></li>
+    <li><kbd>“six millimeters”</kbd><h3>Speak</h3><p>Medict drops the silences. Live models show the text while you speak.</p></li>
+    <li><kbd>6 mm</kbd><h3>Release</h3><p>The text lands at your cursor with your profile's punctuation, numbers and vocabulary.</p></li>
+  </ol>
+</div></section>
+
+<section class="band" id="tour" style="padding-top:0"><div class="in">
+  <div class="row">
+    <div><h2>Pick the model that hears you best</h2>
+    <p class="lead">The catalogue has 72 models, among them Whisper, Parakeet, Canary, Nemotron and Qwen3-ASR. Each entry shows its languages and size. You can also add your own GGUF files.</p></div>
+    <figure><picture><source srcset="../img/en-models-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="../img/en-models-light.webp" width="1470" height="1050" alt="Medict's models page, with filters and downloaded models"></picture></figure>
+  </div>
+  <div class="row">
+    <div><h2>Use the graphics card you already have</h2>
+    <p class="lead">NVIDIA, AMD or the processor: you choose, or Medict decides. If the card fails, dictation goes on with the processor.</p></div>
+    <figure><picture><source srcset="../img/en-device-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="../img/en-device-light.webp" width="1470" height="1050" alt="Medict's list with automatic, processor and two graphics cards"></picture></figure>
+  </div>
+  <div class="row">
+    <div><h2>Teach it the way you speak</h2>
+    <p class="lead">Each person has a profile, with their own language, model and words. Correct your dictations and train a LoRA adapter on them, on your own computer, or download one of the 21 in the catalogue.</p></div>
+    <figure><picture><source srcset="../img/en-profile-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="../img/en-profile-light.webp" width="1470" height="1050" alt="Medict's My profile page, with the language, the model, a LoRA adapter and the person's own words"></picture></figure>
+  </div>
+  <div class="row">
+    <div><h2>Light by day, dark on call</h2>
+    <p class="lead">Dark mode changes every window, the dictation notepad included. Turn it on in Settings, on the General page.</p></div>
+    <figure class="both"><img loading="lazy" src="../img/en-models-light.webp" width="1470" height="1050" alt="Medict's models page, half in light mode and half in dark mode"><img loading="lazy" src="../img/en-models-dark.webp" width="1470" height="1050" alt=""></figure>
+  </div>
+  <div class="row">
+    <div><h2>Your dictaphone works too</h2>
+    <p class="lead">Medict recognises Philips SpeechMike and SpeechOne and Nuance PowerMic over USB, and lets you choose which button starts dictation. The buttons have yet to be tested on every model: Settings shows you right away whether yours responds.</p></div>
+    <figure class="mic"><img loading="lazy" src="../img/dictaphone.svg" width="220" height="760" alt="Illustration of a handheld dictaphone with a record button"></figure>
+  </div>
+</div></section>
+
+<section class="night band"><div class="in">
+  <div>
+    <h2>Some recordings should never leave the clinic.</h2>
+    <p class="lead">Medict sends your voice to no server. It only uses the internet to download models and the list of them, and to look for new versions. Dictation history is off by default and, if you turn it on, it is stored encrypted on your computer.</p>
+  </div>
+  <img loading="lazy" src="../img/logo.svg" width="1024" height="1024" alt="Medict's logo: a microphone with a medical cross and sound waves">
+</div></section>
+
+<section class="forge band" id="engine"><div class="in">
+  <h2>The engine is home-made too.</h2>
+  <p class="lead">Medict does not wrap somebody else's library. Underneath are two projects of its own, written in Rust: one understands speech, the other does the maths on your processor or graphics card.</p>
+
+  <div class="lib">
+    <div><img loading="lazy" src="../img/transcribe.svg" width="150" height="150" alt=""><h3>transcribe-rs</h3>
+    <p>The speech engine. Written in pure Rust, inspired by transcribe.cpp and with features it does not have.</p></div>
+    <dl class="facts">
+      <div><dt><b>28</b>model families</dt><dd>It transcribes, detects speech, tells speakers apart, identifies the language and knows when a turn ends.</dd></div>
+      <div><dt><b>1600+</b>languages with omniASR</dt><dd>Meta's model gives the same text as the reference version on the 11 clips tested.</dd></div>
+      <div><dt><b>21</b>families you can train</dt><dd>It trains LoRAs and applies them unmerged, even on compressed models. transcribe.cpp does neither.</dd></div>
+      <div><dt><b>4.1 → 1.4 GB</b>and the same text</dt><dd>Cohere Transcribe 2 compressed to Q4_K_M: not one difference on the four test clips (English, Spanish, German and Chinese).</dd></div>
+    </dl>
+  </div>
+
+  <table class="speed">
+    <caption>How many times faster than speech, on the processor alone</caption>
+    <tr><th scope="row">Moonshine tiny</th><td>91×</td><td><span style="--v:100"></span></td></tr>
+    <tr><th scope="row">Parakeet 110M</th><td>50×</td><td><span style="--v:55"></span></td></tr>
+    <tr><th scope="row">Whisper tiny</th><td>45×</td><td><span style="--v:50"></span></td></tr>
+    <tr><th scope="row">SenseVoice Small</th><td>33×</td><td><span style="--v:37"></span></td></tr>
+    <tr><th scope="row">Cohere Transcribe 2 (2B)</th><td>11×</td><td><span style="--v:12"></span></td></tr>
+  </table>
+  <small>An 11-second clip on a 20-thread Ryzen. Your computer will differ. Larger models are slower.</small>
+
+  <div class="lib">
+    <div><img loading="lazy" src="../img/forja.svg" width="150" height="150" alt=""><h3>forja-rs</h3>
+    <p>The forge: tensors, gradients and neural networks in one small library. <a href="https://github.com/AjRoAs/forja-rs">Open source, MIT licence</a>.</p></div>
+    <dl class="facts">
+      <div><dt><b>0</b>SDKs or C compilers</dt><dd>It builds with <code>cargo build</code>. Each card's drivers are looked up at startup.</dd></div>
+      <div><dt><b>One code</b>for very different hardware</dt><dd>Tested on CPU, Vulkan, DirectX 12, CUDA, ROCm, OpenCL and even inside the browser.</dd></div>
+      <div><dt><b>2156</b>of 2228 official ONNX tests</dt><dd>It reads ONNX, PyTorch, safetensors and GGUF models with no Python involved.</dd></div>
+      <div><dt><b>Bit for bit</b>when training resumes</dt><dd>Stop it, pick it up later, and you get exactly the same weights.</dd></div>
+    </dl>
+  </div>
+</div></section>
+
+<section class="get band"><div class="in">
+  <h2>Dictating in minutes</h2>
+  <ol>
+    <li>Download the installer and open it. It is not signed, so Windows may warn you. If it asks for <code>VCRUNTIME140.dll</code>, install the <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Visual C++ runtime</a>.</li>
+    <li>Follow the wizard: model, microphone and shortcut.</li>
+    <li>Put the cursor in any text field and speak.</li>
+  </ol>
+  <a class="btn" href="https://github.com/AjRoAs/medict/releases/latest">Download Medict 0.80</a>
+</div></section>
+</main>
+
+<footer><div class="in">
+  <p class="by">Made by <a href="https://github.com/AjRoAs"><strong>Alberto Rojas Astorga</strong></a>. Inspired by <a href="https://github.com/cjpais/handy">Handy</a>, by CJ Pais; transcribe-rs, by <a href="https://github.com/handy-computer/transcribe.cpp">transcribe.cpp</a>.</p>
+  <p>Always check the text before you sign it: speech recognition makes mistakes.</p>
+  <p>Medict is open source under the <a href="https://github.com/AjRoAs/medict/blob/main/LICENSE">MIT licence</a>. So is <a href="https://github.com/AjRoAs/transcribe-rs">transcribe-rs</a>, under the same licence; the installer includes it compiled. Medict is independent from Handy. <a href="https://github.com/AjRoAs/medict/issues">Report a problem</a>.</p>
+</div></footer>
+</body>
+</html>
