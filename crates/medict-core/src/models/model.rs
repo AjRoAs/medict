@@ -1928,8 +1928,11 @@ impl ModelManager {
         }
 
         cleanup.disarmed = true;
-        self.update_download_status()?;
+        // Remove the cancel flag before refreshing status: update_download_status()
+        // derives is_downloading from cancel_flags, so leaving it set here makes
+        // the just-downloaded model appear "currently downloading" to loaders.
         self.cancel_flags.lock().unwrap().remove(&model_id);
+        self.update_download_status()?;
         self.host.emit(CoreEvent::ModelsChanged);
         info!("HF model {} downloaded", model_id);
         Ok(())
